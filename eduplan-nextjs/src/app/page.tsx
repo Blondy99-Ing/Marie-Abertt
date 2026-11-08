@@ -1,73 +1,2839 @@
-'use client';
-import {useEffect,useMemo,useRef,useState} from 'react';
-import {useEdu,DAYS,SLOTS,descendants,conflicts,generateSchedule,OrgNode,NodeType,Teacher,Subject,Session,scheduleCoverage,campaignSubjects} from '@/lib/store';
-import {workspaceImportSchema} from '@/lib/schemas';
-import {nodePath,validateNodePlacement} from '@/lib/tree-rules';
-import {AuthGate} from '@/components/auth-gate';
-import {DatabaseBridge} from '@/components/database-bridge';
-import {LayoutDashboard,Settings2,Network,Building2,School,MapPin,Layers3,Users,BookOpen,CalendarDays,Clock3,ShieldCheck,CheckCircle2,AlertTriangle,Plus,ChevronRight,ChevronDown,Search,SlidersHorizontal,Play,Download,Upload,Save,Trash2,Pencil,Palette,RotateCcw,ArrowRight,ArrowLeft,Check,Lock,Unlock,FileSpreadsheet,FileText,Eye,Send,Menu,X,Info,GraduationCap,Grid3X3,ClipboardList,RefreshCw,Copy,BarChart3,Archive,FolderOpen} from 'lucide-react';
-const PAGES=[{id:'dashboard',name:'Tableau de bord',icon:LayoutDashboard},{id:'organization',name:'Établissements',icon:Building2},{id:'tree',name:'Structure académique',icon:Network},{id:'teachers',name:'Enseignants',icon:Users},{id:'rooms',name:'Salles et ressources',icon:School},{id:'subjects',name:'Offre de formation',icon:BookOpen},{id:'availability',name:'Disponibilités',icon:Clock3},{id:'campaign',name:'Campagne',icon:CalendarDays},{id:'constraints',name:'Contraintes',icon:SlidersHorizontal},{id:'generate',name:'Génération intelligente',icon:Play},{id:'calendar',name:'Emploi du temps',icon:Grid3X3},{id:'conflicts',name:'Conflits',icon:AlertTriangle},{id:'publish',name:'Validation et publication',icon:ShieldCheck},{id:'operations',name:'Changements et remplacements',icon:RefreshCw},{id:'theme',name:'Studio visuel',icon:Palette}];
-const NAV_GROUPS=[{label:'ESPACE DE TRAVAIL',pages:['dashboard']},{label:'ORGANISATION',pages:['organization','tree']},{label:'RESSOURCES PÉDAGOGIQUES',pages:['teachers','rooms','subjects','availability']},{label:'PLANIFICATION',pages:['campaign','constraints','generate','calendar','conflicts','publish']},{label:'EXPLOITATION',pages:['operations']},{label:'ADMINISTRATION',pages:['theme']}];
-const TYPES:{id:NodeType;label:string}[]=[{id:'groupe',label:'Groupe / Réseau'},{id:'etablissement',label:'Établissement'},{id:'campus',label:'Campus'},{id:'departement',label:'Département'},{id:'filiere',label:'Filière'},{id:'niveau',label:'Niveau'},{id:'classe',label:'Classe / Groupe'},{id:'autre',label:'Autre'}];
-const names=(items:{id:string;name:string}[],id:string)=>items.find(x=>x.id===id)?.name||'Non renseigné';
-const Field=({label,children,hint}:{label:string;children:React.ReactNode;hint?:string})=><label className="field"><span>{label}</span>{children}{hint&&<small>{hint}</small>}</label>;
-const Card=({title,icon:Icon,children,extra,className=''}:{title:string;icon?:any;children:React.ReactNode;extra?:React.ReactNode;className?:string})=><section className={'card '+className}><div className="card-head"><h3>{Icon&&<Icon size={20}/>} {title}</h3>{extra}</div><div className="card-body">{children}</div></section>;
-const Btn=({children,onClick,kind='primary',disabled=false}:{children:React.ReactNode;onClick:()=>void;kind?:'primary'|'secondary'|'danger'|'ghost';disabled?:boolean})=><button type="button" className={'btn '+kind} onClick={onClick} disabled={disabled}>{children}</button>;
-function Tree({parent=null,depth=0,compact=false}:{parent?:string|null;depth?:number;compact?:boolean}){const nodes=useEdu(s=>s.nodes),selected=useEdu(s=>s.selectedNode),setSelected=useEdu(s=>s.setSelectedNode);const [collapsed,setCollapsed]=useState<string[]>([]);return <div className="tree">{nodes.filter(n=>n.parentId===parent).map(n=>{const hasChildren=nodes.some(x=>x.parentId===n.id);return <div key={n.id}><div className={'tree-node '+(selected===n.id?'selected':'')} style={{paddingLeft:10+depth*18}}><button className="icon-button" onClick={()=>setCollapsed(a=>a.includes(n.id)?a.filter(x=>x!==n.id):[...a,n.id])}>{hasChildren?(collapsed.includes(n.id)?<ChevronRight size={14}/>:<ChevronDown size={14}/>):<span style={{width:14}}/>}</button><button className="tree-select" onClick={()=>setSelected(n.id)}><span className="tree-symbol">{n.type==='campus'?'⌖':n.type==='groupe'?'▣':n.type==='etablissement'?'▥':'▱'}</span>{n.name}</button><span className="muted small">{compact?'':n.code}</span></div>{!collapsed.includes(n.id)&&<Tree parent={n.id} depth={depth+1} compact={compact}/>}</div>})}</div>}
-function App(){const store=useEdu();const [ready,setReady]=useState(false),[sidebar,setSidebar]=useState(true),[toast,setToast]=useState('');const file=useRef<HTMLInputElement>(null);useEffect(()=>setReady(true),[]);useEffect(()=>{if(toast){const t=setTimeout(()=>setToast(''),3500);return()=>clearTimeout(t)}},[toast]);const page=PAGES.find(x=>x.id===store.page);const go=(id:string)=>{store.setPage(id);if(window.innerWidth<=900)setSidebar(false);window.scrollTo({top:0,behavior:'smooth'})};const notify=(s:string)=>setToast(s);const exportJSON=()=>{const data={nodes:store.nodes,teachers:store.teachers,subjects:store.subjects,rooms:store.rooms,sessions:store.sessions,campaign:store.campaign,theme:store.theme,published:store.published,approvalStatus:store.approvalStatus,reviewComment:store.reviewComment,versions:store.versions,changeRequests:store.changeRequests};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='eduplan-simulation.json';a.click();URL.revokeObjectURL(url)};const importJSON=async(e:React.ChangeEvent<HTMLInputElement>)=>{const f=e.target.files?.[0];if(!f)return;try{const obj=workspaceImportSchema.parse(JSON.parse(await f.text()));store.load(obj);notify('Simulation importée et validée avec succès')}catch{notify('Fichier JSON invalide ou incompatible')}e.target.value=''};
-if(!ready)return <div className="loading">Chargement d’EduPlan Studio…</div>;
-return <div className={'app '+(store.theme.compact?'compact':'')} style={{'--primary':store.theme.primary,'--nav':store.theme.nav,'--radius':store.theme.radius+'px',fontFamily:store.theme.font} as React.CSSProperties}>
-<aside className={'sidebar '+(!sidebar?'closed':'')}><div className="logo"><GraduationCap size={36}/><div><strong>{store.theme.brand}</strong><small>Institut Marie-Albert</small></div></div><div className="sidebar-content">{NAV_GROUPS.map(group=><div key={group.label}><div className="side-label">{group.label}</div>{group.pages.map(id=>{const p=PAGES.find(x=>x.id===id)!;const Icon=p.icon;return <button key={p.id} className={'nav-item '+(store.page===p.id?'active':'')} aria-current={store.page===p.id?'page':undefined} onClick={()=>go(p.id)}><Icon size={18}/><span>{p.name}</span></button>})}</div>)}</div><div className="sidebar-footer"><span className="status-dot"/> Mode démonstration <small>v1.0</small></div></aside>
-<div className="main"><header className="topbar"><div className="top-left"><button className="icon-button" aria-label="Ouvrir la navigation" aria-expanded={sidebar} onClick={()=>setSidebar(!sidebar)}><Menu size={21}/></button><div className="breadcrumbs">EduPlan <ChevronRight size={14}/> {page?.name||'Tableau de bord'}</div></div><div className="top-right"><span className="demo-tag">SIMULATION LOCALE</span><button className="icon-button" aria-label="Exporter la simulation" title="Exporter la simulation" onClick={exportJSON}><Download size={19}/></button><button className="icon-button" aria-label="Importer une simulation" title="Importer une simulation" onClick={()=>file.current?.click()}><Upload size={19}/></button><input ref={file} type="file" accept="application/json" hidden onChange={importJSON}/><div className="avatar">PB</div><div className="profile"><b>Administrateur</b><small>Marie-Albert</small></div></div></header>
-<main className="content"><div className="page-heading"><div><div className="eyebrow">ESPACE DE GESTION ACADÉMIQUE</div><h1>{store.page==='dashboard'?'Bienvenue dans EduPlan':page?.name}</h1><p>{store.page==='dashboard'?'Configurez votre établissement et simulez la planification de bout en bout.':'Un environnement de démonstration interactif avec sauvegarde automatique dans votre navigateur.'}</p></div><div className="heading-actions"><Btn kind="secondary" onClick={()=>go('theme')}><Palette size={16}/> Personnaliser</Btn><Btn onClick={()=>go('campaign')}><Plus size={16}/> Nouvelle planification</Btn></div></div>
-
-{store.page==='dashboard'&&<Dashboard go={go}/>}{store.page==='organization'&&<Organization go={go} notify={notify}/>}{store.page==='tree'&&<OrganizationTree notify={notify}/>}{store.page==='teachers'&&<Teachers notify={notify}/>}{store.page==='rooms'&&<Rooms notify={notify}/>}{store.page==='subjects'&&<Subjects notify={notify}/>}{store.page==='availability'&&<Availability/>}{store.page==='campaign'&&<CampaignPage go={go}/>}{store.page==='constraints'&&<Constraints go={go}/>}{store.page==='generate'&&<Generate go={go} notify={notify}/>}{store.page==='calendar'&&<Calendar notify={notify}/>}{store.page==='conflicts'&&<Conflicts go={go}/>}{store.page==='publish'&&<Publish notify={notify}/>} {store.page==='operations'&&<Operations notify={notify}/>}{store.page==='theme'&&<ThemeStudio notify={notify}/>}
-</main></div>{toast&&<div className="toast"><Info size={18}/>{toast}</div>}</div>}
-function Dashboard({go}:{go:(p:string)=>void}){const s=useEdu();const stats=[['Entités',s.nodes.length,Network],['Enseignants',s.teachers.length,Users],['Matières',s.subjects.length,BookOpen],['Séances générées',s.sessions.length,CalendarDays]] as const;const setup=[{id:'organization',name:'Informations de l’établissement',done:s.nodes.some(n=>n.type==='etablissement')},{id:'tree',name:'Structure et groupes',done:s.nodes.length>2},{id:'teachers',name:'Enseignants',done:s.teachers.length>0},{id:'subjects',name:'Matières',done:s.subjects.length>0},{id:'rooms',name:'Salles',done:s.rooms.length>0},{id:'availability',name:'Disponibilités et affectations',done:s.teachers.length>0&&s.subjects.length>0}];const complete=setup.filter(x=>x.done).length;return <><div className="stats">{stats.map(([name,value,Icon])=><div className="stat" key={name}><div className="stat-icon"><Icon size={23}/></div><div><span>{name}</span><strong>{value}</strong></div></div>)}</div><div className="two-col"><Card title="Mise en service de l’établissement" icon={ClipboardList}><p className="muted">Configurez à votre rythme. Chaque rubrique est indépendante et reste modifiable. {complete} sur {setup.length} rubriques renseignées dans la démonstration.</p><div className="progress" role="progressbar" aria-label="Progression de la mise en service" aria-valuemin={0} aria-valuemax={setup.length} aria-valuenow={complete}><i style={{width:(complete/setup.length*100)+'%'}}/></div><div className="task-list">{setup.map(item=><button className="task" key={item.id} onClick={()=>go(item.id)}><span className="task-number">{item.done?<Check size={16}/>:<ChevronRight size={16}/>}</span><span>{item.name}</span><small>{item.done?'Renseigné':'À compléter'}</small><ChevronRight size={17}/></button>)}</div><p className="muted small">Les indicateurs reflètent la présence de données fictives, pas une validation exhaustive de leur qualité.</p></Card><div className="stack"><Card title="Mes actions" icon={ClipboardList}><p className="muted">{s.published?'Un planning est publié. Vous pouvez consulter son calendrier et préparer une nouvelle campagne.':s.sessions.length?'Un planning de démonstration est prêt à être contrôlé et validé.':'Vous pouvez préparer une campagne à partir des données existantes.'}</p><div className="button-row"><Btn onClick={()=>go(s.sessions.length?'calendar':'campaign')}>{s.sessions.length?'Ouvrir le planning':'Préparer une campagne'}</Btn><Btn kind="secondary" onClick={()=>go('conflicts')}>Contrôler les conflits</Btn></div></Card><Card title="État de la planification" icon={BarChart3}><div className="progress-row"><span>Structure</span><b>{s.nodes.length?'Renseignée':'À compléter'}</b></div><div className="progress"><i style={{width:s.nodes.length?'100%':'0%'}}/></div><div className="progress-row"><span>Ressources</span><b>{s.teachers.length&&s.subjects.length?'Renseignées':'À compléter'}</b></div><div className="progress"><i style={{width:s.teachers.length&&s.subjects.length?'100%':'30%'}}/></div><div className="progress-row"><span>Planning</span><b>{s.published?'Publié':s.sessions.length?'Brouillon':'Non généré'}</b></div><div className="progress"><i style={{width:s.published?'100%':s.sessions.length?'65%':'0%'}}/></div></Card></div></div></>}
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEdu,
+  DAYS,
+  SLOTS,
+  descendants,
+  conflicts,
+  generateSchedule,
+  OrgNode,
+  NodeType,
+  Teacher,
+  Subject,
+  Session,
+  scheduleCoverage,
+  campaignSubjects,
+} from "@/lib/store";
+import { workspaceImportSchema } from "@/lib/schemas";
+import { nodePath, validateNodePlacement } from "@/lib/tree-rules";
+import { AuthGate } from "@/components/auth-gate";
+import { DatabaseBridge } from "@/components/database-bridge";
+import {
+  LayoutDashboard,
+  Settings2,
+  Network,
+  Building2,
+  School,
+  MapPin,
+  Layers3,
+  Users,
+  BookOpen,
+  CalendarDays,
+  Clock3,
+  ShieldCheck,
+  CheckCircle2,
+  AlertTriangle,
+  Plus,
+  ChevronRight,
+  ChevronDown,
+  Search,
+  SlidersHorizontal,
+  Play,
+  Download,
+  Upload,
+  Save,
+  Trash2,
+  Pencil,
+  Palette,
+  RotateCcw,
+  ArrowRight,
+  ArrowLeft,
+  Check,
+  Lock,
+  Unlock,
+  FileSpreadsheet,
+  FileText,
+  Eye,
+  Send,
+  Menu,
+  X,
+  Info,
+  GraduationCap,
+  Grid3X3,
+  ClipboardList,
+  RefreshCw,
+  Copy,
+  BarChart3,
+  Archive,
+  FolderOpen,
+} from "lucide-react";
+const PAGES = [
+  { id: "dashboard", name: "Tableau de bord", icon: LayoutDashboard },
+  { id: "organization", name: "Établissements", icon: Building2 },
+  { id: "tree", name: "Structure académique", icon: Network },
+  { id: "teachers", name: "Enseignants", icon: Users },
+  { id: "rooms", name: "Salles et ressources", icon: School },
+  { id: "subjects", name: "Offre de formation", icon: BookOpen },
+  { id: "availability", name: "Disponibilités", icon: Clock3 },
+  { id: "campaign", name: "Campagne", icon: CalendarDays },
+  { id: "constraints", name: "Contraintes", icon: SlidersHorizontal },
+  { id: "generate", name: "Génération intelligente", icon: Play },
+  { id: "calendar", name: "Emploi du temps", icon: Grid3X3 },
+  { id: "conflicts", name: "Conflits", icon: AlertTriangle },
+  { id: "publish", name: "Validation et publication", icon: ShieldCheck },
+  { id: "operations", name: "Changements et remplacements", icon: RefreshCw },
+  { id: "theme", name: "Studio visuel", icon: Palette },
+];
+const NAV_GROUPS = [
+  { label: "ESPACE DE TRAVAIL", pages: ["dashboard"] },
+  { label: "ORGANISATION", pages: ["organization", "tree"] },
+  {
+    label: "RESSOURCES PÉDAGOGIQUES",
+    pages: ["teachers", "rooms", "subjects", "availability"],
+  },
+  {
+    label: "PLANIFICATION",
+    pages: [
+      "campaign",
+      "constraints",
+      "generate",
+      "calendar",
+      "conflicts",
+      "publish",
+    ],
+  },
+  { label: "EXPLOITATION", pages: ["operations"] },
+  { label: "ADMINISTRATION", pages: ["theme"] },
+];
+const TYPES: { id: NodeType; label: string }[] = [
+  { id: "groupe", label: "Groupe / Réseau" },
+  { id: "etablissement", label: "Établissement" },
+  { id: "campus", label: "Campus" },
+  { id: "departement", label: "Département" },
+  { id: "filiere", label: "Filière" },
+  { id: "niveau", label: "Niveau" },
+  { id: "classe", label: "Classe / Groupe" },
+  { id: "autre", label: "Autre" },
+];
+const names = (items: { id: string; name: string }[], id: string) =>
+  items.find((x) => x.id === id)?.name || "Non renseigné";
+const Field = ({
+  label,
+  children,
+  hint,
+}: {
+  label: string;
+  children: React.ReactNode;
+  hint?: string;
+}) => (
+  <label className="field">
+    <span>{label}</span>
+    {children}
+    {hint && <small>{hint}</small>}
+  </label>
+);
+const Card = ({
+  title,
+  icon: Icon,
+  children,
+  extra,
+  className = "",
+}: {
+  title: string;
+  icon?: any;
+  children: React.ReactNode;
+  extra?: React.ReactNode;
+  className?: string;
+}) => (
+  <section className={"card " + className}>
+    <div className="card-head">
+      <h3>
+        {Icon && <Icon size={20} />} {title}
+      </h3>
+      {extra}
+    </div>
+    <div className="card-body">{children}</div>
+  </section>
+);
+const Btn = ({
+  children,
+  onClick,
+  kind = "primary",
+  disabled = false,
+}: {
+  children: React.ReactNode;
+  onClick: () => void;
+  kind?: "primary" | "secondary" | "danger" | "ghost";
+  disabled?: boolean;
+}) => (
+  <button
+    type="button"
+    className={"btn " + kind}
+    onClick={onClick}
+    disabled={disabled}
+  >
+    {children}
+  </button>
+);
+function Tree({
+  parent = null,
+  depth = 0,
+  compact = false,
+}: {
+  parent?: string | null;
+  depth?: number;
+  compact?: boolean;
+}) {
+  const nodes = useEdu((s) => s.nodes),
+    selected = useEdu((s) => s.selectedNode),
+    setSelected = useEdu((s) => s.setSelectedNode);
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  return (
+    <div className="tree">
+      {nodes
+        .filter((n) => n.parentId === parent)
+        .map((n) => {
+          const hasChildren = nodes.some((x) => x.parentId === n.id);
+          return (
+            <div key={n.id}>
+              <div
+                className={"tree-node " + (selected === n.id ? "selected" : "")}
+                style={{ paddingLeft: 10 + depth * 18 }}
+              >
+                <button
+                  className="icon-button"
+                  onClick={() =>
+                    setCollapsed((a) =>
+                      a.includes(n.id)
+                        ? a.filter((x) => x !== n.id)
+                        : [...a, n.id],
+                    )
+                  }
+                >
+                  {hasChildren ? (
+                    collapsed.includes(n.id) ? (
+                      <ChevronRight size={14} />
+                    ) : (
+                      <ChevronDown size={14} />
+                    )
+                  ) : (
+                    <span style={{ width: 14 }} />
+                  )}
+                </button>
+                <button
+                  className="tree-select"
+                  onClick={() => setSelected(n.id)}
+                >
+                  <span className="tree-symbol">
+                    {n.type === "campus"
+                      ? "⌖"
+                      : n.type === "groupe"
+                        ? "▣"
+                        : n.type === "etablissement"
+                          ? "▥"
+                          : "▱"}
+                  </span>
+                  {n.name}
+                </button>
+                <span className="muted small">{compact ? "" : n.code}</span>
+              </div>
+              {!collapsed.includes(n.id) && (
+                <Tree parent={n.id} depth={depth + 1} compact={compact} />
+              )}
+            </div>
+          );
+        })}
+    </div>
+  );
+}
+function App() {
+  const store = useEdu();
+  const [ready, setReady] = useState(false),
+    [sidebar, setSidebar] = useState(true),
+    [toast, setToast] = useState("");
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(() => setReady(true), []);
+  useEffect(() => {
+    if (toast) {
+      const t = setTimeout(() => setToast(""), 3500);
+      return () => clearTimeout(t);
+    }
+  }, [toast]);
+  const page = PAGES.find((x) => x.id === store.page);
+  const go = (id: string) => {
+    store.setPage(id);
+    if (window.innerWidth <= 900) setSidebar(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const notify = (s: string) => setToast(s);
+  const exportJSON = () => {
+    const data = {
+      nodes: store.nodes,
+      teachers: store.teachers,
+      subjects: store.subjects,
+      rooms: store.rooms,
+      sessions: store.sessions,
+      campaign: store.campaign,
+      theme: store.theme,
+      published: store.published,
+      approvalStatus: store.approvalStatus,
+      reviewComment: store.reviewComment,
+      versions: store.versions,
+      changeRequests: store.changeRequests,
+    };
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "eduplan-simulation.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  const importJSON = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      const obj = workspaceImportSchema.parse(JSON.parse(await f.text()));
+      store.load(obj);
+      notify("Simulation importée et validée avec succès");
+    } catch {
+      notify("Fichier JSON invalide ou incompatible");
+    }
+    e.target.value = "";
+  };
+  if (!ready)
+    return <div className="loading">Chargement d’EduPlan Studio…</div>;
+  return (
+    <div
+      className={"app " + (store.theme.compact ? "compact" : "")}
+      style={
+        {
+          "--primary": store.theme.primary,
+          "--nav": store.theme.nav,
+          "--radius": store.theme.radius + "px",
+          fontFamily: store.theme.font,
+        } as React.CSSProperties
+      }
+    >
+      <aside className={"sidebar " + (!sidebar ? "closed" : "")}>
+        <div className="logo">
+          <GraduationCap size={36} />
+          <div>
+            <strong>{store.theme.brand}</strong>
+            <small>Institut Marie-Albert</small>
+          </div>
+        </div>
+        <div className="sidebar-content">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label}>
+              <div className="side-label">{group.label}</div>
+              {group.pages.map((id) => {
+                const p = PAGES.find((x) => x.id === id)!;
+                const Icon = p.icon;
+                return (
+                  <button
+                    key={p.id}
+                    className={
+                      "nav-item " + (store.page === p.id ? "active" : "")
+                    }
+                    aria-current={store.page === p.id ? "page" : undefined}
+                    onClick={() => go(p.id)}
+                  >
+                    <Icon size={18} />
+                    <span>{p.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        <div className="sidebar-footer">
+          <span className="status-dot" /> Mode démonstration <small>v1.0</small>
+        </div>
+      </aside>
+      <div className="main">
+        <header className="topbar">
+          <div className="top-left">
+            <button
+              className="icon-button"
+              aria-label="Ouvrir la navigation"
+              aria-expanded={sidebar}
+              onClick={() => setSidebar(!sidebar)}
+            >
+              <Menu size={21} />
+            </button>
+            <div className="breadcrumbs">
+              EduPlan <ChevronRight size={14} />{" "}
+              {page?.name || "Tableau de bord"}
+            </div>
+          </div>
+          <div className="top-right">
+            <span className="demo-tag">SIMULATION LOCALE</span>
+            <button
+              className="icon-button"
+              aria-label="Exporter la simulation"
+              title="Exporter la simulation"
+              onClick={exportJSON}
+            >
+              <Download size={19} />
+            </button>
+            <button
+              className="icon-button"
+              aria-label="Importer une simulation"
+              title="Importer une simulation"
+              onClick={() => file.current?.click()}
+            >
+              <Upload size={19} />
+            </button>
+            <input
+              ref={file}
+              type="file"
+              accept="application/json"
+              hidden
+              onChange={importJSON}
+            />
+            <div className="avatar">PB</div>
+            <div className="profile">
+              <b>Administrateur</b>
+              <small>Marie-Albert</small>
+            </div>
+          </div>
+        </header>
+        <main className="content">
+          <div className="page-heading">
+            <div>
+              <div className="eyebrow">ESPACE DE GESTION ACADÉMIQUE</div>
+              <h1>
+                {store.page === "dashboard"
+                  ? "Bienvenue dans EduPlan"
+                  : page?.name}
+              </h1>
+              <p>
+                {store.page === "dashboard"
+                  ? "Configurez votre établissement et simulez la planification de bout en bout."
+                  : "Un environnement de démonstration interactif avec sauvegarde automatique dans votre navigateur."}
+              </p>
+            </div>
+            <div className="heading-actions">
+              <Btn kind="secondary" onClick={() => go("theme")}>
+                <Palette size={16} /> Personnaliser
+              </Btn>
+              <Btn onClick={() => go("campaign")}>
+                <Plus size={16} /> Nouvelle planification
+              </Btn>
+            </div>
+          </div>
+          {store.page === "dashboard" && <Dashboard go={go} />}
+          {store.page === "organization" && (
+            <Organization go={go} notify={notify} />
+          )}
+          {store.page === "tree" && <OrganizationTree notify={notify} />}
+          {store.page === "teachers" && <Teachers notify={notify} />}
+          {store.page === "rooms" && <Rooms notify={notify} />}
+          {store.page === "subjects" && <Subjects notify={notify} />}
+          {store.page === "availability" && <Availability />}
+          {store.page === "campaign" && <CampaignPage go={go} />}
+          {store.page === "constraints" && <Constraints go={go} />}
+          {store.page === "generate" && <Generate go={go} notify={notify} />}
+          {store.page === "calendar" && <Calendar notify={notify} />}
+          {store.page === "conflicts" && <Conflicts go={go} />}
+          {store.page === "publish" && <Publish notify={notify} />}{" "}
+          {store.page === "operations" && <Operations notify={notify} />}
+          {store.page === "theme" && <ThemeStudio notify={notify} />}
+        </main>
+      </div>
+      {toast && (
+        <div className="toast">
+          <Info size={18} />
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+function Dashboard({ go }: { go: (p: string) => void }) {
+  const s = useEdu();
+  const stats = [
+    ["Entités", s.nodes.length, Network],
+    ["Enseignants", s.teachers.length, Users],
+    ["Matières", s.subjects.length, BookOpen],
+    ["Séances générées", s.sessions.length, CalendarDays],
+  ] as const;
+  const setup = [
+    {
+      id: "organization",
+      name: "Informations de l’établissement",
+      done: s.nodes.some((n) => n.type === "etablissement"),
+    },
+    { id: "tree", name: "Structure et groupes", done: s.nodes.length > 2 },
+    { id: "teachers", name: "Enseignants", done: s.teachers.length > 0 },
+    { id: "subjects", name: "Matières", done: s.subjects.length > 0 },
+    { id: "rooms", name: "Salles", done: s.rooms.length > 0 },
+    {
+      id: "availability",
+      name: "Disponibilités et affectations",
+      done: s.teachers.length > 0 && s.subjects.length > 0,
+    },
+  ];
+  const complete = setup.filter((x) => x.done).length;
+  return (
+    <>
+      <div className="stats">
+        {stats.map(([name, value, Icon]) => (
+          <div className="stat" key={name}>
+            <div className="stat-icon">
+              <Icon size={23} />
+            </div>
+            <div>
+              <span>{name}</span>
+              <strong>{value}</strong>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="two-col">
+        <Card title="Mise en service de l’établissement" icon={ClipboardList}>
+          <p className="muted">
+            Configurez à votre rythme. Chaque rubrique est indépendante et reste
+            modifiable. {complete} sur {setup.length} rubriques renseignées dans
+            la démonstration.
+          </p>
+          <div
+            className="progress"
+            role="progressbar"
+            aria-label="Progression de la mise en service"
+            aria-valuemin={0}
+            aria-valuemax={setup.length}
+            aria-valuenow={complete}
+          >
+            <i style={{ width: (complete / setup.length) * 100 + "%" }} />
+          </div>
+          <div className="task-list">
+            {setup.map((item) => (
+              <button
+                className="task"
+                key={item.id}
+                onClick={() => go(item.id)}
+              >
+                <span className="task-number">
+                  {item.done ? <Check size={16} /> : <ChevronRight size={16} />}
+                </span>
+                <span>{item.name}</span>
+                <small>{item.done ? "Renseigné" : "À compléter"}</small>
+                <ChevronRight size={17} />
+              </button>
+            ))}
+          </div>
+          <p className="muted small">
+            Les indicateurs reflètent la présence de données fictives, pas une
+            validation exhaustive de leur qualité.
+          </p>
+        </Card>
+        <div className="stack">
+          <Card title="Mes actions" icon={ClipboardList}>
+            <p className="muted">
+              {s.published
+                ? "Un planning est publié. Vous pouvez consulter son calendrier et préparer une nouvelle campagne."
+                : s.sessions.length
+                  ? "Un planning de démonstration est prêt à être contrôlé et validé."
+                  : "Vous pouvez préparer une campagne à partir des données existantes."}
+            </p>
+            <div className="button-row">
+              <Btn
+                onClick={() => go(s.sessions.length ? "calendar" : "campaign")}
+              >
+                {s.sessions.length
+                  ? "Ouvrir le planning"
+                  : "Préparer une campagne"}
+              </Btn>
+              <Btn kind="secondary" onClick={() => go("conflicts")}>
+                Contrôler les conflits
+              </Btn>
+            </div>
+          </Card>
+          <Card title="État de la planification" icon={BarChart3}>
+            <div className="progress-row">
+              <span>Structure</span>
+              <b>{s.nodes.length ? "Renseignée" : "À compléter"}</b>
+            </div>
+            <div className="progress">
+              <i style={{ width: s.nodes.length ? "100%" : "0%" }} />
+            </div>
+            <div className="progress-row">
+              <span>Ressources</span>
+              <b>
+                {s.teachers.length && s.subjects.length
+                  ? "Renseignées"
+                  : "À compléter"}
+              </b>
+            </div>
+            <div className="progress">
+              <i
+                style={{
+                  width:
+                    s.teachers.length && s.subjects.length ? "100%" : "30%",
+                }}
+              />
+            </div>
+            <div className="progress-row">
+              <span>Planning</span>
+              <b>
+                {s.published
+                  ? "Publié"
+                  : s.sessions.length
+                    ? "Brouillon"
+                    : "Non généré"}
+              </b>
+            </div>
+            <div className="progress">
+              <i
+                style={{
+                  width: s.published
+                    ? "100%"
+                    : s.sessions.length
+                      ? "65%"
+                      : "0%",
+                }}
+              />
+            </div>
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}
 // Visualisation récursive : le graphe se redessine dès qu'un nœud change dans Zustand.
-function VisualHierarchy({nodes,selected,onSelect,previewId}:{nodes:OrgNode[];selected?:string;onSelect?:(id:string)=>void;previewId?:string}){
- const roots=nodes.filter(n=>!n.parentId||!nodes.some(p=>p.id===n.parentId));
- const [expanded,setExpanded]=useState<Record<string,boolean>>({});
- const render=(n:OrgNode,seen:Set<string>):React.ReactNode=>{
-  if(seen.has(n.id))return null;
-  const children=nodes.filter(x=>x.parentId===n.id),open=expanded[n.id]!==false;
-  return <li key={n.id}><div className={'hierarchy-item '+(selected===n.id?'current ':'')+(previewId===n.id?'draft':'')}>
-   {children.length>0?<button className="hierarchy-toggle" onClick={()=>setExpanded(v=>({...v,[n.id]:!open}))} aria-label={open?'Replier':'Déplier'}>{open?<ChevronDown size={14}/>:<ChevronRight size={14}/>}</button>:<span className="hierarchy-toggle placeholder"/>}
-   <button className="hierarchy-select" onClick={()=>onSelect?.(n.id)}><span className={'hierarchy-icon type-'+n.type}>{n.type==='campus'?<MapPin size={17}/>:n.type==='classe'?<Users size={17}/>:n.type==='groupe'||n.type==='etablissement'?<Building2 size={17}/>:<Layers3 size={17}/>}</span><span className="hierarchy-name">{n.name}<small>{TYPES.find(t=>t.id===n.type)?.label}{previewId===n.id?' · aperçu avant création':''}</small></span></button>
-   <span className="hierarchy-count">{children.length||''}</span>
-  </div>{open&&children.length>0&&<ul>{children.map(x=>render(x,new Set([...seen,n.id])))}</ul>}</li>
- };
- return <div className="hierarchy-canvas"><div className="hierarchy-caption"><Network size={16}/> Structure en temps réel <span>{nodes.length} entités</span></div><ul className="hierarchy-roots">{roots.map(n=>render(n,new Set()))}</ul>{!nodes.length&&<div className="empty">Commencez par créer une entité racine.</div>}</div>
+function VisualHierarchy({
+  nodes,
+  selected,
+  onSelect,
+  previewId,
+}: {
+  nodes: OrgNode[];
+  selected?: string;
+  onSelect?: (id: string) => void;
+  previewId?: string;
+}) {
+  const roots = nodes.filter(
+    (n) => !n.parentId || !nodes.some((p) => p.id === n.parentId),
+  );
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const render = (n: OrgNode, seen: Set<string>): React.ReactNode => {
+    if (seen.has(n.id)) return null;
+    const children = nodes.filter((x) => x.parentId === n.id),
+      open = expanded[n.id] !== false;
+    return (
+      <li key={n.id}>
+        <div
+          className={
+            "hierarchy-item " +
+            (selected === n.id ? "current " : "") +
+            (previewId === n.id ? "draft" : "")
+          }
+        >
+          {children.length > 0 ? (
+            <button
+              className="hierarchy-toggle"
+              onClick={() => setExpanded((v) => ({ ...v, [n.id]: !open }))}
+              aria-label={open ? "Replier" : "Déplier"}
+            >
+              {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            </button>
+          ) : (
+            <span className="hierarchy-toggle placeholder" />
+          )}
+          <button className="hierarchy-select" onClick={() => onSelect?.(n.id)}>
+            <span className={"hierarchy-icon type-" + n.type}>
+              {n.type === "campus" ? (
+                <MapPin size={17} />
+              ) : n.type === "classe" ? (
+                <Users size={17} />
+              ) : n.type === "groupe" || n.type === "etablissement" ? (
+                <Building2 size={17} />
+              ) : (
+                <Layers3 size={17} />
+              )}
+            </span>
+            <span className="hierarchy-name">
+              {n.name}
+              <small>
+                {TYPES.find((t) => t.id === n.type)?.label}
+                {previewId === n.id ? " · aperçu avant création" : ""}
+              </small>
+            </span>
+          </button>
+          <span className="hierarchy-count">{children.length || ""}</span>
+        </div>
+        {open && children.length > 0 && (
+          <ul>{children.map((x) => render(x, new Set([...seen, n.id])))}</ul>
+        )}
+      </li>
+    );
+  };
+  return (
+    <div className="hierarchy-canvas">
+      <div className="hierarchy-caption">
+        <Network size={16} /> Structure en temps réel{" "}
+        <span>{nodes.length} entités</span>
+      </div>
+      <ul className="hierarchy-roots">
+        {roots.map((n) => render(n, new Set()))}
+      </ul>
+      {!nodes.length && (
+        <div className="empty">Commencez par créer une entité racine.</div>
+      )}
+    </div>
+  );
 }
-function Organization({go,notify}:{go:(p:string)=>void;notify:(s:string)=>void}){const s=useEdu(),[type,setType]=useState<NodeType>('etablissement'),[name,setName]=useState(''),[code,setCode]=useState(''),[parent,setParent]=useState('root'),[city,setCity]=useState('Douala'),[description,setDescription]=useState('');const add=()=>{if(!name.trim()){notify('Renseignez le nom de l’entité');return}s.addNode({name,code:code||name.slice(0,3).toUpperCase(),type,parentId:parent||null,city,description});setName('');setCode('');notify('Entité créée : visible dans la structure');s.setWizard(1);go('tree')};return <><div className="wizard-head">{['Informations générales','Paramètres académiques','Règles et héritage','Confirmation'].map((x,i)=><button key={x} onClick={()=>s.setWizard(i+1)} className={s.wizard===i+1?'active':''}><span>{i+1}</span>{x}</button>)}</div><div className="wizard-live"><div><b><Network size={17}/> Arborescence de l'établissement — aperçu en direct</b><p>La nouvelle entité apparaît en pointillés sous son parent avant confirmation. Modifiez le nom ou le parent pour voir la structure évoluer.</p></div><VisualHierarchy nodes={[...s.nodes,...(name.trim()?[{id:'__preview',parentId:parent||null,type,name,code:code||'NOUVEAU',city,description} as OrgNode]:[])]} selected="__preview" previewId="__preview"/><div className="wizard-live-actions"><Btn kind="secondary" onClick={()=>go('tree')}><Network size={15}/> Ouvrir l'explorateur complet</Btn></div></div>{s.wizard===1&&<div className="two-col"><Card title="Créer un groupe / établissement" icon={Building2}><div className="type-cards">{TYPES.slice(0,4).map(t=><button key={t.id} className={'type-card '+(type===t.id?'selected':'')} onClick={()=>setType(t.id)}><Building2 size={21}/>{t.label}</button>)}</div><div className="form-grid"><Field label="Nom de l'entité *"><input value={name} onChange={e=>setName(e.target.value)} placeholder="Ex. Institut Marie-Albert"/></Field><Field label="Code"><input value={code} onChange={e=>setCode(e.target.value)} placeholder="IMA"/></Field><Field label="Entité parente"><select value={parent} onChange={e=>setParent(e.target.value)}><option value="">Aucune (racine)</option>{s.nodes.map(n=><option key={n.id} value={n.id}>{n.name}</option>)}</select></Field><Field label="Ville"><input value={city} onChange={e=>setCity(e.target.value)}/></Field></div><Field label="Description"><textarea rows={3} value={description} onChange={e=>setDescription(e.target.value)} placeholder="Présentation de l'entité…"/></Field><div className="button-row end"><Btn onClick={()=>s.setWizard(2)}>Suivant <ArrowRight size={16}/></Btn></div></Card><Card title="Aperçu de la structure" icon={Network}><Tree compact/><div className="hint">Chaque entité peut contenir autant de niveaux de sous-entités que nécessaire.</div></Card></div>}{s.wizard===2&&<div className="two-col"><Card title="Paramètres académiques" icon={CalendarDays}><div className="form-grid"><Field label="Année académique"><input defaultValue="2026 – 2027"/></Field><Field label="Organisation"><select defaultValue="sem"><option value="sem">Semestrielle</option><option>Trimestrielle</option><option>Annuelle</option><option>Personnalisée</option></select></Field><Field label="Début"><input type="date" defaultValue="2026-09-15"/></Field><Field label="Fin"><input type="date" defaultValue="2027-07-31"/></Field><Field label="Durée de séance"><select><option>2 heures</option><option>1 heure</option><option>3 heures</option></select></Field><Field label="Jours ouvrables"><input defaultValue="Lundi – Vendredi"/></Field></div><div className="button-row end"><Btn onClick={()=>s.setWizard(3)}>Suivant <ArrowRight size={16}/></Btn></div></Card><Card title="Créneaux par défaut" icon={Clock3}>{SLOTS.map((x,i)=><div className="list-line" key={x}><span>Créneau {i+1}</span><b>{x}</b><span className="pill success">Actif</span></div>)}<p className="hint">Ces valeurs illustratives pourront être remplacées par des créneaux propres à chaque campus.</p></Card></div>}{s.wizard===3&&<div className="two-col"><Card title="Règles et héritage" icon={Layers3}><p className="muted">Une entité hérite des paramètres de son parent, sauf personnalisation explicite.</p>{['Année académique','Périodes','Créneaux horaires','Jours ouvrables','Durée des cours','Options pédagogiques'].map((x,i)=><div className="list-line" key={x}><b>{x}</b><select defaultValue={i===1?'custom':'inherit'}><option value="inherit">Hériter</option><option value="custom">Personnaliser</option></select></div>)}<div className="button-row end"><Btn onClick={()=>s.setWizard(4)}>Suivant <ArrowRight size={16}/></Btn></div></Card><Card title="Contraintes fondamentales" icon={ShieldCheck}>{['Aucun chevauchement enseignant','Aucun chevauchement salle','Aucun chevauchement de groupe','Respect des indisponibilités strictes'].map(x=><div className="list-line" key={x}><CheckCircle2 size={18} color="#16a56a"/><span>{x}</span><Lock size={15}/></div>)}<div className="hint">Les contraintes de sécurité de planification ne peuvent pas être désactivées.</div></Card></div>}{s.wizard===4&&<div className="two-col"><Card title="Récapitulatif et confirmation" icon={CheckCircle2}><div className="summary-box"><CheckCircle2 size={26} color="#16a56a"/><div><b>Configuration prête</b><p>Vérifiez les informations avant la création.</p></div></div><div className="list-line"><span>Type</span><b>{TYPES.find(x=>x.id===type)?.label}</b></div><div className="list-line"><span>Nom</span><b>{name||'Nouvelle entité'}</b></div><div className="list-line"><span>Parent</span><b>{names(s.nodes,parent)||'Racine'}</b></div><div className="list-line"><span>Année académique</span><b>2026 – 2027</b></div><div className="button-row end"><Btn kind="secondary" onClick={()=>s.setWizard(1)}>Modifier</Btn><Btn onClick={add}><Check size={16}/> Créer l'entité</Btn></div></Card><Card title="Arborescence actuelle" icon={Network}><Tree compact/><Btn kind="secondary" onClick={()=>go('tree')}>Gérer l'arborescence <ArrowRight size={15}/></Btn></Card></div>}</>}
-function OrganizationTree({notify}:{notify:(s:string)=>void}){
- const s=useEdu(),node=s.nodes.find(n=>n.id===s.selectedNode);
- const [name,setName]=useState(''),[code,setCode]=useState(''),[type,setType]=useState<NodeType>('departement'),[search,setSearch]=useState(''),[mode,setMode]=useState<'arbre'|'liste'>('arbre');
- useEffect(()=>{setName('');setCode('')},[s.selectedNode]);
- const add=()=>{if(!name.trim()){notify('Saisissez le nom du sous-groupe');return;}const nextCode=code.trim()||name.slice(0,3).toUpperCase();const error=validateNodePlacement(s.nodes,{id:'__new',parentId:node?.id||null,code:nextCode});if(error){notify(error);return}s.addNode({name:name.trim(),code:nextCode,type,parentId:node?.id||null,inheritance:'herite'});setName('');setCode('');notify('Branche ajoutée à l’arborescence en temps réel')};
- return <div className="structure-layout">
-  <div className="structure-topline"><div><h2>Structure de votre organisation</h2><p>Construisez des groupes, sous-groupes et sous-groupes imbriqués sans limite de profondeur.</p></div><div className="structure-modes"><button className={mode==='arbre'?'active':''} onClick={()=>setMode('arbre')}><Network size={16}/> Vue arborescente</button><button className={mode==='liste'?'active':''} onClick={()=>setMode('liste')}><Layers3 size={16}/> Liste</button></div></div>
-  <div className="structure-grid">
-   <section className="structure-panel structure-main"><div className="structure-panel-head"><h3><Network size={19}/> Arborescence interactive</h3><span className="pill">{s.nodes.length} entités</span></div><div className="structure-search"><Search size={17}/><input placeholder="Rechercher un groupe, un campus, une filière…" value={search} onChange={e=>setSearch(e.target.value)}/></div>
-    {search?<div className="task-list">{s.nodes.filter(n=>n.name.toLowerCase().includes(search.toLowerCase())||n.code.toLowerCase().includes(search.toLowerCase())).map(n=><button className="task" key={n.id} onClick={()=>{s.setSelectedNode(n.id);setSearch('')}}><Layers3 size={16}/>{n.name}<small>{nodePath(s.nodes,n.id).map(x=>x.name).join(' › ')}</small><ChevronRight size={15}/></button>)}</div>:mode==='arbre'?<VisualHierarchy nodes={s.nodes.filter(n=>!n.archived)} selected={s.selectedNode} onSelect={s.setSelectedNode}/>:<div className="task-list">{s.nodes.filter(n=>!n.archived).map(n=><button key={n.id} className="task" onClick={()=>s.setSelectedNode(n.id)}>{n.name}<small>← {names(s.nodes,n.parentId||'')||'Racine'}</small><ChevronRight size={15}/></button>)}</div>}
-    <div className="structure-help"><CheckCircle2 size={16}/> Cliquez sur une entité pour l'éditer ou lui ajouter une sous-entité. Chaque ajout apparaît immédiatement dans l'arbre.</div>
-   </section>
-   <div className="structure-side"><Card title="Ajouter un groupe / sous-groupe" icon={Plus}><div className="parent-indicator"><span>Entité parente sélectionnée</span><b>{node?.name||'Racine (nouveau groupe)'}</b></div><Field label="Nom de la nouvelle entité *"><input value={name} onChange={e=>setName(e.target.value)} placeholder="Ex. Département Informatique"/></Field><Field label="Type d'entité"><select value={type} onChange={e=>setType(e.target.value as NodeType)}>{TYPES.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></Field><Field label="Code"><input value={code} onChange={e=>setCode(e.target.value)} placeholder="INFO"/></Field><div className="live-mini-preview"><span>Aperçu de la nouvelle branche</span><div>{node?.name||'Racine'}<div className="mini-child"><Plus size={14}/>{name.trim()||'Nouvelle sous-entité'}</div></div></div><Btn onClick={add}><Plus size={16}/> Créer et afficher dans l'arbre</Btn></Card>
-   <Card title="Propriétés de l'entité sélectionnée" icon={Settings2}>{node?<><div className="entity-title"><div className="entity-icon"><Building2/></div><div><h2>{node.name}</h2><p>{TYPES.find(t=>t.id===node.type)?.label} · {node.code}</p></div></div><div className="form-grid"><Field label="Nom"><input key={node.id+'name'} defaultValue={node.name} onBlur={e=>s.updateNode(node.id,{name:e.target.value})}/></Field><Field label="Code"><input key={node.id+'code'} defaultValue={node.code} onBlur={e=>{const error=validateNodePlacement(s.nodes,{...node,code:e.target.value});error?notify(error):s.updateNode(node.id,{code:e.target.value})}}/></Field><Field label="Type"><select value={node.type} onChange={e=>s.updateNode(node.id,{type:e.target.value as NodeType})}>{TYPES.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></Field><Field label="Déplacer sous"><select value={node.parentId||''} onChange={e=>{const parentId=e.target.value||null;const error=validateNodePlacement(s.nodes,{...node,parentId});error?notify(error):s.updateNode(node.id,{parentId})}}><option value="">Racine</option>{s.nodes.filter(n=>!descendants(s.nodes,node.id).includes(n.id)&&n.id!==node.id&&!n.archived).map(n=><option key={n.id} value={n.id}>{n.name}</option>)}</select></Field></div><Field label="Héritage des paramètres"><select value={node.inheritance||'herite'} onChange={e=>s.updateNode(node.id,{inheritance:e.target.value as OrgNode['inheritance']})}><option value="herite">Hérité du parent</option><option value="personnalise">Personnalisé pour cette entité</option><option value="verrouille">Verrouillé pour les descendants</option></select></Field><Field label="Ville"><input key={node.id+'city'} defaultValue={node.city||''} onBlur={e=>s.updateNode(node.id,{city:e.target.value})}/></Field><Field label="Description"><textarea key={node.id+'desc'} defaultValue={node.description||''} onBlur={e=>s.updateNode(node.id,{description:e.target.value})}/></Field><div className="button-row"><Btn kind="secondary" onClick={()=>{s.addNode({...node,parentId:node.parentId,name:node.name+' (copie)',code:node.code+'-2',archived:false});notify('Entité dupliquée')}}><Copy size={15}/> Dupliquer</Btn><Btn kind="secondary" onClick={()=>{s.updateNode(node.id,{archived:!node.archived});notify(node.archived?'Entité restaurée':'Entité archivée')}}><Archive size={15}/> {node.archived?'Restaurer':'Archiver'}</Btn><Btn kind="danger" onClick={()=>{if(confirm(`Supprimer ${node.name} et ses ${descendants(s.nodes,node.id).length-1} descendant(s) ? Cette action est irréversible.`))s.deleteNode(node.id)}}><Trash2 size={15}/> Supprimer</Btn></div></>:<p className="muted">Sélectionnez une entité dans l'arbre.</p>}</Card></div>
-   <aside className="structure-side"><Card title="Aperçu et impact" icon={FolderOpen}>{node?<><div className="breadcrumb-path">{nodePath(s.nodes,node.id).map((part,i)=><span key={part.id}>{i>0&&<ChevronRight size={12}/>} {part.name}</span>)}</div>{[['Type',TYPES.find(t=>t.id===node.type)?.label||'Autre'],['Descendants',descendants(s.nodes,node.id).length-1],['Héritage',node.inheritance||'hérité'],['Statut',node.archived?'Archivé':'Actif']].map(([label,value])=><div className="list-line" key={label}><span>{label}</span><b>{value}</b></div>)}<div className="hint">Les enseignants, salles et campagnes peuvent être affectés à plusieurs nœuds. Le sélecteur de parent constitue une alternative accessible au glisser-déposer.</div></>:<div className="empty">Sélectionnez une entité.</div>}</Card><Card title="Entités archivées" icon={Archive}>{s.nodes.filter(n=>n.archived).length?s.nodes.filter(n=>n.archived).map(n=><button className="task" key={n.id} onClick={()=>s.setSelectedNode(n.id)}>{n.name}<ChevronRight size={15}/></button>):<p className="muted">Aucune entité archivée.</p>}</Card></aside>
-  </div>
- </div>
+function Organization({
+  go,
+  notify,
+}: {
+  go: (p: string) => void;
+  notify: (s: string) => void;
+}) {
+  const s = useEdu(),
+    [type, setType] = useState<NodeType>("etablissement"),
+    [name, setName] = useState(""),
+    [code, setCode] = useState(""),
+    [parent, setParent] = useState("root"),
+    [city, setCity] = useState("Douala"),
+    [description, setDescription] = useState("");
+  const add = () => {
+    if (!name.trim()) {
+      notify("Renseignez le nom de l’entité");
+      return;
+    }
+    s.addNode({
+      name,
+      code: code || name.slice(0, 3).toUpperCase(),
+      type,
+      parentId: parent || null,
+      city,
+      description,
+    });
+    setName("");
+    setCode("");
+    notify("Entité créée : visible dans la structure");
+    s.setWizard(1);
+    go("tree");
+  };
+  return (
+    <>
+      <div className="wizard-head">
+        {[
+          "Informations générales",
+          "Paramètres académiques",
+          "Règles et héritage",
+          "Confirmation",
+        ].map((x, i) => (
+          <button
+            key={x}
+            onClick={() => s.setWizard(i + 1)}
+            className={s.wizard === i + 1 ? "active" : ""}
+          >
+            <span>{i + 1}</span>
+            {x}
+          </button>
+        ))}
+      </div>
+      <div className="wizard-live">
+        <div>
+          <b>
+            <Network size={17} /> Arborescence de l'établissement — aperçu en
+            direct
+          </b>
+          <p>
+            La nouvelle entité apparaît en pointillés sous son parent avant
+            confirmation. Modifiez le nom ou le parent pour voir la structure
+            évoluer.
+          </p>
+        </div>
+        <VisualHierarchy
+          nodes={[
+            ...s.nodes,
+            ...(name.trim()
+              ? [
+                  {
+                    id: "__preview",
+                    parentId: parent || null,
+                    type,
+                    name,
+                    code: code || "NOUVEAU",
+                    city,
+                    description,
+                  } as OrgNode,
+                ]
+              : []),
+          ]}
+          selected="__preview"
+          previewId="__preview"
+        />
+        <div className="wizard-live-actions">
+          <Btn kind="secondary" onClick={() => go("tree")}>
+            <Network size={15} /> Ouvrir l'explorateur complet
+          </Btn>
+        </div>
+      </div>
+      {s.wizard === 1 && (
+        <div className="two-col">
+          <Card title="Créer un groupe / établissement" icon={Building2}>
+            <div className="type-cards">
+              {TYPES.slice(0, 4).map((t) => (
+                <button
+                  key={t.id}
+                  className={"type-card " + (type === t.id ? "selected" : "")}
+                  onClick={() => setType(t.id)}
+                >
+                  <Building2 size={21} />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <div className="form-grid">
+              <Field label="Nom de l'entité *">
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Ex. Institut Marie-Albert"
+                />
+              </Field>
+              <Field label="Code">
+                <input
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="IMA"
+                />
+              </Field>
+              <Field label="Entité parente">
+                <select
+                  value={parent}
+                  onChange={(e) => setParent(e.target.value)}
+                >
+                  <option value="">Aucune (racine)</option>
+                  {s.nodes.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Ville">
+                <input value={city} onChange={(e) => setCity(e.target.value)} />
+              </Field>
+            </div>
+            <Field label="Description">
+              <textarea
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Présentation de l'entité…"
+              />
+            </Field>
+            <div className="button-row end">
+              <Btn onClick={() => s.setWizard(2)}>
+                Suivant <ArrowRight size={16} />
+              </Btn>
+            </div>
+          </Card>
+          <Card title="Aperçu de la structure" icon={Network}>
+            <Tree compact />
+            <div className="hint">
+              Chaque entité peut contenir autant de niveaux de sous-entités que
+              nécessaire.
+            </div>
+          </Card>
+        </div>
+      )}
+      {s.wizard === 2 && (
+        <div className="two-col">
+          <Card title="Paramètres académiques" icon={CalendarDays}>
+            <div className="form-grid">
+              <Field label="Année académique">
+                <input defaultValue="2026 – 2027" />
+              </Field>
+              <Field label="Organisation">
+                <select defaultValue="sem">
+                  <option value="sem">Semestrielle</option>
+                  <option>Trimestrielle</option>
+                  <option>Annuelle</option>
+                  <option>Personnalisée</option>
+                </select>
+              </Field>
+              <Field label="Début">
+                <input type="date" defaultValue="2026-09-15" />
+              </Field>
+              <Field label="Fin">
+                <input type="date" defaultValue="2027-07-31" />
+              </Field>
+              <Field label="Durée de séance">
+                <select>
+                  <option>2 heures</option>
+                  <option>1 heure</option>
+                  <option>3 heures</option>
+                </select>
+              </Field>
+              <Field label="Jours ouvrables">
+                <input defaultValue="Lundi – Vendredi" />
+              </Field>
+            </div>
+            <div className="button-row end">
+              <Btn onClick={() => s.setWizard(3)}>
+                Suivant <ArrowRight size={16} />
+              </Btn>
+            </div>
+          </Card>
+          <Card title="Créneaux par défaut" icon={Clock3}>
+            {SLOTS.map((x, i) => (
+              <div className="list-line" key={x}>
+                <span>Créneau {i + 1}</span>
+                <b>{x}</b>
+                <span className="pill success">Actif</span>
+              </div>
+            ))}
+            <p className="hint">
+              Ces valeurs illustratives pourront être remplacées par des
+              créneaux propres à chaque campus.
+            </p>
+          </Card>
+        </div>
+      )}
+      {s.wizard === 3 && (
+        <div className="two-col">
+          <Card title="Règles et héritage" icon={Layers3}>
+            <p className="muted">
+              Une entité hérite des paramètres de son parent, sauf
+              personnalisation explicite.
+            </p>
+            {[
+              "Année académique",
+              "Périodes",
+              "Créneaux horaires",
+              "Jours ouvrables",
+              "Durée des cours",
+              "Options pédagogiques",
+            ].map((x, i) => (
+              <div className="list-line" key={x}>
+                <b>{x}</b>
+                <select defaultValue={i === 1 ? "custom" : "inherit"}>
+                  <option value="inherit">Hériter</option>
+                  <option value="custom">Personnaliser</option>
+                </select>
+              </div>
+            ))}
+            <div className="button-row end">
+              <Btn onClick={() => s.setWizard(4)}>
+                Suivant <ArrowRight size={16} />
+              </Btn>
+            </div>
+          </Card>
+          <Card title="Contraintes fondamentales" icon={ShieldCheck}>
+            {[
+              "Aucun chevauchement enseignant",
+              "Aucun chevauchement salle",
+              "Aucun chevauchement de groupe",
+              "Respect des indisponibilités strictes",
+            ].map((x) => (
+              <div className="list-line" key={x}>
+                <CheckCircle2 size={18} color="#16a56a" />
+                <span>{x}</span>
+                <Lock size={15} />
+              </div>
+            ))}
+            <div className="hint">
+              Les contraintes de sécurité de planification ne peuvent pas être
+              désactivées.
+            </div>
+          </Card>
+        </div>
+      )}
+      {s.wizard === 4 && (
+        <div className="two-col">
+          <Card title="Récapitulatif et confirmation" icon={CheckCircle2}>
+            <div className="summary-box">
+              <CheckCircle2 size={26} color="#16a56a" />
+              <div>
+                <b>Configuration prête</b>
+                <p>Vérifiez les informations avant la création.</p>
+              </div>
+            </div>
+            <div className="list-line">
+              <span>Type</span>
+              <b>{TYPES.find((x) => x.id === type)?.label}</b>
+            </div>
+            <div className="list-line">
+              <span>Nom</span>
+              <b>{name || "Nouvelle entité"}</b>
+            </div>
+            <div className="list-line">
+              <span>Parent</span>
+              <b>{names(s.nodes, parent) || "Racine"}</b>
+            </div>
+            <div className="list-line">
+              <span>Année académique</span>
+              <b>2026 – 2027</b>
+            </div>
+            <div className="button-row end">
+              <Btn kind="secondary" onClick={() => s.setWizard(1)}>
+                Modifier
+              </Btn>
+              <Btn onClick={add}>
+                <Check size={16} /> Créer l'entité
+              </Btn>
+            </div>
+          </Card>
+          <Card title="Arborescence actuelle" icon={Network}>
+            <Tree compact />
+            <Btn kind="secondary" onClick={() => go("tree")}>
+              Gérer l'arborescence <ArrowRight size={15} />
+            </Btn>
+          </Card>
+        </div>
+      )}
+    </>
+  );
 }
-function Teachers({notify}:{notify:(s:string)=>void}){const s=useEdu(),[name,setName]=useState(''),[email,setEmail]=useState('');return <div className="two-col wide-left"><Card title="Répertoire des enseignants" icon={Users} extra={<span className="pill">{s.teachers.length} enseignants</span>}><div className="table-wrap"><table><thead><tr><th>Enseignant</th><th>Email</th><th>Disponibilités</th><th>Max. h</th><th>Actions</th></tr></thead><tbody>{s.teachers.map(t=><tr key={t.id}><td><b>{t.name}</b></td><td>{t.email}</td><td><span className="pill success">{t.available.length} jours</span></td><td>{t.maxHours} h</td><td><button className="icon-button danger-text" onClick={()=>{if(confirm('Supprimer cet enseignant ?'))s.deleteTeacher(t.id)}}><Trash2 size={16}/></button></td></tr>)}</tbody></table></div></Card><Card title="Ajouter un enseignant" icon={Plus}><Field label="Nom complet"><input value={name} onChange={e=>setName(e.target.value)} placeholder="Dr. Exemple Nom"/></Field><Field label="Email"><input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="enseignant@ecole.edu"/></Field><Btn onClick={()=>{if(!name.trim()){notify('Nom obligatoire');return}s.addTeacher({name,email,subjectIds:[],available:[0,1,2,3,4],preferred:[0,2],maxHours:20});setName('');setEmail('');notify('Enseignant ajouté')}}><Plus size={15}/> Ajouter l'enseignant</Btn><div className="hint">Configurez ensuite ses disponibilités dans l'écran dédié.</div></Card></div>}
-function Rooms({notify}:{notify:(s:string)=>void}){const s=useEdu(),[name,setName]=useState(''),[capacity,setCapacity]=useState(40),[type,setType]=useState('Standard');return <div className="two-col wide-left"><Card title="Salles et équipements" icon={School}><div className="table-wrap"><table><thead><tr><th>Salle</th><th>Type</th><th>Capacité</th><th>Campus</th><th></th></tr></thead><tbody>{s.rooms.map(r=><tr key={r.id}><td><b>{r.name}</b></td><td><span className="pill">{r.type}</span></td><td>{r.capacity} places</td><td>{names(s.nodes,r.campusId)}</td><td><button className="icon-button danger-text" onClick={()=>s.deleteRoom(r.id)}><Trash2 size={16}/></button></td></tr>)}</tbody></table></div></Card><Card title="Ajouter une salle" icon={Plus}><Field label="Nom"><input value={name} onChange={e=>setName(e.target.value)} placeholder="Salle B2"/></Field><Field label="Type"><select value={type} onChange={e=>setType(e.target.value)}><option>Standard</option><option>Informatique</option><option>Laboratoire</option><option>Amphithéâtre</option></select></Field><Field label="Capacité"><input type="number" min={1} value={capacity} onChange={e=>setCapacity(+e.target.value)}/></Field><Btn onClick={()=>{if(!name){notify('Nom obligatoire');return}s.addRoom({name,capacity,type,campusId:'camp-dla'});setName('');notify('Salle ajoutée')}}><Plus size={15}/> Ajouter la salle</Btn></Card></div>}
-function Subjects({notify}:{notify:(s:string)=>void}){const s=useEdu(),[name,setName]=useState(''),[hours,setHours]=useState(4),[teacher,setTeacher]=useState('t1'),[group,setGroup]=useState('g-a'),[roomType,setRoomType]=useState('Standard');return <div className="two-col wide-left"><Card title="Matières et affectations" icon={BookOpen}><div className="table-wrap"><table><thead><tr><th>Matière</th><th>Enseignant</th><th>Groupe</th><th>Volume</th><th>Salle</th><th></th></tr></thead><tbody>{s.subjects.map(sub=><tr key={sub.id}><td><b>{sub.name}</b></td><td>{names(s.teachers,sub.teacherId)}</td><td>{names(s.nodes,sub.groupId)}</td><td>{sub.hours} h / sem.</td><td>{sub.roomType}</td><td><button className="icon-button danger-text" onClick={()=>s.deleteSubject(sub.id)}><Trash2 size={16}/></button></td></tr>)}</tbody></table></div><div className="hint">Dans ce prototype, une affectation correspond à une séance hebdomadaire de deux heures ; le volume horaire indiqué est informatif. La décomposition complète des volumes sera réalisée par le moteur Django.</div></Card><Card title="Nouvelle affectation" icon={Plus}><Field label="Matière"><input value={name} onChange={e=>setName(e.target.value)} placeholder="Ex. Mathématiques"/></Field><Field label="Enseignant"><select value={teacher} onChange={e=>setTeacher(e.target.value)}>{s.teachers.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></Field><Field label="Groupe / Classe"><select value={group} onChange={e=>setGroup(e.target.value)}>{s.nodes.filter(n=>['classe','niveau'].includes(n.type)).map(n=><option key={n.id} value={n.id}>{n.name}</option>)}</select></Field><div className="form-grid"><Field label="Volume (h)"><input type="number" min={1} value={hours} onChange={e=>setHours(+e.target.value)}/></Field><Field label="Type de salle"><select value={roomType} onChange={e=>setRoomType(e.target.value)}><option>Standard</option><option>Informatique</option><option>Laboratoire</option><option>Amphithéâtre</option></select></Field></div><Btn onClick={()=>{if(!name.trim()){notify('Nom de matière obligatoire');return}s.addSubject({name,hours,teacherId:teacher,groupId:group,roomType});setName('');notify('Matière affectée')}}><Plus size={15}/> Ajouter l'affectation</Btn></Card></div>}
-function Availability(){const s=useEdu(),[selected,setSelected]=useState(s.teachers[0]?.id||'');const t=s.teachers.find(x=>x.id===selected);return <div className="two-col"><Card title="Enseignants" icon={Users}>{s.teachers.map(x=><button key={x.id} className={'teacher-item '+(x.id===selected?'selected':'')} onClick={()=>setSelected(x.id)}><span className="avatar small-avatar">{x.name.split(' ').slice(-1)[0].slice(0,2).toUpperCase()}</span><div><b>{x.name}</b><small>{x.available.length} jours disponibles</small></div><ChevronRight size={16}/></button>)}</Card><Card title="Disponibilités et préférences" icon={Clock3}>{t?<><div className="entity-title"><div className="entity-icon"><Users/></div><div><h2>{t.name}</h2><p>Déclarez les jours autorisés et les jours préférés.</p></div></div><div className="table-wrap"><table><thead><tr><th>Jour</th><th>Disponible</th><th>Préféré</th></tr></thead><tbody>{DAYS.map((d,i)=><tr key={d}><td><b>{d}</b></td><td><input type="checkbox" checked={t.available.includes(i)} onChange={e=>s.updateTeacher(t.id,{available:e.target.checked?[...t.available,i]:t.available.filter(x=>x!==i),preferred:e.target.checked?t.preferred:t.preferred.filter(x=>x!==i)})}/></td><td><input type="checkbox" disabled={!t.available.includes(i)} checked={t.preferred.includes(i)} onChange={e=>s.updateTeacher(t.id,{preferred:e.target.checked?[...t.preferred,i]:t.preferred.filter(x=>x!==i)})}/></td></tr>)}</tbody></table></div><Field label="Charge hebdomadaire maximale (h)"><input type="number" min={1} max={60} value={t.maxHours} onChange={e=>s.updateTeacher(t.id,{maxHours:+e.target.value})}/></Field><div className="hint">Les changements sont enregistrés automatiquement. Les jours indisponibles sont strictement exclus du simulateur.</div></>:<p>Aucun enseignant.</p>}</Card></div>}
-function CampaignPage({go}:{go:(p:string)=>void}){const s=useEdu(),c=s.campaign;return <div className="two-col"><Card title="Préparer une campagne de planification" icon={CalendarDays}><Field label="Nom de la campagne"><input value={c.name} onChange={e=>s.setCampaign({name:e.target.value})}/></Field><div className="form-grid"><Field label="Année académique"><input value={c.year} onChange={e=>s.setCampaign({year:e.target.value})}/></Field><Field label="Période"><select value={c.period} onChange={e=>s.setCampaign({period:e.target.value})}><option>Semestre 1</option><option>Semestre 2</option><option>Trimestre 1</option><option>Trimestre 2</option><option>Trimestre 3</option><option>Personnalisée</option></select></Field></div><Field label="Mode de planification"><div className="choice-row"><button className={'choice '+(c.mode==='auto'?'active':'')} onClick={()=>s.setCampaign({mode:'auto'})}><Play size={20}/><b>Automatique</b><small>Le système propose un planning.</small></button><button className={'choice '+(c.mode==='assiste'?'active':'')} onClick={()=>s.setCampaign({mode:'assiste'})}><Pencil size={20}/><b>Assistée</b><small>Conserver les séances verrouillées.</small></button></div></Field><div className="button-row end"><Btn onClick={()=>go('constraints')}>Configurer les contraintes <ArrowRight size={16}/></Btn></div></Card><Card title="Périmètre de planification" icon={Network}><p className="muted">Sélectionnez les branches organisationnelles concernées.</p>{s.nodes.filter(n=>['campus','departement','filiere','niveau','classe'].includes(n.type)).map(n=><label className="checkbox-row" key={n.id}><input type="checkbox" checked={c.scopeIds.includes(n.id)} onChange={e=>s.setCampaign({scopeIds:e.target.checked?[...c.scopeIds,n.id]:c.scopeIds.filter(x=>x!==n.id)})}/>{n.name}<span className="muted small">{n.type}</span></label>)}<div className="hint">Le simulateur utilise actuellement toutes les affectations configurées ; la génération limite désormais les matières au périmètre sélectionné. Les salles et les permissions restent simulées.</div></Card></div>}
-function Constraints({go}:{go:(p:string)=>void}){const s=useEdu(),c=s.campaign;return <div className="two-col"><Card title="Contraintes obligatoires" icon={Lock}><p className="muted">Ces règles sont toujours appliquées par le simulateur.</p>{['Un enseignant ne peut pas assurer deux cours au même moment','Une salle ne peut pas accueillir deux séances simultanées','Un groupe ne peut pas avoir deux cours au même moment','Les indisponibilités déclarées doivent être respectées','Les salles doivent être compatibles avec le type de cours'].map(x=><div className="rule-row" key={x}><CheckCircle2 size={20} color="#16a56a"/><span>{x}</span><Lock size={16} color="#99a3b6"/></div>)}</Card><Card title="Objectifs d'optimisation" icon={SlidersHorizontal}><label className="switch-row"><span><b>Respecter les jours préférés</b><small>Privilégier les souhaits des enseignants</small></span><input type="checkbox" checked={c.prioritizePreferences} onChange={e=>s.setCampaign({prioritizePreferences:e.target.checked})}/></label><label className="switch-row"><span><b>Équilibrer les journées</b><small>Éviter de concentrer les cours sur un seul jour</small></span><input type="checkbox" checked={c.balanceDays} onChange={e=>s.setCampaign({balanceDays:e.target.checked})}/></label><Field label="Maximum d'heures consécutives"><select value={c.maxConsecutive} onChange={e=>s.setCampaign({maxConsecutive:+e.target.value})}><option value={2}>2 heures</option><option value={4}>4 heures</option><option value={6}>6 heures</option></select></Field><Field label="Pause minimale"><select value={c.breakMinutes} onChange={e=>s.setCampaign({breakMinutes:+e.target.value})}><option value={0}>Aucune</option><option value={15}>15 minutes</option><option value={30}>30 minutes</option></select></Field><div className="hint">Les objectifs avancés sont illustratifs. Le simulateur prend actuellement en compte les jours préférés et l'équilibrage des séances.</div><Btn onClick={()=>go('generate')}>Passer à la génération <ArrowRight size={16}/></Btn></Card></div>}
-function Generate({go,notify}:{go:(p:string)=>void;notify:(s:string)=>void}){const s=useEdu(),[unplaced,setUnplaced]=useState<string[]>([]),[running,setRunning]=useState(false);const generate=()=>{setRunning(true);const selectedSubjects=campaignSubjects(s.nodes,s.subjects,s.campaign);if(!selectedSubjects.length){notify('Sélectionnez un périmètre contenant des matières avant de générer.');setRunning(false);return}const result=generateSchedule(s.teachers,selectedSubjects,s.rooms,s.sessions,s.campaign);s.setSessions(result.sessions);setUnplaced(result.unplaced);s.setGenerationStatus(result.unplaced.length?`${result.unplaced.length} affectation(s) non placée(s)`:'Génération terminée');setRunning(false);notify(`${result.sessions.length} séances positionnées`)};return <div className="two-col"><Card title="Génération intelligente" icon={Play}><div className="generator"><div className="generator-icon"><CalendarDays size={48}/></div><h2>Prêt à générer votre emploi du temps</h2><p>Le simulateur recherche des créneaux compatibles avec les enseignants, les salles et les groupes, puis favorise les préférences et l'équilibre des journées.</p><Btn disabled={running||!s.subjects.length} onClick={generate}><Play size={18}/> {running?'Calcul en cours…':'Générer l’emploi du temps'}</Btn></div>{s.generationStatus&&<div className="summary-box"><CheckCircle2 color="#16a56a"/><div><b>{s.generationStatus}</b><p>Consultez les résultats et ajustez les séances.</p></div></div>}{unplaced.length>0&&<div className="hint warning"><AlertTriangle size={16}/> Non placées : {unplaced.join(', ')}. Ajoutez des salles ou assouplissez les disponibilités.</div>}<div className="button-row end"><Btn kind="secondary" onClick={()=>go('calendar')}>Voir le calendrier <ArrowRight size={16}/></Btn></div></Card><Card title="Résumé du périmètre" icon={ClipboardList}>{[['Campagne',s.campaign.name],['Période',s.campaign.period],['Enseignants',s.teachers.length],['Matières',s.subjects.length],['Salles',s.rooms.length],['Séances planifiées',s.sessions.length],['Conflits',conflicts(s.sessions).length]].map(([a,b])=><div className="list-line" key={a}><span>{a}</span><b>{b}</b></div>)}<div className="hint">Ce moteur local est une démonstration heuristique : il ne prouve pas l'optimalité et utilise des séances de 2 heures ; les volumes impairs nécessitent un ajustement.</div></Card></div>}
-function Calendar({notify}:{notify:(s:string)=>void}){const s=useEdu(),[group,setGroup]=useState('g-a'),[selected,setSelected]=useState(''),[day,setDay]=useState(0),[slot,setSlot]=useState(0),[room,setRoom]=useState('r1');const groups=s.nodes.filter(n=>n.type==='classe'||n.type==='niveau');const current=s.sessions.find(x=>x.id===selected);useEffect(()=>{if(current){setDay(current.day);setSlot(current.slot);setRoom(current.roomId)}},[selected]);const move=()=>{if(!current)return;const trial=s.sessions.map(x=>x.id===current.id?{...x,day,slot,roomId:room}:x);const problems=conflicts(trial);if(problems.length){notify('Déplacement refusé : '+problems[0]);return}const teacher=s.teachers.find(t=>t.id===current.teacherId);if(teacher&&!teacher.available.includes(day)){notify('Enseignant indisponible ce jour');return}s.updateSession(current.id,{day,slot,roomId:room});notify('Séance déplacée sans conflit')};return <div className="two-col wide-left"><Card title="Calendrier hebdomadaire" icon={CalendarDays} extra={<span className="pill">{s.sessions.length} séances</span>}><div className="toolbar"><Field label="Groupe"><select value={group} onChange={e=>setGroup(e.target.value)}>{groups.map(n=><option key={n.id} value={n.id}>{n.name}</option>)}</select></Field><span className="muted">{s.campaign.period} · {s.campaign.year}</span></div><div className="calendar-scroll"><div className="calendar-grid"><div className="cal-head">Heure</div>{DAYS.map(d=><div className="cal-head" key={d}>{d}</div>)}{SLOTS.map((time,slotIndex)=><div className="calendar-row" key={time}><div className="cal-time">{time}</div>{DAYS.map((dayName,dayIndex)=>{const events=s.sessions.filter(x=>x.day===dayIndex&&x.slot===slotIndex&&x.groupId===group);return <div className="cal-cell" key={dayName}>{events.map(event=>{const sub=s.subjects.find(x=>x.id===event.subjectId);return <button className={'cal-event '+(selected===event.id?'active':'')} key={event.id} onClick={()=>setSelected(event.id)}><b>{sub?.name}</b><small>{names(s.rooms,event.roomId)}</small>{event.locked&&<Lock size={11}/>}</button>})}</div>})}</div>)}</div></div><div className="hint">Sélectionnez une séance pour la déplacer, changer sa salle ou la verrouiller. Les conflits bloquants sont refusés.</div></Card><Card title="Ajustement manuel" icon={Pencil}>{current?<><div className="summary-box"><CalendarDays size={20}/><div><b>{names(s.subjects,current.subjectId)}</b><p>{names(s.teachers,current.teacherId)}</p></div></div><Field label="Jour"><select value={day} onChange={e=>setDay(+e.target.value)}>{DAYS.map((d,i)=><option key={d} value={i}>{d}</option>)}</select></Field><Field label="Créneau"><select value={slot} onChange={e=>setSlot(+e.target.value)}>{SLOTS.map((x,i)=><option key={x} value={i}>{x}</option>)}</select></Field><Field label="Salle"><select value={room} onChange={e=>setRoom(e.target.value)}>{s.rooms.filter(r=>r.type===s.subjects.find(x=>x.id===current.subjectId)?.roomType).map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></Field><div className="stack"><Btn onClick={move}><Save size={15}/> Appliquer le déplacement</Btn><Btn kind="secondary" onClick={()=>s.updateSession(current.id,{locked:!current.locked})}>{current.locked?<Unlock size={15}/>:<Lock size={15}/>} {current.locked?'Déverrouiller':'Verrouiller la séance'}</Btn></div></>:<div className="empty"><CalendarDays size={38}/><p>Sélectionnez un cours dans le calendrier pour l'ajuster.</p></div>}</Card></div>}
-function Conflicts({go}:{go:(p:string)=>void}){const s=useEdu(),issues=conflicts(s.sessions),missing=s.subjects.filter(x=>!s.sessions.some(y=>y.subjectId===x.id));return <div className="two-col"><Card title="Contrôles avant publication" icon={ShieldCheck}><div className="stats mini"><div className="stat"><div className="stat-icon green"><CheckCircle2/></div><div><span>Séances placées</span><strong>{s.sessions.length}</strong></div></div><div className="stat"><div className="stat-icon red"><AlertTriangle/></div><div><span>Conflits</span><strong>{issues.length}</strong></div></div></div>{issues.length?issues.map((x,i)=><div className="rule-row" key={i}><AlertTriangle color="#dc3c55"/>{x}</div>):<div className="summary-box"><CheckCircle2 color="#16a56a"/><div><b>Aucun conflit de ressources</b><p>Les séances générées ne se chevauchent pas.</p></div></div>}{missing.length>0&&<div className="hint warning"><AlertTriangle size={16}/> {missing.length} matière(s) sans séance : {missing.map(x=>x.name).join(', ')}</div>}<div className="button-row"><Btn kind="secondary" onClick={()=>go('calendar')}>Corriger le calendrier</Btn><Btn onClick={()=>go('publish')} disabled={issues.length>0||missing.length>0||!s.sessions.length}>Valider <ArrowRight size={15}/></Btn></div></Card><Card title="Contrôles de cohérence" icon={ClipboardList}>{['Aucun enseignant en double réservation','Aucune salle en double réservation','Aucun groupe en double réservation','Affectations complètes'].map((x,i)=><div className="rule-row" key={x}>{(i<3?issues.length===0:missing.length===0)?<CheckCircle2 color="#16a56a"/>:<AlertTriangle color="#d99a1a"/>}{x}</div>)}<div className="hint">La validation de ce prototype ne remplace pas les contrôles pédagogiques et réglementaires du moteur de production.</div></Card></div>}
-function Publish({notify}:{notify:(s:string)=>void}){const s=useEdu(),issues=conflicts(s.sessions),scope=campaignSubjects(s.nodes,s.subjects,s.campaign),missing=scheduleCoverage(scope,s.sessions).filter(x=>x.missing>0),can=s.sessions.length>0&&scope.length>0&&!issues.length&&!missing.length;const [reason,setReason]=useState('');const status=s.approvalStatus||'draft';const print=()=>window.print();return <div className="two-col"><Card title="Circuit de validation" icon={ShieldCheck}><div className="summary-box"><ShieldCheck size={30} color={can?'#16a56a':'#dc9c24'}/><div><b>{status==='published'?'Version publiée':status==='approved'?'Approuvé — prêt à publier':status==='review'?'En attente de validation':'Brouillon à contrôler'}</b><p>{s.campaign.name} · {s.campaign.period}</p></div></div>{[['Séances planifiées',s.sessions.length],['Conflits bloquants',issues.length],['Matières incomplètes',missing.length],['Heures restant à placer',missing.reduce((total,x)=>total+x.missing,0)+' h'],['Versions publiées',s.versions?.length||0]].map(([x,y])=><div className="list-line" key={x}><span>{x}</span><b>{y}</b></div>)}{!can&&<div className="hint warning"><AlertTriangle size={16}/> Corrigez les conflits et complétez les volumes horaires avant de soumettre.</div>}{s.reviewComment&&<div className="hint">Dernière demande de correction : {s.reviewComment}</div>}<div className="button-row">{status==='draft'&&<Btn disabled={!can} onClick={()=>{s.submitReview();notify('Planning soumis à validation (simulation)')}}><Send size={16}/> Soumettre à validation</Btn>}{status==='review'&&<Btn disabled={!can} onClick={()=>{s.approve();notify('Planning approuvé (simulation)')}}><Check size={16}/> Approuver</Btn>}{status==='approved'&&<Btn disabled={!can} onClick={()=>{s.publishVersion();notify('Nouvelle version publiée localement')}}><Send size={16}/> Publier la version</Btn>}<Btn kind="secondary" onClick={print}><FileText size={16}/> Imprimer / PDF</Btn></div>{status==='review'&&<div className="form-grid"><Field label="Motif de demande de correction"><input value={reason} onChange={e=>setReason(e.target.value)} placeholder="Précisez les corrections attendues"/></Field><Btn kind="secondary" disabled={!reason.trim()} onClick={()=>{s.requestChanges(reason.trim());setReason('');notify('Demande de correction enregistrée')}}>Demander des corrections</Btn></div>}<div className="hint">Validation et publication simulées dans le navigateur. Les autorisations réelles et les notifications ne sont pas implémentées.</div></Card><Card title="Historique des publications" icon={Eye}>{s.versions?.length?<div className="task-list">{[...s.versions].reverse().map(v=><div className="task" key={v.version}><span className="task-number">v{v.version}</span><span>{v.campaignName}<small> · {new Date(v.publishedAt).toLocaleString('fr-FR')} · {v.sessions.length} séances</small></span><CheckCircle2 size={17}/></div>)}</div>:<p className="muted">Aucune version publiée. Une copie des séances est conservée à chaque publication.</p>}<div className="hint">Toute nouvelle modification d'une séance repasse le planning en brouillon et conserve les versions publiées.</div></Card></div>}
-function Operations({notify}:{notify:(s:string)=>void}){const s=useEdu(),[sessionId,setSessionId]=useState(''),[kind,setKind]=useState<'absence'|'salle'|'report'|'annulation'>('absence'),[reason,setReason]=useState(''),[day,setDay]=useState(0),[slot,setSlot]=useState(0),[roomId,setRoomId]=useState('');const current=s.sessions.find(x=>x.id===sessionId);const submit=()=>{if(!current||!reason.trim()){notify('Sélectionnez une séance et précisez le motif');return}s.requestChange({sessionId:current.id,kind,reason:reason.trim(),targetDay:kind==='report'?day:undefined,targetSlot:kind==='report'?slot:undefined,targetRoomId:kind==='salle'?roomId:undefined});setReason('');notify('Demande enregistrée dans la simulation')};return <div className="two-col"><Card title="Signaler un changement" icon={RefreshCw}><p className="muted">Les modifications d'un planning publié sont préparées dans une nouvelle version brouillon après approbation.</p><Field label="Séance concernée"><select value={sessionId} onChange={e=>{const id=e.target.value;setSessionId(id);const v=s.sessions.find(x=>x.id===id);if(v){setDay(v.day);setSlot(v.slot);setRoomId(v.roomId)}}}><option value="">Choisir une séance</option>{s.sessions.map(x=><option key={x.id} value={x.id}>{names(s.subjects,x.subjectId)} · {DAYS[x.day]} · {SLOTS[x.slot]} · {names(s.rooms,x.roomId)}</option>)}</select></Field><Field label="Type de demande"><select value={kind} onChange={e=>setKind(e.target.value as typeof kind)}><option value="absence">Absence de l'enseignant (signalement)</option><option value="salle">Changer de salle</option><option value="report">Reporter une séance</option><option value="annulation">Annuler une séance</option></select></Field>{kind==='report'&&<div className="form-grid"><Field label="Nouveau jour"><select value={day} onChange={e=>setDay(+e.target.value)}>{DAYS.map((d,i)=><option key={d} value={i}>{d}</option>)}</select></Field><Field label="Nouveau créneau"><select value={slot} onChange={e=>setSlot(+e.target.value)}>{SLOTS.map((t,i)=><option key={t} value={i}>{t}</option>)}</select></Field></div>}{kind==='salle'&&<Field label="Salle proposée"><select value={roomId} onChange={e=>setRoomId(e.target.value)}><option value="">Choisir une salle</option>{s.rooms.filter(r=>r.type===s.subjects.find(x=>x.id===current?.subjectId)?.roomType).map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></Field>}<Field label="Motif"><input value={reason} onChange={e=>setReason(e.target.value)} placeholder="Décrivez le changement nécessaire"/></Field><Btn disabled={!sessionId||!reason.trim()||(kind==='salle'&&!roomId)} onClick={submit}><Plus size={16}/> Enregistrer la demande</Btn><div className="hint">L'absence est un signalement uniquement : elle ne crée pas automatiquement un remplaçant. Aucune notification externe n'est envoyée.</div></Card><Card title="Demandes et décisions" icon={ClipboardList}>{(s.changeRequests||[]).length?<div className="task-list">{[...(s.changeRequests||[])].reverse().map(r=><div className="task" key={r.id}><div style={{flex:1}}><b>{r.kind==='absence'?'Absence':r.kind==='salle'?'Changement de salle':r.kind==='report'?'Report':'Annulation'} · {names(s.subjects,s.sessions.find(x=>x.id===r.sessionId)?.subjectId||'')}</b><p className="muted small">{r.reason} · {r.status==='pending'?'En attente':r.status==='approved'?'Approuvée':'Rejetée'}</p>{r.status==='pending'&&<div className="button-row"><Btn kind="secondary" onClick={()=>{const result=s.resolveChange(r.id,false);notify(result.message)}}>Rejeter</Btn><Btn onClick={()=>{const result=s.resolveChange(r.id,true);notify(result.message)}}>Approuver</Btn></div>}</div></div>)}</div>:<div className="empty"><ClipboardList size={32}/><p>Aucune demande de changement pour le moment.</p></div>}<div className="hint">Cette démonstration n'applique pas de séparation de rôles à l'approbation. Toute modification approuvée revient au brouillon et doit être republiée.</div></Card></div>}
-function ThemeStudio({notify}:{notify:(s:string)=>void}){const s=useEdu(),t=s.theme;return <div className="two-col"><Card title="Identité visuelle" icon={Palette}><Field label="Nom de la plateforme"><input value={t.brand} onChange={e=>s.setTheme({brand:e.target.value})}/></Field><div className="form-grid"><Field label="Couleur principale"><input type="color" value={t.primary} onChange={e=>s.setTheme({primary:e.target.value})}/></Field><Field label="Couleur du menu"><input type="color" value={t.nav} onChange={e=>s.setTheme({nav:e.target.value})}/></Field><Field label="Arrondi des cartes"><input type="range" min={0} max={28} value={t.radius} onChange={e=>s.setTheme({radius:+e.target.value})}/><small>{t.radius} px</small></Field><Field label="Police"><select value={t.font} onChange={e=>s.setTheme({font:e.target.value})}><option value="Inter, Arial, sans-serif">Inter / Arial</option><option value="Arial, sans-serif">Arial</option><option value="Georgia, serif">Georgia</option><option value="system-ui, sans-serif">System UI</option></select></Field></div><label className="switch-row"><span><b>Affichage compact</b><small>Réduit les espacements de l'interface.</small></span><input type="checkbox" checked={t.compact} onChange={e=>s.setTheme({compact:e.target.checked})}/></label><div className="button-row"><Btn kind="secondary" onClick={()=>{s.setTheme({brand:'EduPlan',primary:'#6424e8',nav:'#101a4c',radius:14,font:'Inter, Arial, sans-serif',compact:false});notify('Thème par défaut restauré')}}><RotateCcw size={15}/> Restaurer le thème</Btn></div></Card><Card title="Aperçu en direct" icon={Eye}><div className="theme-preview"><div className="preview-nav" style={{background:t.nav}}><GraduationCap/> {t.brand}</div><div className="preview-body"><div className="preview-heading">Tableau de bord</div><div className="preview-card"><b>Campagne académique</b><p>Configuration et planification intelligente</p><button style={{background:t.primary,borderRadius:t.radius/2}}>Nouvelle campagne</button></div><div className="preview-grid"><div/><div/><div/></div></div></div><div className="hint">Les modifications s'appliquent instantanément à toutes les pages et sont conservées dans le navigateur.</div></Card></div>}
-export default function Page(){return <AuthGate><DatabaseBridge/><App/></AuthGate>}
+function OrganizationTree({ notify }: { notify: (s: string) => void }) {
+  const s = useEdu(),
+    node = s.nodes.find((n) => n.id === s.selectedNode);
+  const [name, setName] = useState(""),
+    [code, setCode] = useState(""),
+    [type, setType] = useState<NodeType>("departement"),
+    [search, setSearch] = useState(""),
+    [mode, setMode] = useState<"arbre" | "liste">("arbre");
+  useEffect(() => {
+    setName("");
+    setCode("");
+  }, [s.selectedNode]);
+  const add = () => {
+    if (!name.trim()) {
+      notify("Saisissez le nom du sous-groupe");
+      return;
+    }
+    const nextCode = code.trim() || name.slice(0, 3).toUpperCase();
+    const error = validateNodePlacement(s.nodes, {
+      id: "__new",
+      parentId: node?.id || null,
+      code: nextCode,
+    });
+    if (error) {
+      notify(error);
+      return;
+    }
+    s.addNode({
+      name: name.trim(),
+      code: nextCode,
+      type,
+      parentId: node?.id || null,
+      inheritance: "herite",
+    });
+    setName("");
+    setCode("");
+    notify("Branche ajoutée à l’arborescence en temps réel");
+  };
+  return (
+    <div className="structure-layout">
+      <div className="structure-topline">
+        <div>
+          <h2>Structure de votre organisation</h2>
+          <p>
+            Construisez des groupes, sous-groupes et sous-groupes imbriqués sans
+            limite de profondeur.
+          </p>
+        </div>
+        <div className="structure-modes">
+          <button
+            className={mode === "arbre" ? "active" : ""}
+            onClick={() => setMode("arbre")}
+          >
+            <Network size={16} /> Vue arborescente
+          </button>
+          <button
+            className={mode === "liste" ? "active" : ""}
+            onClick={() => setMode("liste")}
+          >
+            <Layers3 size={16} /> Liste
+          </button>
+        </div>
+      </div>
+      <div className="structure-grid">
+        <section className="structure-panel structure-main">
+          <div className="structure-panel-head">
+            <h3>
+              <Network size={19} /> Arborescence interactive
+            </h3>
+            <span className="pill">{s.nodes.length} entités</span>
+          </div>
+          <div className="structure-search">
+            <Search size={17} />
+            <input
+              placeholder="Rechercher un groupe, un campus, une filière…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          {search ? (
+            <div className="task-list">
+              {s.nodes
+                .filter(
+                  (n) =>
+                    n.name.toLowerCase().includes(search.toLowerCase()) ||
+                    n.code.toLowerCase().includes(search.toLowerCase()),
+                )
+                .map((n) => (
+                  <button
+                    className="task"
+                    key={n.id}
+                    onClick={() => {
+                      s.setSelectedNode(n.id);
+                      setSearch("");
+                    }}
+                  >
+                    <Layers3 size={16} />
+                    {n.name}
+                    <small>
+                      {nodePath(s.nodes, n.id)
+                        .map((x) => x.name)
+                        .join(" › ")}
+                    </small>
+                    <ChevronRight size={15} />
+                  </button>
+                ))}
+            </div>
+          ) : mode === "arbre" ? (
+            <VisualHierarchy
+              nodes={s.nodes.filter((n) => !n.archived)}
+              selected={s.selectedNode}
+              onSelect={s.setSelectedNode}
+            />
+          ) : (
+            <div className="task-list">
+              {s.nodes
+                .filter((n) => !n.archived)
+                .map((n) => (
+                  <button
+                    key={n.id}
+                    className="task"
+                    onClick={() => s.setSelectedNode(n.id)}
+                  >
+                    {n.name}
+                    <small>
+                      ← {names(s.nodes, n.parentId || "") || "Racine"}
+                    </small>
+                    <ChevronRight size={15} />
+                  </button>
+                ))}
+            </div>
+          )}
+          <div className="structure-help">
+            <CheckCircle2 size={16} /> Cliquez sur une entité pour l'éditer ou
+            lui ajouter une sous-entité. Chaque ajout apparaît immédiatement
+            dans l'arbre.
+          </div>
+        </section>
+        <div className="structure-side">
+          <Card title="Ajouter un groupe / sous-groupe" icon={Plus}>
+            <div className="parent-indicator">
+              <span>Entité parente sélectionnée</span>
+              <b>{node?.name || "Racine (nouveau groupe)"}</b>
+            </div>
+            <Field label="Nom de la nouvelle entité *">
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Ex. Département Informatique"
+              />
+            </Field>
+            <Field label="Type d'entité">
+              <select
+                value={type}
+                onChange={(e) => setType(e.target.value as NodeType)}
+              >
+                {TYPES.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Code">
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="INFO"
+              />
+            </Field>
+            <div className="live-mini-preview">
+              <span>Aperçu de la nouvelle branche</span>
+              <div>
+                {node?.name || "Racine"}
+                <div className="mini-child">
+                  <Plus size={14} />
+                  {name.trim() || "Nouvelle sous-entité"}
+                </div>
+              </div>
+            </div>
+            <Btn onClick={add}>
+              <Plus size={16} /> Créer et afficher dans l'arbre
+            </Btn>
+          </Card>
+          <Card title="Propriétés de l'entité sélectionnée" icon={Settings2}>
+            {node ? (
+              <>
+                <div className="entity-title">
+                  <div className="entity-icon">
+                    <Building2 />
+                  </div>
+                  <div>
+                    <h2>{node.name}</h2>
+                    <p>
+                      {TYPES.find((t) => t.id === node.type)?.label} ·{" "}
+                      {node.code}
+                    </p>
+                  </div>
+                </div>
+                <div className="form-grid">
+                  <Field label="Nom">
+                    <input
+                      key={node.id + "name"}
+                      defaultValue={node.name}
+                      onBlur={(e) =>
+                        s.updateNode(node.id, { name: e.target.value })
+                      }
+                    />
+                  </Field>
+                  <Field label="Code">
+                    <input
+                      key={node.id + "code"}
+                      defaultValue={node.code}
+                      onBlur={(e) => {
+                        const error = validateNodePlacement(s.nodes, {
+                          ...node,
+                          code: e.target.value,
+                        });
+                        error
+                          ? notify(error)
+                          : s.updateNode(node.id, { code: e.target.value });
+                      }}
+                    />
+                  </Field>
+                  <Field label="Type">
+                    <select
+                      value={node.type}
+                      onChange={(e) =>
+                        s.updateNode(node.id, {
+                          type: e.target.value as NodeType,
+                        })
+                      }
+                    >
+                      {TYPES.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Déplacer sous">
+                    <select
+                      value={node.parentId || ""}
+                      onChange={(e) => {
+                        const parentId = e.target.value || null;
+                        const error = validateNodePlacement(s.nodes, {
+                          ...node,
+                          parentId,
+                        });
+                        error
+                          ? notify(error)
+                          : s.updateNode(node.id, { parentId });
+                      }}
+                    >
+                      <option value="">Racine</option>
+                      {s.nodes
+                        .filter(
+                          (n) =>
+                            !descendants(s.nodes, node.id).includes(n.id) &&
+                            n.id !== node.id &&
+                            !n.archived,
+                        )
+                        .map((n) => (
+                          <option key={n.id} value={n.id}>
+                            {n.name}
+                          </option>
+                        ))}
+                    </select>
+                  </Field>
+                </div>
+                <Field label="Héritage des paramètres">
+                  <select
+                    value={node.inheritance || "herite"}
+                    onChange={(e) =>
+                      s.updateNode(node.id, {
+                        inheritance: e.target.value as OrgNode["inheritance"],
+                      })
+                    }
+                  >
+                    <option value="herite">Hérité du parent</option>
+                    <option value="personnalise">
+                      Personnalisé pour cette entité
+                    </option>
+                    <option value="verrouille">
+                      Verrouillé pour les descendants
+                    </option>
+                  </select>
+                </Field>
+                <Field label="Ville">
+                  <input
+                    key={node.id + "city"}
+                    defaultValue={node.city || ""}
+                    onBlur={(e) =>
+                      s.updateNode(node.id, { city: e.target.value })
+                    }
+                  />
+                </Field>
+                <Field label="Description">
+                  <textarea
+                    key={node.id + "desc"}
+                    defaultValue={node.description || ""}
+                    onBlur={(e) =>
+                      s.updateNode(node.id, { description: e.target.value })
+                    }
+                  />
+                </Field>
+                <div className="button-row">
+                  <Btn
+                    kind="secondary"
+                    onClick={() => {
+                      s.addNode({
+                        ...node,
+                        parentId: node.parentId,
+                        name: node.name + " (copie)",
+                        code: node.code + "-2",
+                        archived: false,
+                      });
+                      notify("Entité dupliquée");
+                    }}
+                  >
+                    <Copy size={15} /> Dupliquer
+                  </Btn>
+                  <Btn
+                    kind="secondary"
+                    onClick={() => {
+                      s.updateNode(node.id, { archived: !node.archived });
+                      notify(
+                        node.archived ? "Entité restaurée" : "Entité archivée",
+                      );
+                    }}
+                  >
+                    <Archive size={15} />{" "}
+                    {node.archived ? "Restaurer" : "Archiver"}
+                  </Btn>
+                  <Btn
+                    kind="danger"
+                    onClick={() => {
+                      if (
+                        confirm(
+                          `Supprimer ${node.name} et ses ${descendants(s.nodes, node.id).length - 1} descendant(s) ? Cette action est irréversible.`,
+                        )
+                      )
+                        s.deleteNode(node.id);
+                    }}
+                  >
+                    <Trash2 size={15} /> Supprimer
+                  </Btn>
+                </div>
+              </>
+            ) : (
+              <p className="muted">Sélectionnez une entité dans l'arbre.</p>
+            )}
+          </Card>
+        </div>
+        <aside className="structure-side">
+          <Card title="Aperçu et impact" icon={FolderOpen}>
+            {node ? (
+              <>
+                <div className="breadcrumb-path">
+                  {nodePath(s.nodes, node.id).map((part, i) => (
+                    <span key={part.id}>
+                      {i > 0 && <ChevronRight size={12} />} {part.name}
+                    </span>
+                  ))}
+                </div>
+                {[
+                  [
+                    "Type",
+                    TYPES.find((t) => t.id === node.type)?.label || "Autre",
+                  ],
+                  ["Descendants", descendants(s.nodes, node.id).length - 1],
+                  ["Héritage", node.inheritance || "hérité"],
+                  ["Statut", node.archived ? "Archivé" : "Actif"],
+                ].map(([label, value]) => (
+                  <div className="list-line" key={label}>
+                    <span>{label}</span>
+                    <b>{value}</b>
+                  </div>
+                ))}
+                <div className="hint">
+                  Les enseignants, salles et campagnes peuvent être affectés à
+                  plusieurs nœuds. Le sélecteur de parent constitue une
+                  alternative accessible au glisser-déposer.
+                </div>
+              </>
+            ) : (
+              <div className="empty">Sélectionnez une entité.</div>
+            )}
+          </Card>
+          <Card title="Entités archivées" icon={Archive}>
+            {s.nodes.filter((n) => n.archived).length ? (
+              s.nodes
+                .filter((n) => n.archived)
+                .map((n) => (
+                  <button
+                    className="task"
+                    key={n.id}
+                    onClick={() => s.setSelectedNode(n.id)}
+                  >
+                    {n.name}
+                    <ChevronRight size={15} />
+                  </button>
+                ))
+            ) : (
+              <p className="muted">Aucune entité archivée.</p>
+            )}
+          </Card>
+        </aside>
+      </div>
+    </div>
+  );
+}
+function Teachers({ notify }: { notify: (s: string) => void }) {
+  const s = useEdu(),
+    [name, setName] = useState(""),
+    [email, setEmail] = useState("");
+  return (
+    <div className="two-col wide-left">
+      <Card
+        title="Répertoire des enseignants"
+        icon={Users}
+        extra={<span className="pill">{s.teachers.length} enseignants</span>}
+      >
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Enseignant</th>
+                <th>Email</th>
+                <th>Disponibilités</th>
+                <th>Max. h</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {s.teachers.map((t) => (
+                <tr key={t.id}>
+                  <td>
+                    <b>{t.name}</b>
+                  </td>
+                  <td>{t.email}</td>
+                  <td>
+                    <span className="pill success">
+                      {t.available.length} jours
+                    </span>
+                  </td>
+                  <td>{t.maxHours} h</td>
+                  <td>
+                    <button
+                      className="icon-button danger-text"
+                      onClick={() => {
+                        if (confirm("Supprimer cet enseignant ?"))
+                          s.deleteTeacher(t.id);
+                      }}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <Card title="Ajouter un enseignant" icon={Plus}>
+        <Field label="Nom complet">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Dr. Exemple Nom"
+          />
+        </Field>
+        <Field label="Email">
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="enseignant@ecole.edu"
+          />
+        </Field>
+        <Btn
+          onClick={() => {
+            if (!name.trim()) {
+              notify("Nom obligatoire");
+              return;
+            }
+            s.addTeacher({
+              name,
+              email,
+              subjectIds: [],
+              available: [0, 1, 2, 3, 4],
+              preferred: [0, 2],
+              maxHours: 20,
+            });
+            setName("");
+            setEmail("");
+            notify("Enseignant ajouté");
+          }}
+        >
+          <Plus size={15} /> Ajouter l'enseignant
+        </Btn>
+        <div className="hint">
+          Configurez ensuite ses disponibilités dans l'écran dédié.
+        </div>
+      </Card>
+    </div>
+  );
+}
+function Rooms({ notify }: { notify: (s: string) => void }) {
+  const s = useEdu(),
+    [name, setName] = useState(""),
+    [capacity, setCapacity] = useState(40),
+    [type, setType] = useState("Standard");
+  return (
+    <div className="two-col wide-left">
+      <Card title="Salles et équipements" icon={School}>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Salle</th>
+                <th>Type</th>
+                <th>Capacité</th>
+                <th>Campus</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {s.rooms.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <b>{r.name}</b>
+                  </td>
+                  <td>
+                    <span className="pill">{r.type}</span>
+                  </td>
+                  <td>{r.capacity} places</td>
+                  <td>{names(s.nodes, r.campusId)}</td>
+                  <td>
+                    <button
+                      className="icon-button danger-text"
+                      onClick={() => s.deleteRoom(r.id)}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      <Card title="Ajouter une salle" icon={Plus}>
+        <Field label="Nom">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Salle B2"
+          />
+        </Field>
+        <Field label="Type">
+          <select value={type} onChange={(e) => setType(e.target.value)}>
+            <option>Standard</option>
+            <option>Informatique</option>
+            <option>Laboratoire</option>
+            <option>Amphithéâtre</option>
+          </select>
+        </Field>
+        <Field label="Capacité">
+          <input
+            type="number"
+            min={1}
+            value={capacity}
+            onChange={(e) => setCapacity(+e.target.value)}
+          />
+        </Field>
+        <Btn
+          onClick={() => {
+            if (!name) {
+              notify("Nom obligatoire");
+              return;
+            }
+            s.addRoom({ name, capacity, type, campusId: "camp-dla" });
+            setName("");
+            notify("Salle ajoutée");
+          }}
+        >
+          <Plus size={15} /> Ajouter la salle
+        </Btn>
+      </Card>
+    </div>
+  );
+}
+function Subjects({ notify }: { notify: (s: string) => void }) {
+  const s = useEdu(),
+    [name, setName] = useState(""),
+    [hours, setHours] = useState(4),
+    [teacher, setTeacher] = useState("t1"),
+    [group, setGroup] = useState("g-a"),
+    [roomType, setRoomType] = useState("Standard");
+  return (
+    <div className="two-col wide-left">
+      <Card title="Matières et affectations" icon={BookOpen}>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Matière</th>
+                <th>Enseignant</th>
+                <th>Groupe</th>
+                <th>Volume</th>
+                <th>Salle</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {s.subjects.map((sub) => (
+                <tr key={sub.id}>
+                  <td>
+                    <b>{sub.name}</b>
+                  </td>
+                  <td>{names(s.teachers, sub.teacherId)}</td>
+                  <td>{names(s.nodes, sub.groupId)}</td>
+                  <td>{sub.hours} h / sem.</td>
+                  <td>{sub.roomType}</td>
+                  <td>
+                    <button
+                      className="icon-button danger-text"
+                      onClick={() => s.deleteSubject(sub.id)}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="hint">
+          Dans ce prototype, une affectation correspond à une séance
+          hebdomadaire de deux heures ; le volume horaire indiqué est
+          informatif. La décomposition complète des volumes sera réalisée par le
+          moteur Django.
+        </div>
+      </Card>
+      <Card title="Nouvelle affectation" icon={Plus}>
+        <Field label="Matière">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Ex. Mathématiques"
+          />
+        </Field>
+        <Field label="Enseignant">
+          <select value={teacher} onChange={(e) => setTeacher(e.target.value)}>
+            {s.teachers.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Groupe / Classe">
+          <select value={group} onChange={(e) => setGroup(e.target.value)}>
+            {s.nodes
+              .filter((n) => ["classe", "niveau"].includes(n.type))
+              .map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.name}
+                </option>
+              ))}
+          </select>
+        </Field>
+        <div className="form-grid">
+          <Field label="Volume (h)">
+            <input
+              type="number"
+              min={1}
+              value={hours}
+              onChange={(e) => setHours(+e.target.value)}
+            />
+          </Field>
+          <Field label="Type de salle">
+            <select
+              value={roomType}
+              onChange={(e) => setRoomType(e.target.value)}
+            >
+              <option>Standard</option>
+              <option>Informatique</option>
+              <option>Laboratoire</option>
+              <option>Amphithéâtre</option>
+            </select>
+          </Field>
+        </div>
+        <Btn
+          onClick={() => {
+            if (!name.trim()) {
+              notify("Nom de matière obligatoire");
+              return;
+            }
+            s.addSubject({
+              name,
+              hours,
+              teacherId: teacher,
+              groupId: group,
+              roomType,
+            });
+            setName("");
+            notify("Matière affectée");
+          }}
+        >
+          <Plus size={15} /> Ajouter l'affectation
+        </Btn>
+      </Card>
+    </div>
+  );
+}
+function Availability() {
+  const s = useEdu(),
+    [selected, setSelected] = useState(s.teachers[0]?.id || "");
+  const t = s.teachers.find((x) => x.id === selected);
+  return (
+    <div className="two-col">
+      <Card title="Enseignants" icon={Users}>
+        {s.teachers.map((x) => (
+          <button
+            key={x.id}
+            className={"teacher-item " + (x.id === selected ? "selected" : "")}
+            onClick={() => setSelected(x.id)}
+          >
+            <span className="avatar small-avatar">
+              {x.name.split(" ").slice(-1)[0].slice(0, 2).toUpperCase()}
+            </span>
+            <div>
+              <b>{x.name}</b>
+              <small>{x.available.length} jours disponibles</small>
+            </div>
+            <ChevronRight size={16} />
+          </button>
+        ))}
+      </Card>
+      <Card title="Disponibilités et préférences" icon={Clock3}>
+        {t ? (
+          <>
+            <div className="entity-title">
+              <div className="entity-icon">
+                <Users />
+              </div>
+              <div>
+                <h2>{t.name}</h2>
+                <p>Déclarez les jours autorisés et les jours préférés.</p>
+              </div>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Jour</th>
+                    <th>Disponible</th>
+                    <th>Préféré</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {DAYS.map((d, i) => (
+                    <tr key={d}>
+                      <td>
+                        <b>{d}</b>
+                      </td>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={t.available.includes(i)}
+                          onChange={(e) =>
+                            s.updateTeacher(t.id, {
+                              available: e.target.checked
+                                ? [...t.available, i]
+                                : t.available.filter((x) => x !== i),
+                              preferred: e.target.checked
+                                ? t.preferred
+                                : t.preferred.filter((x) => x !== i),
+                            })
+                          }
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="checkbox"
+                          disabled={!t.available.includes(i)}
+                          checked={t.preferred.includes(i)}
+                          onChange={(e) =>
+                            s.updateTeacher(t.id, {
+                              preferred: e.target.checked
+                                ? [...t.preferred, i]
+                                : t.preferred.filter((x) => x !== i),
+                            })
+                          }
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Field label="Charge hebdomadaire maximale (h)">
+              <input
+                type="number"
+                min={1}
+                max={60}
+                value={t.maxHours}
+                onChange={(e) =>
+                  s.updateTeacher(t.id, { maxHours: +e.target.value })
+                }
+              />
+            </Field>
+            <div className="hint">
+              Les changements sont enregistrés automatiquement. Les jours
+              indisponibles sont strictement exclus du simulateur.
+            </div>
+          </>
+        ) : (
+          <p>Aucun enseignant.</p>
+        )}
+      </Card>
+    </div>
+  );
+}
+function CampaignPage({ go }: { go: (p: string) => void }) {
+  const s = useEdu(),
+    c = s.campaign;
+  return (
+    <div className="two-col">
+      <Card title="Préparer une campagne de planification" icon={CalendarDays}>
+        <Field label="Nom de la campagne">
+          <input
+            value={c.name}
+            onChange={(e) => s.setCampaign({ name: e.target.value })}
+          />
+        </Field>
+        <div className="form-grid">
+          <Field label="Année académique">
+            <input
+              value={c.year}
+              onChange={(e) => s.setCampaign({ year: e.target.value })}
+            />
+          </Field>
+          <Field label="Période">
+            <select
+              value={c.period}
+              onChange={(e) => s.setCampaign({ period: e.target.value })}
+            >
+              <option>Semestre 1</option>
+              <option>Semestre 2</option>
+              <option>Trimestre 1</option>
+              <option>Trimestre 2</option>
+              <option>Trimestre 3</option>
+              <option>Personnalisée</option>
+            </select>
+          </Field>
+        </div>
+        <Field label="Mode de planification">
+          <div className="choice-row">
+            <button
+              className={"choice " + (c.mode === "auto" ? "active" : "")}
+              onClick={() => s.setCampaign({ mode: "auto" })}
+            >
+              <Play size={20} />
+              <b>Automatique</b>
+              <small>Le système propose un planning.</small>
+            </button>
+            <button
+              className={"choice " + (c.mode === "assiste" ? "active" : "")}
+              onClick={() => s.setCampaign({ mode: "assiste" })}
+            >
+              <Pencil size={20} />
+              <b>Assistée</b>
+              <small>Conserver les séances verrouillées.</small>
+            </button>
+          </div>
+        </Field>
+        <div className="button-row end">
+          <Btn onClick={() => go("constraints")}>
+            Configurer les contraintes <ArrowRight size={16} />
+          </Btn>
+        </div>
+      </Card>
+      <Card title="Périmètre de planification" icon={Network}>
+        <p className="muted">
+          Sélectionnez les branches organisationnelles concernées.
+        </p>
+        {s.nodes
+          .filter((n) =>
+            ["campus", "departement", "filiere", "niveau", "classe"].includes(
+              n.type,
+            ),
+          )
+          .map((n) => (
+            <label className="checkbox-row" key={n.id}>
+              <input
+                type="checkbox"
+                checked={c.scopeIds.includes(n.id)}
+                onChange={(e) =>
+                  s.setCampaign({
+                    scopeIds: e.target.checked
+                      ? [...c.scopeIds, n.id]
+                      : c.scopeIds.filter((x) => x !== n.id),
+                  })
+                }
+              />
+              {n.name}
+              <span className="muted small">{n.type}</span>
+            </label>
+          ))}
+        <div className="hint">
+          Le simulateur utilise actuellement toutes les affectations configurées
+          ; la génération limite désormais les matières au périmètre
+          sélectionné. Les salles et les permissions restent simulées.
+        </div>
+      </Card>
+    </div>
+  );
+}
+function Constraints({ go }: { go: (p: string) => void }) {
+  const s = useEdu(),
+    c = s.campaign;
+  return (
+    <div className="two-col">
+      <Card title="Contraintes obligatoires" icon={Lock}>
+        <p className="muted">
+          Ces règles sont toujours appliquées par le simulateur.
+        </p>
+        {[
+          "Un enseignant ne peut pas assurer deux cours au même moment",
+          "Une salle ne peut pas accueillir deux séances simultanées",
+          "Un groupe ne peut pas avoir deux cours au même moment",
+          "Les indisponibilités déclarées doivent être respectées",
+          "Les salles doivent être compatibles avec le type de cours",
+        ].map((x) => (
+          <div className="rule-row" key={x}>
+            <CheckCircle2 size={20} color="#16a56a" />
+            <span>{x}</span>
+            <Lock size={16} color="#99a3b6" />
+          </div>
+        ))}
+      </Card>
+      <Card title="Objectifs d'optimisation" icon={SlidersHorizontal}>
+        <label className="switch-row">
+          <span>
+            <b>Respecter les jours préférés</b>
+            <small>Privilégier les souhaits des enseignants</small>
+          </span>
+          <input
+            type="checkbox"
+            checked={c.prioritizePreferences}
+            onChange={(e) =>
+              s.setCampaign({ prioritizePreferences: e.target.checked })
+            }
+          />
+        </label>
+        <label className="switch-row">
+          <span>
+            <b>Équilibrer les journées</b>
+            <small>Éviter de concentrer les cours sur un seul jour</small>
+          </span>
+          <input
+            type="checkbox"
+            checked={c.balanceDays}
+            onChange={(e) => s.setCampaign({ balanceDays: e.target.checked })}
+          />
+        </label>
+        <Field label="Maximum d'heures consécutives">
+          <select
+            value={c.maxConsecutive}
+            onChange={(e) => s.setCampaign({ maxConsecutive: +e.target.value })}
+          >
+            <option value={2}>2 heures</option>
+            <option value={4}>4 heures</option>
+            <option value={6}>6 heures</option>
+          </select>
+        </Field>
+        <Field label="Pause minimale">
+          <select
+            value={c.breakMinutes}
+            onChange={(e) => s.setCampaign({ breakMinutes: +e.target.value })}
+          >
+            <option value={0}>Aucune</option>
+            <option value={15}>15 minutes</option>
+            <option value={30}>30 minutes</option>
+          </select>
+        </Field>
+        <div className="hint">
+          Les objectifs avancés sont illustratifs. Le simulateur prend
+          actuellement en compte les jours préférés et l'équilibrage des
+          séances.
+        </div>
+        <Btn onClick={() => go("generate")}>
+          Passer à la génération <ArrowRight size={16} />
+        </Btn>
+      </Card>
+    </div>
+  );
+}
+function Generate({
+  go,
+  notify,
+}: {
+  go: (p: string) => void;
+  notify: (s: string) => void;
+}) {
+  const s = useEdu(),
+    [unplaced, setUnplaced] = useState<string[]>([]),
+    [running, setRunning] = useState(false);
+  const generate = () => {
+    setRunning(true);
+    const selectedSubjects = campaignSubjects(s.nodes, s.subjects, s.campaign);
+    if (!selectedSubjects.length) {
+      notify(
+        "Sélectionnez un périmètre contenant des matières avant de générer.",
+      );
+      setRunning(false);
+      return;
+    }
+    const result = generateSchedule(
+      s.teachers,
+      selectedSubjects,
+      s.rooms,
+      s.sessions,
+      s.campaign,
+    );
+    s.setSessions(result.sessions);
+    setUnplaced(result.unplaced);
+    s.setGenerationStatus(
+      result.unplaced.length
+        ? `${result.unplaced.length} affectation(s) non placée(s)`
+        : "Génération terminée",
+    );
+    setRunning(false);
+    notify(`${result.sessions.length} séances positionnées`);
+  };
+  return (
+    <div className="two-col">
+      <Card title="Génération intelligente" icon={Play}>
+        <div className="generator">
+          <div className="generator-icon">
+            <CalendarDays size={48} />
+          </div>
+          <h2>Prêt à générer votre emploi du temps</h2>
+          <p>
+            Le simulateur recherche des créneaux compatibles avec les
+            enseignants, les salles et les groupes, puis favorise les
+            préférences et l'équilibre des journées.
+          </p>
+          <Btn disabled={running || !s.subjects.length} onClick={generate}>
+            <Play size={18} />{" "}
+            {running ? "Calcul en cours…" : "Générer l’emploi du temps"}
+          </Btn>
+        </div>
+        {s.generationStatus && (
+          <div className="summary-box">
+            <CheckCircle2 color="#16a56a" />
+            <div>
+              <b>{s.generationStatus}</b>
+              <p>Consultez les résultats et ajustez les séances.</p>
+            </div>
+          </div>
+        )}
+        {unplaced.length > 0 && (
+          <div className="hint warning">
+            <AlertTriangle size={16} /> Non placées : {unplaced.join(", ")}.
+            Ajoutez des salles ou assouplissez les disponibilités.
+          </div>
+        )}
+        <div className="button-row end">
+          <Btn kind="secondary" onClick={() => go("calendar")}>
+            Voir le calendrier <ArrowRight size={16} />
+          </Btn>
+        </div>
+      </Card>
+      <Card title="Résumé du périmètre" icon={ClipboardList}>
+        {[
+          ["Campagne", s.campaign.name],
+          ["Période", s.campaign.period],
+          ["Enseignants", s.teachers.length],
+          ["Matières", s.subjects.length],
+          ["Salles", s.rooms.length],
+          ["Séances planifiées", s.sessions.length],
+          ["Conflits", conflicts(s.sessions).length],
+        ].map(([a, b]) => (
+          <div className="list-line" key={a}>
+            <span>{a}</span>
+            <b>{b}</b>
+          </div>
+        ))}
+        <div className="hint">
+          Ce moteur local est une démonstration heuristique : il ne prouve pas
+          l'optimalité et utilise des séances de 2 heures ; les volumes impairs
+          nécessitent un ajustement.
+        </div>
+      </Card>
+    </div>
+  );
+}
+function Calendar({ notify }: { notify: (s: string) => void }) {
+  const s = useEdu(),
+    [group, setGroup] = useState("g-a"),
+    [selected, setSelected] = useState(""),
+    [day, setDay] = useState(0),
+    [slot, setSlot] = useState(0),
+    [room, setRoom] = useState("r1");
+  const groups = s.nodes.filter(
+    (n) => n.type === "classe" || n.type === "niveau",
+  );
+  const current = s.sessions.find((x) => x.id === selected);
+  useEffect(() => {
+    if (current) {
+      setDay(current.day);
+      setSlot(current.slot);
+      setRoom(current.roomId);
+    }
+  }, [selected]);
+  const move = () => {
+    if (!current) return;
+    const trial = s.sessions.map((x) =>
+      x.id === current.id ? { ...x, day, slot, roomId: room } : x,
+    );
+    const problems = conflicts(trial);
+    if (problems.length) {
+      notify("Déplacement refusé : " + problems[0]);
+      return;
+    }
+    const teacher = s.teachers.find((t) => t.id === current.teacherId);
+    if (teacher && !teacher.available.includes(day)) {
+      notify("Enseignant indisponible ce jour");
+      return;
+    }
+    s.updateSession(current.id, { day, slot, roomId: room });
+    notify("Séance déplacée sans conflit");
+  };
+  return (
+    <div className="two-col wide-left">
+      <Card
+        title="Calendrier hebdomadaire"
+        icon={CalendarDays}
+        extra={<span className="pill">{s.sessions.length} séances</span>}
+      >
+        <div className="toolbar">
+          <Field label="Groupe">
+            <select value={group} onChange={(e) => setGroup(e.target.value)}>
+              {groups.map((n) => (
+                <option key={n.id} value={n.id}>
+                  {n.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <span className="muted">
+            {s.campaign.period} · {s.campaign.year}
+          </span>
+        </div>
+        <div className="calendar-scroll">
+          <div className="calendar-grid">
+            <div className="cal-head">Heure</div>
+            {DAYS.map((d) => (
+              <div className="cal-head" key={d}>
+                {d}
+              </div>
+            ))}
+            {SLOTS.map((time, slotIndex) => (
+              <div className="calendar-row" key={time}>
+                <div className="cal-time">{time}</div>
+                {DAYS.map((dayName, dayIndex) => {
+                  const events = s.sessions.filter(
+                    (x) =>
+                      x.day === dayIndex &&
+                      x.slot === slotIndex &&
+                      x.groupId === group,
+                  );
+                  return (
+                    <div className="cal-cell" key={dayName}>
+                      {events.map((event) => {
+                        const sub = s.subjects.find(
+                          (x) => x.id === event.subjectId,
+                        );
+                        return (
+                          <button
+                            className={
+                              "cal-event " +
+                              (selected === event.id ? "active" : "")
+                            }
+                            key={event.id}
+                            onClick={() => setSelected(event.id)}
+                          >
+                            <b>{sub?.name}</b>
+                            <small>{names(s.rooms, event.roomId)}</small>
+                            {event.locked && <Lock size={11} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="hint">
+          Sélectionnez une séance pour la déplacer, changer sa salle ou la
+          verrouiller. Les conflits bloquants sont refusés.
+        </div>
+      </Card>
+      <Card title="Ajustement manuel" icon={Pencil}>
+        {current ? (
+          <>
+            <div className="summary-box">
+              <CalendarDays size={20} />
+              <div>
+                <b>{names(s.subjects, current.subjectId)}</b>
+                <p>{names(s.teachers, current.teacherId)}</p>
+              </div>
+            </div>
+            <Field label="Jour">
+              <select value={day} onChange={(e) => setDay(+e.target.value)}>
+                {DAYS.map((d, i) => (
+                  <option key={d} value={i}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Créneau">
+              <select value={slot} onChange={(e) => setSlot(+e.target.value)}>
+                {SLOTS.map((x, i) => (
+                  <option key={x} value={i}>
+                    {x}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Salle">
+              <select value={room} onChange={(e) => setRoom(e.target.value)}>
+                {s.rooms
+                  .filter(
+                    (r) =>
+                      r.type ===
+                      s.subjects.find((x) => x.id === current.subjectId)
+                        ?.roomType,
+                  )
+                  .map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+            <div className="stack">
+              <Btn onClick={move}>
+                <Save size={15} /> Appliquer le déplacement
+              </Btn>
+              <Btn
+                kind="secondary"
+                onClick={() =>
+                  s.updateSession(current.id, { locked: !current.locked })
+                }
+              >
+                {current.locked ? <Unlock size={15} /> : <Lock size={15} />}{" "}
+                {current.locked ? "Déverrouiller" : "Verrouiller la séance"}
+              </Btn>
+            </div>
+          </>
+        ) : (
+          <div className="empty">
+            <CalendarDays size={38} />
+            <p>Sélectionnez un cours dans le calendrier pour l'ajuster.</p>
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}
+function Conflicts({ go }: { go: (p: string) => void }) {
+  const s = useEdu(),
+    issues = conflicts(s.sessions),
+    missing = s.subjects.filter(
+      (x) => !s.sessions.some((y) => y.subjectId === x.id),
+    );
+  return (
+    <div className="two-col">
+      <Card title="Contrôles avant publication" icon={ShieldCheck}>
+        <div className="stats mini">
+          <div className="stat">
+            <div className="stat-icon green">
+              <CheckCircle2 />
+            </div>
+            <div>
+              <span>Séances placées</span>
+              <strong>{s.sessions.length}</strong>
+            </div>
+          </div>
+          <div className="stat">
+            <div className="stat-icon red">
+              <AlertTriangle />
+            </div>
+            <div>
+              <span>Conflits</span>
+              <strong>{issues.length}</strong>
+            </div>
+          </div>
+        </div>
+        {issues.length ? (
+          issues.map((x, i) => (
+            <div className="rule-row" key={i}>
+              <AlertTriangle color="#dc3c55" />
+              {x}
+            </div>
+          ))
+        ) : (
+          <div className="summary-box">
+            <CheckCircle2 color="#16a56a" />
+            <div>
+              <b>Aucun conflit de ressources</b>
+              <p>Les séances générées ne se chevauchent pas.</p>
+            </div>
+          </div>
+        )}
+        {missing.length > 0 && (
+          <div className="hint warning">
+            <AlertTriangle size={16} /> {missing.length} matière(s) sans séance
+            : {missing.map((x) => x.name).join(", ")}
+          </div>
+        )}
+        <div className="button-row">
+          <Btn kind="secondary" onClick={() => go("calendar")}>
+            Corriger le calendrier
+          </Btn>
+          <Btn
+            onClick={() => go("publish")}
+            disabled={
+              issues.length > 0 || missing.length > 0 || !s.sessions.length
+            }
+          >
+            Valider <ArrowRight size={15} />
+          </Btn>
+        </div>
+      </Card>
+      <Card title="Contrôles de cohérence" icon={ClipboardList}>
+        {[
+          "Aucun enseignant en double réservation",
+          "Aucune salle en double réservation",
+          "Aucun groupe en double réservation",
+          "Affectations complètes",
+        ].map((x, i) => (
+          <div className="rule-row" key={x}>
+            {(i < 3 ? issues.length === 0 : missing.length === 0) ? (
+              <CheckCircle2 color="#16a56a" />
+            ) : (
+              <AlertTriangle color="#d99a1a" />
+            )}
+            {x}
+          </div>
+        ))}
+        <div className="hint">
+          La validation de ce prototype ne remplace pas les contrôles
+          pédagogiques et réglementaires du moteur de production.
+        </div>
+      </Card>
+    </div>
+  );
+}
+function Publish({ notify }: { notify: (s: string) => void }) {
+  const s = useEdu(),
+    issues = conflicts(s.sessions),
+    scope = campaignSubjects(s.nodes, s.subjects, s.campaign),
+    missing = scheduleCoverage(scope, s.sessions).filter((x) => x.missing > 0),
+    can =
+      s.sessions.length > 0 &&
+      scope.length > 0 &&
+      !issues.length &&
+      !missing.length;
+  const [reason, setReason] = useState("");
+  const status = s.approvalStatus || "draft";
+  const print = () => window.print();
+  return (
+    <div className="two-col">
+      <Card title="Circuit de validation" icon={ShieldCheck}>
+        <div className="summary-box">
+          <ShieldCheck size={30} color={can ? "#16a56a" : "#dc9c24"} />
+          <div>
+            <b>
+              {status === "published"
+                ? "Version publiée"
+                : status === "approved"
+                  ? "Approuvé — prêt à publier"
+                  : status === "review"
+                    ? "En attente de validation"
+                    : "Brouillon à contrôler"}
+            </b>
+            <p>
+              {s.campaign.name} · {s.campaign.period}
+            </p>
+          </div>
+        </div>
+        {[
+          ["Séances planifiées", s.sessions.length],
+          ["Conflits bloquants", issues.length],
+          ["Matières incomplètes", missing.length],
+          [
+            "Heures restant à placer",
+            missing.reduce((total, x) => total + x.missing, 0) + " h",
+          ],
+          ["Versions publiées", s.versions?.length || 0],
+        ].map(([x, y]) => (
+          <div className="list-line" key={x}>
+            <span>{x}</span>
+            <b>{y}</b>
+          </div>
+        ))}
+        {!can && (
+          <div className="hint warning">
+            <AlertTriangle size={16} /> Corrigez les conflits et complétez les
+            volumes horaires avant de soumettre.
+          </div>
+        )}
+        {s.reviewComment && (
+          <div className="hint">
+            Dernière demande de correction : {s.reviewComment}
+          </div>
+        )}
+        <div className="button-row">
+          {status === "draft" && (
+            <Btn
+              disabled={!can}
+              onClick={() => {
+                s.submitReview();
+                notify("Planning soumis à validation (simulation)");
+              }}
+            >
+              <Send size={16} /> Soumettre à validation
+            </Btn>
+          )}
+          {status === "review" && (
+            <Btn
+              disabled={!can}
+              onClick={() => {
+                s.approve();
+                notify("Planning approuvé (simulation)");
+              }}
+            >
+              <Check size={16} /> Approuver
+            </Btn>
+          )}
+          {status === "approved" && (
+            <Btn
+              disabled={!can}
+              onClick={() => {
+                s.publishVersion();
+                notify("Nouvelle version publiée localement");
+              }}
+            >
+              <Send size={16} /> Publier la version
+            </Btn>
+          )}
+          <Btn kind="secondary" onClick={print}>
+            <FileText size={16} /> Imprimer / PDF
+          </Btn>
+        </div>
+        {status === "review" && (
+          <div className="form-grid">
+            <Field label="Motif de demande de correction">
+              <input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Précisez les corrections attendues"
+              />
+            </Field>
+            <Btn
+              kind="secondary"
+              disabled={!reason.trim()}
+              onClick={() => {
+                s.requestChanges(reason.trim());
+                setReason("");
+                notify("Demande de correction enregistrée");
+              }}
+            >
+              Demander des corrections
+            </Btn>
+          </div>
+        )}
+        <div className="hint">
+          Validation et publication simulées dans le navigateur. Les
+          autorisations réelles et les notifications ne sont pas implémentées.
+        </div>
+      </Card>
+      <Card title="Historique des publications" icon={Eye}>
+        {s.versions?.length ? (
+          <div className="task-list">
+            {[...s.versions].reverse().map((v) => (
+              <div className="task" key={v.version}>
+                <span className="task-number">v{v.version}</span>
+                <span>
+                  {v.campaignName}
+                  <small>
+                    {" "}
+                    · {new Date(v.publishedAt).toLocaleString("fr-FR")} ·{" "}
+                    {v.sessions.length} séances
+                  </small>
+                </span>
+                <CheckCircle2 size={17} />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">
+            Aucune version publiée. Une copie des séances est conservée à chaque
+            publication.
+          </p>
+        )}
+        <div className="hint">
+          Toute nouvelle modification d'une séance repasse le planning en
+          brouillon et conserve les versions publiées.
+        </div>
+      </Card>
+    </div>
+  );
+}
+function Operations({ notify }: { notify: (s: string) => void }) {
+  const s = useEdu(),
+    [sessionId, setSessionId] = useState(""),
+    [kind, setKind] = useState<"absence" | "salle" | "report" | "annulation">(
+      "absence",
+    ),
+    [reason, setReason] = useState(""),
+    [day, setDay] = useState(0),
+    [slot, setSlot] = useState(0),
+    [roomId, setRoomId] = useState("");
+  const current = s.sessions.find((x) => x.id === sessionId);
+  const submit = () => {
+    if (!current || !reason.trim()) {
+      notify("Sélectionnez une séance et précisez le motif");
+      return;
+    }
+    s.requestChange({
+      sessionId: current.id,
+      kind,
+      reason: reason.trim(),
+      targetDay: kind === "report" ? day : undefined,
+      targetSlot: kind === "report" ? slot : undefined,
+      targetRoomId: kind === "salle" ? roomId : undefined,
+    });
+    setReason("");
+    notify("Demande enregistrée dans la simulation");
+  };
+  return (
+    <div className="two-col">
+      <Card title="Signaler un changement" icon={RefreshCw}>
+        <p className="muted">
+          Les modifications d'un planning publié sont préparées dans une
+          nouvelle version brouillon après approbation.
+        </p>
+        <Field label="Séance concernée">
+          <select
+            value={sessionId}
+            onChange={(e) => {
+              const id = e.target.value;
+              setSessionId(id);
+              const v = s.sessions.find((x) => x.id === id);
+              if (v) {
+                setDay(v.day);
+                setSlot(v.slot);
+                setRoomId(v.roomId);
+              }
+            }}
+          >
+            <option value="">Choisir une séance</option>
+            {s.sessions.map((x) => (
+              <option key={x.id} value={x.id}>
+                {names(s.subjects, x.subjectId)} · {DAYS[x.day]} ·{" "}
+                {SLOTS[x.slot]} · {names(s.rooms, x.roomId)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Type de demande">
+          <select
+            value={kind}
+            onChange={(e) => setKind(e.target.value as typeof kind)}
+          >
+            <option value="absence">
+              Absence de l'enseignant (signalement)
+            </option>
+            <option value="salle">Changer de salle</option>
+            <option value="report">Reporter une séance</option>
+            <option value="annulation">Annuler une séance</option>
+          </select>
+        </Field>
+        {kind === "report" && (
+          <div className="form-grid">
+            <Field label="Nouveau jour">
+              <select value={day} onChange={(e) => setDay(+e.target.value)}>
+                {DAYS.map((d, i) => (
+                  <option key={d} value={i}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Nouveau créneau">
+              <select value={slot} onChange={(e) => setSlot(+e.target.value)}>
+                {SLOTS.map((t, i) => (
+                  <option key={t} value={i}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        )}
+        {kind === "salle" && (
+          <Field label="Salle proposée">
+            <select value={roomId} onChange={(e) => setRoomId(e.target.value)}>
+              <option value="">Choisir une salle</option>
+              {s.rooms
+                .filter(
+                  (r) =>
+                    r.type ===
+                    s.subjects.find((x) => x.id === current?.subjectId)
+                      ?.roomType,
+                )
+                .map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+        )}
+        <Field label="Motif">
+          <input
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Décrivez le changement nécessaire"
+          />
+        </Field>
+        <Btn
+          disabled={
+            !sessionId || !reason.trim() || (kind === "salle" && !roomId)
+          }
+          onClick={submit}
+        >
+          <Plus size={16} /> Enregistrer la demande
+        </Btn>
+        <div className="hint">
+          L'absence est un signalement uniquement : elle ne crée pas
+          automatiquement un remplaçant. Aucune notification externe n'est
+          envoyée.
+        </div>
+      </Card>
+      <Card title="Demandes et décisions" icon={ClipboardList}>
+        {(s.changeRequests || []).length ? (
+          <div className="task-list">
+            {[...(s.changeRequests || [])].reverse().map((r) => (
+              <div className="task" key={r.id}>
+                <div style={{ flex: 1 }}>
+                  <b>
+                    {r.kind === "absence"
+                      ? "Absence"
+                      : r.kind === "salle"
+                        ? "Changement de salle"
+                        : r.kind === "report"
+                          ? "Report"
+                          : "Annulation"}{" "}
+                    ·{" "}
+                    {names(
+                      s.subjects,
+                      s.sessions.find((x) => x.id === r.sessionId)?.subjectId ||
+                        "",
+                    )}
+                  </b>
+                  <p className="muted small">
+                    {r.reason} ·{" "}
+                    {r.status === "pending"
+                      ? "En attente"
+                      : r.status === "approved"
+                        ? "Approuvée"
+                        : "Rejetée"}
+                  </p>
+                  {r.status === "pending" && (
+                    <div className="button-row">
+                      <Btn
+                        kind="secondary"
+                        onClick={() => {
+                          const result = s.resolveChange(r.id, false);
+                          notify(result.message);
+                        }}
+                      >
+                        Rejeter
+                      </Btn>
+                      <Btn
+                        onClick={() => {
+                          const result = s.resolveChange(r.id, true);
+                          notify(result.message);
+                        }}
+                      >
+                        Approuver
+                      </Btn>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="empty">
+            <ClipboardList size={32} />
+            <p>Aucune demande de changement pour le moment.</p>
+          </div>
+        )}
+        <div className="hint">
+          Cette démonstration n'applique pas de séparation de rôles à
+          l'approbation. Toute modification approuvée revient au brouillon et
+          doit être republiée.
+        </div>
+      </Card>
+    </div>
+  );
+}
+function ThemeStudio({ notify }: { notify: (s: string) => void }) {
+  const s = useEdu(),
+    t = s.theme;
+  return (
+    <div className="two-col">
+      <Card title="Identité visuelle" icon={Palette}>
+        <Field label="Nom de la plateforme">
+          <input
+            value={t.brand}
+            onChange={(e) => s.setTheme({ brand: e.target.value })}
+          />
+        </Field>
+        <div className="form-grid">
+          <Field label="Couleur principale">
+            <input
+              type="color"
+              value={t.primary}
+              onChange={(e) => s.setTheme({ primary: e.target.value })}
+            />
+          </Field>
+          <Field label="Couleur du menu">
+            <input
+              type="color"
+              value={t.nav}
+              onChange={(e) => s.setTheme({ nav: e.target.value })}
+            />
+          </Field>
+          <Field label="Arrondi des cartes">
+            <input
+              type="range"
+              min={0}
+              max={28}
+              value={t.radius}
+              onChange={(e) => s.setTheme({ radius: +e.target.value })}
+            />
+            <small>{t.radius} px</small>
+          </Field>
+          <Field label="Police">
+            <select
+              value={t.font}
+              onChange={(e) => s.setTheme({ font: e.target.value })}
+            >
+              <option value="Inter, Arial, sans-serif">Inter / Arial</option>
+              <option value="Arial, sans-serif">Arial</option>
+              <option value="Georgia, serif">Georgia</option>
+              <option value="system-ui, sans-serif">System UI</option>
+            </select>
+          </Field>
+        </div>
+        <label className="switch-row">
+          <span>
+            <b>Affichage compact</b>
+            <small>Réduit les espacements de l'interface.</small>
+          </span>
+          <input
+            type="checkbox"
+            checked={t.compact}
+            onChange={(e) => s.setTheme({ compact: e.target.checked })}
+          />
+        </label>
+        <div className="button-row">
+          <Btn
+            kind="secondary"
+            onClick={() => {
+              s.setTheme({
+                brand: "EduPlan",
+                primary: "#6424e8",
+                nav: "#101a4c",
+                radius: 14,
+                font: "Inter, Arial, sans-serif",
+                compact: false,
+              });
+              notify("Thème par défaut restauré");
+            }}
+          >
+            <RotateCcw size={15} /> Restaurer le thème
+          </Btn>
+        </div>
+      </Card>
+      <Card title="Aperçu en direct" icon={Eye}>
+        <div className="theme-preview">
+          <div className="preview-nav" style={{ background: t.nav }}>
+            <GraduationCap /> {t.brand}
+          </div>
+          <div className="preview-body">
+            <div className="preview-heading">Tableau de bord</div>
+            <div className="preview-card">
+              <b>Campagne académique</b>
+              <p>Configuration et planification intelligente</p>
+              <button
+                style={{ background: t.primary, borderRadius: t.radius / 2 }}
+              >
+                Nouvelle campagne
+              </button>
+            </div>
+            <div className="preview-grid">
+              <div />
+              <div />
+              <div />
+            </div>
+          </div>
+        </div>
+        <div className="hint">
+          Les modifications s'appliquent instantanément à toutes les pages et
+          sont conservées dans le navigateur.
+        </div>
+      </Card>
+    </div>
+  );
+}
+export default function Page() {
+  return (
+    <AuthGate>
+      <DatabaseBridge />
+      <App />
+    </AuthGate>
+  );
+}
