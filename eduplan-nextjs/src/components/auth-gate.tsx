@@ -1,0 +1,22 @@
+'use client';
+import {useEffect,useState,type ReactNode} from 'react';
+import {Building2,Check,ChevronRight,GraduationCap,LockKeyhole,LogOut,ShieldCheck,Users} from 'lucide-react';
+
+const profiles=[
+ ['admin','Administrateur organisation','Configuration et planification complètes'],
+ ['director','Directeur de campus','Pilotage du campus et validation'],
+ ['coordinator','Coordonnateur pédagogique','Ressources et emplois du temps'],
+ ['teacher','Enseignant','Disponibilités et consultation']
+];
+const tenants=[['inst','Institut Marie-Albert','Campus Douala · Campus Yaoundé'],['camp-dla','Campus Douala','Périmètre local · 7 entités'],['camp-yde','Campus Yaoundé','Périmètre local · 1 entité']];
+
+export function AuthGate({children}:{children:ReactNode}){
+ const [ready,setReady]=useState(false),[session,setSession]=useState(false),[step,setStep]=useState(1),[profile,setProfile]=useState('admin'),[tenant,setTenant]=useState('inst');
+ useEffect(()=>{setSession(localStorage.getItem('eduplan-demo-session')==='active');setProfile(localStorage.getItem('eduplan-demo-profile')||'admin');setTenant(localStorage.getItem('eduplan-demo-tenant')||'inst');setReady(true)},[]);
+ const login=()=>{localStorage.setItem('eduplan-demo-session','active');localStorage.setItem('eduplan-demo-profile',profile);localStorage.setItem('eduplan-demo-tenant',tenant);setSession(true)};
+ const logout=()=>{localStorage.removeItem('eduplan-demo-session');setSession(false);setStep(1)};
+ if(!ready)return <div className="loading" role="status">Chargement de l’espace de démonstration…</div>;
+ if(!session)return <main className="auth-shell"><section className="auth-brand"><div className="auth-logo"><GraduationCap size={42}/><div><strong>EduPlan</strong><span>Studio de planification académique</span></div></div><div className="auth-promise"><span className="demo-tag light">DÉMONSTRATION LOCALE</span><h1>Pilotez votre établissement, de la structure au planning publié.</h1><p>Un environnement SaaS simulé, entièrement local. Aucune authentification sécurisée ni donnée réelle.</p><ul><li><ShieldCheck/> Données fictives persistantes</li><li><Building2/> Structure académique illimitée</li><li><Users/> Parcours adapté à chaque rôle</li></ul></div></section><section className="auth-card" aria-labelledby="auth-title"><div className="auth-progress"><span className={step>=1?'active':''}>1</span><i/><span className={step>=2?'active':''}>2</span></div><p className="eyebrow">CONNEXION SIMULÉE</p><h2 id="auth-title">{step===1?'Choisissez votre profil':'Choisissez votre périmètre'}</h2><p className="muted">{step===1?'Les permissions et menus sont simulés selon le rôle.':'Toutes les pages utiliseront ce contexte de données.'}</p>{step===1?<div className="auth-options">{profiles.map(([id,name,desc])=><button key={id} aria-pressed={profile===id} className={profile===id?'selected':''} onClick={()=>setProfile(id)}><span className="avatar">{name.split(' ').map(x=>x[0]).slice(0,2).join('')}</span><span><b>{name}</b><small>{desc}</small></span>{profile===id?<Check/>:<ChevronRight/>}</button>)}</div>:<div className="auth-options">{tenants.map(([id,name,desc])=><button key={id} aria-pressed={tenant===id} className={tenant===id?'selected':''} onClick={()=>setTenant(id)}><span className="tenant-icon"><Building2/></span><span><b>{name}</b><small>{desc}</small></span>{tenant===id?<Check/>:<ChevronRight/>}</button>)}</div>}<div className="auth-actions">{step===2&&<button className="btn secondary" onClick={()=>setStep(1)}>Précédent</button>}<button className="btn primary" onClick={()=>step===1?setStep(2):login()}>{step===1?'Continuer':'Entrer dans EduPlan'} <ChevronRight size={17}/></button></div><div className="auth-security"><LockKeyhole size={16}/> Simulation uniquement — aucun mot de passe requis</div></section></main>;
+ const currentTenant=tenants.find(x=>x[0]===tenant)!;const currentProfile=profiles.find(x=>x[0]===profile)!;
+ return <><div className="context-ribbon"><span><Building2 size={15}/><b>{currentTenant[1]}</b><small>{currentProfile[1]}</small></span><label>Périmètre<select value={tenant} onChange={e=>{setTenant(e.target.value);localStorage.setItem('eduplan-demo-tenant',e.target.value)}}>{tenants.map(x=><option key={x[0]} value={x[0]}>{x[1]}</option>)}</select></label><button onClick={logout} aria-label="Se déconnecter de la démonstration"><LogOut size={16}/> Déconnexion</button></div>{children}</>;
+}

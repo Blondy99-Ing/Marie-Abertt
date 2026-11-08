@@ -1,7 +1,7 @@
 import {create} from 'zustand';
 import {persist} from 'zustand/middleware';
 export type NodeType='groupe'|'etablissement'|'campus'|'departement'|'filiere'|'niveau'|'classe'|'autre';
-export type OrgNode={id:string;parentId:string|null;type:NodeType;name:string;code:string;city?:string;description?:string};
+export type OrgNode={id:string;parentId:string|null;type:NodeType;name:string;code:string;city?:string;description?:string;archived?:boolean;inheritance?:'herite'|'personnalise'|'verrouille'};
 export type Teacher={id:string;name:string;email:string;subjectIds:string[];available:number[];preferred:number[];maxHours:number};
 export type Subject={id:string;name:string;hours:number;teacherId:string;groupId:string;roomType:string};
 export type Room={id:string;name:string;capacity:number;type:string;campusId:string};
