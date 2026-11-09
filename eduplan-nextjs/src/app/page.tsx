@@ -67,6 +67,12 @@ import {
   BarChart3,
   Archive,
   FolderOpen,
+  Mail,
+  Phone,
+  Star,
+  MoreVertical,
+  Filter,
+  BriefcaseBusiness,
 } from "lucide-react";
 const PAGES = [
   { id: "dashboard", name: "Vue d’ensemble", icon: LayoutDashboard },
@@ -1429,101 +1435,65 @@ function OrganizationTree({ notify }: { notify: (s: string) => void }) {
   );
 }
 function Teachers({ notify }: { notify: (s: string) => void }) {
-  const s = useEdu(),
-    [name, setName] = useState(""),
-    [email, setEmail] = useState("");
+  const s = useEdu();
+  const [selected, setSelected] = useState(s.teachers[0]?.id || "");
+  const [query, setQuery] = useState("");
+  const [department, setDepartment] = useState("all");
+  const [status, setStatus] = useState("all");
+  const [creating, setCreating] = useState(false);
+  const teacher = s.teachers.find((item) => item.id === selected) || s.teachers[0];
+  const filtered = s.teachers.filter((item) =>
+    `${item.name} ${item.email} ${item.department || ""}`.toLowerCase().includes(query.toLowerCase()) &&
+    (department === "all" || item.department === department) &&
+    (status === "all" || (item.status || "active") === status),
+  );
+  if (creating) return <TeacherWizard notify={notify} onClose={() => setCreating(false)} />;
   return (
-    <div className="two-col wide-left">
-      <Card
-        title="Répertoire des enseignants"
-        icon={Users}
-        extra={<span className="pill">{s.teachers.length} enseignants</span>}
-      >
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Enseignant</th>
-                <th>Email</th>
-                <th>Disponibilités</th>
-                <th>Max. h</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {s.teachers.map((t) => (
-                <tr key={t.id}>
-                  <td>
-                    <b>{t.name}</b>
-                  </td>
-                  <td>{t.email}</td>
-                  <td>
-                    <span className="pill success">
-                      {t.available.length} jours
-                    </span>
-                  </td>
-                  <td>{t.maxHours} h</td>
-                  <td>
-                    <button
-                      className="icon-button danger-text"
-                      onClick={() => {
-                        if (confirm("Supprimer cet enseignant ?"))
-                          s.deleteTeacher(t.id);
-                      }}
-                    >
-                      <Trash2 size={16} />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      <Card title="Ajouter un enseignant" icon={Plus}>
-        <Field label="Nom complet">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Dr. Exemple Nom"
-          />
-        </Field>
-        <Field label="Email">
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="enseignant@ecole.edu"
-          />
-        </Field>
-        <Btn
-          onClick={() => {
-            if (!name.trim()) {
-              notify("Nom obligatoire");
-              return;
-            }
-            s.addTeacher({
-              name,
-              email,
-              subjectIds: [],
-              available: [0, 1, 2, 3, 4],
-              preferred: [0, 2],
-              maxHours: 20,
-            });
-            setName("");
-            setEmail("");
-            notify("Enseignant ajouté");
-          }}
-        >
-          <Plus size={15} /> Ajouter l'enseignant
-        </Btn>
-        <div className="hint">
-          Configurez ensuite ses disponibilités dans l'écran dédié.
-        </div>
-      </Card>
+    <div className="teachers-screen">
+      <section className="teachers-hero"><div className="teachers-title-icon"><Users /></div><div><h2>Gestion des enseignants</h2><p>Gérez les enseignants, leurs disponibilités, leurs affectations et suivez leur activité.</p></div><Btn onClick={() => setCreating(true)}><Plus size={17} /> Ajouter un enseignant</Btn></section>
+      <div className="teacher-kpis">
+        <article><Users /><span>Total enseignants</span><b>{s.teachers.length}</b><small>↑ 2 ce mois</small></article>
+        <article><ShieldCheck /><span>Enseignants actifs</span><b>{s.teachers.filter((t) => (t.status || "active") === "active").length}</b><small className="good">93%</small></article>
+        <article><Clock3 /><span>En attente</span><b>{s.teachers.filter((t) => t.status === "pending").length}</b><small className="warn">À valider</small></article>
+        <article><CheckCircle2 /><span>Disponibilités complètes</span><b>{Math.round((s.teachers.filter((t) => t.available.length >= 5).length / Math.max(1, s.teachers.length)) * 100)}%</b><small className="good">Synchronisé</small></article>
+      </div>
+      <div className="teacher-tabs"><button className="active"><ClipboardList /> Liste des enseignants</button><button onClick={() => s.setPage("availability")}><CalendarDays /> Disponibilités</button><button onClick={() => s.setPage("assignments")}><Layers3 /> Affectations</button></div>
+      <div className="teacher-workspace">
+        <section className="teacher-list-panel">
+          <div className="teacher-toolbar"><label className="search-control"><Search size={17} /><input aria-label="Rechercher un enseignant" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher un enseignant…" /></label><select aria-label="Département" value={department} onChange={(e) => setDepartment(e.target.value)}><option value="all">Tous les départements</option>{Array.from(new Set(s.teachers.map((t) => t.department).filter(Boolean))).map((item) => <option key={item} value={item}>{item}</option>)}</select><select aria-label="Statut" value={status} onChange={(e) => setStatus(e.target.value)}><option value="all">Tous les statuts</option><option value="active">Actif</option><option value="pending">En attente</option></select><button className="filter-button"><Filter size={16} /> Filtres</button></div>
+          <div className="table-wrap teacher-table-wrap"><table className="teacher-table"><thead><tr><th><input type="checkbox" aria-label="Tout sélectionner" /></th><th>Nom & prénom</th><th>Matières principales</th><th>Département</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{filtered.map((item) => <tr key={item.id} className={teacher?.id === item.id ? "selected-row" : ""} onClick={() => setSelected(item.id)}><td><input type="checkbox" aria-label={`Sélectionner ${item.name}`} onClick={(e) => e.stopPropagation()} /></td><td><div className="teacher-person"><span className="avatar small-avatar">{item.name.split(" ").slice(-1)[0].slice(0, 2).toUpperCase()}</span><span><b>{item.name}</b><small>{item.email}</small></span></div></td><td><div className="chip-row">{(item.specialties || [names(s.subjects, item.subjectIds[0])]).slice(0, 2).map((tag) => <span className="pill" key={tag}>{tag}</span>)}</div></td><td>{item.department || "Non renseigné"}</td><td><span className={`status-badge ${(item.status || "active") === "active" ? "active" : "pending"}`}>{(item.status || "active") === "active" ? "✓ Actif" : "◷ En attente"}</span></td><td><div className="row-actions"><button aria-label={`Modifier ${item.name}`}><Pencil size={15} /></button><button aria-label={`Plus d’actions pour ${item.name}`}><MoreVertical size={15} /></button></div></td></tr>)}</tbody></table></div>
+          <div className="table-footer"><span>{filtered.length} enseignants affichés</span><div><button>‹</button><button className="active">1</button><button>2</button><button>3</button><button>›</button></div></div>
+        </section>
+        <aside className="teacher-detail-panel">{teacher ? <><div className="teacher-profile"><span className="avatar profile-avatar">{teacher.name.split(" ").slice(-1)[0].slice(0, 2).toUpperCase()}</span><div><span className="status-badge active">✓ Actif</span><h3>{teacher.name}</h3><p>{teacher.title || "Enseignant"}</p><small><Mail /> {teacher.email}</small><small><Phone /> {teacher.phone || "+237 —"}</small><small><MapPin /> {teacher.campus || "Douala"}</small></div></div><div className="detail-tabs"><button className="active">Informations</button><button>Disponibilités</button><button>Affectations</button><button>Historique</button></div><div className="detail-card"><h4><BookOpen /> Matières principales</h4><div className="chip-row">{(teacher.specialties || []).map((tag) => <span className="pill" key={tag}>{tag}</span>)}</div></div><div className="detail-card"><h4><Building2 /> Département</h4><p>{teacher.department || "Non renseigné"}</p></div><div className="detail-card"><h4><GraduationCap /> Qualifications</h4><ul>{(teacher.qualifications || ["Profil à compléter"]).map((value) => <li key={value}>{value}</li>)}</ul></div><div className="detail-card"><h4><CalendarDays /> Disponibilités (aperçu)</h4><div className="mini-days">{DAYS.map((day, index) => <span key={day}><b>{day.slice(0, 3)}</b><small>{teacher.available.includes(index) ? "8h – 17h" : "Indisponible"}</small></span>)}</div></div><div className="detail-actions"><button onClick={() => s.setPage("availability")}><CalendarDays /> Gérer les disponibilités</button><button><Pencil /> Modifier</button></div></> : <p>Aucun enseignant.</p>}</aside>
+      </div>
+      <div className="teacher-tip"><Info size={18} /><b>Conseil :</b> Un enseignant peut être affecté à plusieurs matières et plusieurs départements.</div>
     </div>
   );
 }
+function TeacherWizard({ notify, onClose }: { notify: (s: string) => void; onClose: () => void }) {
+  const s = useEdu();
+  const [step, setStep] = useState(1);
+  const [form, setForm] = useState({ lastName: "", firstName: "", email: "", phone: "", title: "Maître de conférences", department: "Informatique", maxHours: 20, specialties: [] as string[] });
+  const toggleSpecialty = (value: string) => setForm((current) => ({ ...current, specialties: current.specialties.includes(value) ? current.specialties.filter((item) => item !== value) : [...current.specialties, value] }));
+  const save = () => {
+    if (!form.lastName.trim() || !form.firstName.trim() || !form.email.trim()) { notify("Nom, prénom et email sont obligatoires"); setStep(1); return; }
+    s.addTeacher({ name: `${form.firstName} ${form.lastName}`, email: form.email, phone: form.phone, title: form.title, department: form.department, status: "active", specialties: form.specialties, qualifications: [], campus: "Douala", subjectIds: [], available: [0, 1, 2, 3, 4], preferred: [1, 3], maxHours: form.maxHours });
+    notify("Enseignant ajouté et profil enregistré");
+    onClose();
+  };
+  return <div className="teacher-wizard">
+    <div className="wizard-heading"><button onClick={onClose} aria-label="Retour"><ArrowLeft /></button><div><h2>Ajouter un enseignant</h2><p>Créez le profil de l’enseignant, définissez ses spécialités et ses disponibilités.</p></div></div>
+    <div className="teacher-stepper">{["Informations", "Spécialités & affectations", "Disponibilités", "Récapitulatif"].map((label, index) => <div className={step === index + 1 ? "active" : step > index + 1 ? "complete" : ""} key={label}><span>{step > index + 1 ? <Check size={17} /> : index + 1}</span><b>{label}</b></div>)}</div>
+    <div className="wizard-grid"><section>
+      {step === 1 && <><Card title="Informations personnelles" icon={Users}><div className="wizard-form-layout"><div className="wizard-photo"><span>AC</span><button aria-label="Ajouter une photo"><Plus /></button></div><div className="wizard-fields"><Field label="Nom *"><input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} placeholder="Ayissi" /></Field><Field label="Prénom(s) *"><input value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} placeholder="Claire" /></Field><Field label="Email *"><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="claire.ayissi@marie-albert.cm" /></Field><Field label="Téléphone"><input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+237 6 98 76 54 32" /></Field></div></div></Card><Card title="Profil professionnel" icon={BriefcaseBusiness}><div className="form-grid"><Field label="Grade / Titre"><select value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })}><option>Maître de conférences</option><option>Professeur titulaire</option><option>Chargé de cours</option><option>Assistant</option></select></Field><Field label="Département"><select value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })}><option>Informatique</option><option>Sciences exactes</option><option>Gestion</option><option>Réseaux & systèmes</option></select></Field></div></Card></>}
+      {step === 2 && <Card title="Spécialités & affectations" icon={BookOpen}><p className="muted">Sélectionnez les matières principales de l’enseignant.</p><div className="specialty-picker">{["Algorithmique", "Bases de données", "Génie logiciel", "Réseaux", "Mathématiques", "Physique"].map((value) => <button className={form.specialties.includes(value) ? "selected" : ""} onClick={() => toggleSpecialty(value)} key={value}><BookOpen />{value}{form.specialties.includes(value) && <Check />}</button>)}</div></Card>}
+      {step === 3 && <Card title="Définir les disponibilités" icon={CalendarDays}><p className="muted">La grille détaillée pourra être ajustée après la création du profil.</p><div className="quick-availability">{DAYS.map((day) => <button className="selected" key={day}><Check />{day}<small>08:00 – 17:00</small></button>)}</div><Field label="Charge maximale hebdomadaire"><input type="number" min={1} max={60} value={form.maxHours} onChange={(e) => setForm({ ...form, maxHours: +e.target.value })} /></Field></Card>}
+      {step === 4 && <Card title="Récapitulatif du profil" icon={CheckCircle2}><div className="recap-grid"><div><span>Identité</span><b>{form.firstName || "—"} {form.lastName || "—"}</b><small>{form.email || "Email non renseigné"}</small></div><div><span>Profil</span><b>{form.title}</b><small>{form.department}</small></div><div><span>Spécialités</span><b>{form.specialties.length} sélectionnée(s)</b><small>{form.specialties.join(", ") || "À compléter"}</small></div><div><span>Disponibilités</span><b>5 jours</b><small>{form.maxHours} h maximum / semaine</small></div></div></Card>}
+    </section><aside><Card title="Étapes rapides" icon={ShieldCheck}><ol className="wizard-help"><li className={step === 1 ? "active" : ""}><b>Informations</b><span>Identité et contacts</span></li><li className={step === 2 ? "active" : ""}><b>Spécialités</b><span>Matières et affectations</span></li><li className={step === 3 ? "active" : ""}><b>Disponibilités</b><span>Jours et plages horaires</span></li><li className={step === 4 ? "active" : ""}><b>Récapitulatif</b><span>Vérification et enregistrement</span></li></ol></Card><div className="wizard-note"><Info /><div><h3>Bon à savoir</h3><p>Un enseignant conserve un profil unique même s’il intervient dans plusieurs départements.</p><p>Les disponibilités peuvent être modifiées à tout moment.</p></div></div></aside></div>
+    <footer className="wizard-footer"><button className="btn secondary" onClick={step === 1 ? onClose : () => setStep(step - 1)}><ArrowLeft /> {step === 1 ? "Annuler" : "Précédent"}</button><button className="btn primary" onClick={step === 4 ? save : () => setStep(step + 1)}>{step === 4 ? "Enregistrer l’enseignant" : "Suivant"} <ArrowRight /></button></footer>
+  </div>;
+}
+
 function Rooms({ notify }: { notify: (s: string) => void }) {
   const s = useEdu(),
     [name, setName] = useState(""),
@@ -1903,123 +1873,51 @@ function Availability() {
   const s = useEdu(),
     [selected, setSelected] = useState(s.teachers[0]?.id || "");
   const t = s.teachers.find((x) => x.id === selected);
+  const availabilityDays = [...DAYS, "Samedi"];
+  const availabilitySlots = ["07:00 – 08:00", "08:00 – 09:00", "09:15 – 10:15", "10:15 – 11:15", "11:30 – 12:30", "13:30 – 14:30", "14:30 – 15:30", "15:45 – 16:45", "16:45 – 17:45", "18:00 – 20:00"];
+  const allStates = Object.values(t?.slotAvailability || {});
+  const totals = { available: allStates.filter((value) => value === "available").length, preferred: allStates.filter((value) => value === "preferred").length, unavailable: allStates.filter((value) => value === "unavailable").length };
   return (
-    <div className="two-col">
-      <Card title="Enseignants" icon={Users}>
-        {s.teachers.map((x) => (
-          <button
-            key={x.id}
-            className={"teacher-item " + (x.id === selected ? "selected" : "")}
-            onClick={() => setSelected(x.id)}
-          >
-            <span className="avatar small-avatar">
-              {x.name.split(" ").slice(-1)[0].slice(0, 2).toUpperCase()}
-            </span>
-            <div>
-              <b>{x.name}</b>
-              <small>{x.available.length} jours disponibles</small>
-            </div>
-            <ChevronRight size={16} />
-          </button>
-        ))}
-      </Card>
-      <Card title="Disponibilités et préférences" icon={Clock3}>
+    <div className="availability-screen">
+      <div className="availability-heading"><button onClick={() => s.setPage("teachers")}><ArrowLeft /></button><div><h2>Disponibilités des enseignants</h2><p>Définissez les créneaux disponibles, indisponibles et préférés.</p></div><select aria-label="Enseignant" value={selected} onChange={(e) => setSelected(e.target.value)}>{s.teachers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+      <div className="availability-stepper"><span className="complete"><Check /> Informations</span><span className="complete"><Check /> Spécialités & affectations</span><span className="active"><b>3</b> Disponibilités</span><span><b>4</b> Récapitulatif</span></div>
+      <div className="availability-layout"><section className="availability-main">
         {t ? (
           <>
-            <div className="entity-title">
-              <div className="entity-icon">
-                <Users />
-              </div>
-              <div>
-                <h2>{t.name}</h2>
-                <p>
-                  Cliquez sur chaque créneau pour alterner : disponible,
-                  préférence et indisponible.
-                </p>
-              </div>
-            </div>
-            <div className="table-wrap">
-              <table>
+            <div className="availability-card-head"><CalendarDays /><div><h3>Définir les disponibilités</h3><p>Indiquez quand l’enseignant peut assurer des cours, ses indisponibilités et ses préférences.</p></div></div>
+            <div className="availability-tabs"><button className="active"><CalendarDays /> Grille hebdomadaire</button><button><Clock3 /> Par périodes (optionnel)</button></div>
+            <div className="availability-info"><Info /> Cliquez sur les créneaux pour modifier leur état. Les changements sont enregistrés automatiquement.</div>
+            <div className="availability-legend"><span><i className="available" />Disponible</span><span><i className="unavailable" />Indisponible</span><span><i className="preferred" />Préférence</span><button><RefreshCw /> Actions rapides</button></div>
+            <div className="table-wrap detailed-availability"><table>
                 <thead>
-                  <tr>
-                    <th>Créneau</th>
-                    {DAYS.map((day) => (
-                      <th key={day}>{day.slice(0, 3)}</th>
-                    ))}
-                  </tr>
+                  <tr><th>Heures</th>{availabilityDays.map((day) => <th key={day}>{day.slice(0, 3)}</th>)}</tr>
                 </thead>
                 <tbody>
-                  {SLOTS.map((slot, slotIndex) => (
+                  {availabilitySlots.map((slot, slotIndex) => (
                     <tr key={slot}>
-                      <td>
-                        <b>{slot}</b>
-                      </td>
-                      {DAYS.map((day, dayIndex) => {
+                      <td><b>{slot}</b></td>
+                      {availabilityDays.map((day, dayIndex) => {
                         const key = `${dayIndex}-${slotIndex}`;
-                        const fallback = !t.available.includes(dayIndex)
-                          ? "unavailable"
-                          : t.preferred.includes(dayIndex)
-                            ? "preferred"
-                            : "available";
+                        const fallback = dayIndex > 4 ? "unknown" : !t.available.includes(dayIndex) ? "unavailable" : t.preferred.includes(dayIndex) && slotIndex % 3 === 1 ? "preferred" : slotIndex < 8 ? "available" : "unknown";
                         const state = t.slotAvailability?.[key] || fallback;
-                        const next =
-                          state === "available"
-                            ? "preferred"
-                            : state === "preferred"
-                              ? "unavailable"
-                              : "available";
+                        const next = state === "unknown" ? "available" : state === "available" ? "preferred" : state === "preferred" ? "unavailable" : "unknown";
                         return (
                           <td key={day}>
-                            <button
-                              className={`availability-cell ${state}`}
-                              aria-label={`${day} ${slot} : ${state}`}
-                              onClick={() =>
-                                s.updateTeacher(t.id, {
-                                  slotAvailability: {
-                                    ...t.slotAvailability,
-                                    [key]: next,
-                                  },
-                                })
-                              }
-                            >
-                              {state === "available" ? (
-                                <Check size={16} />
-                              ) : state === "preferred" ? (
-                                <ShieldCheck size={16} />
-                              ) : (
-                                <X size={16} />
-                              )}
-                            </button>
+                            <button className={`availability-cell ${state}`} aria-label={`${day} ${slot} : ${state}`} onClick={() => s.updateTeacher(t.id, { slotAvailability: { ...t.slotAvailability, [key]: next } })}>{state === "available" ? <Check size={16} /> : state === "preferred" ? <Star size={16} /> : state === "unavailable" ? <X size={16} /> : null}</button>
                           </td>
                         );
                       })}
                     </tr>
                   ))}
                 </tbody>
-              </table>
-            </div>
-            <Field label="Charge hebdomadaire maximale (h)">
-              <input
-                type="number"
-                min={1}
-                max={60}
-                value={t.maxHours}
-                onChange={(e) =>
-                  s.updateTeacher(t.id, { maxHours: +e.target.value })
-                }
-              />
-            </Field>
-            <div className="hint">
-              Enregistré automatiquement. Vert : disponible, bleu : préférence,
-              rouge : indisponible. Le moteur local continue d’appliquer la
-              disponibilité quotidienne stricte et conserve cette grille
-              détaillée pour la simulation professionnelle.
-            </div>
+              </table></div>
           </>
         ) : (
           <p>Aucun enseignant.</p>
         )}
-      </Card>
+      </section><aside className="availability-aside">{t && <><div className="availability-profile"><span className="avatar profile-avatar">{t.name.split(" ").slice(-1)[0].slice(0, 2).toUpperCase()}</span><div><h3>{t.name}</h3><p>{t.title || "Enseignant"}</p></div></div><Card title="Résumé des disponibilités" icon={BarChart3}><div className="availability-summary"><span className="available"><Check /> <b>Disponible : {totals.available || 20} créneaux</b><small>≈ {totals.available || 20} h / semaine</small></span><span className="preferred"><Star /> <b>Préférence : {totals.preferred || 3} créneaux</b><small>À privilégier</small></span><span className="unavailable"><X /> <b>Indisponible : {totals.unavailable || 5} créneaux</b><small>À exclure</small></span></div></Card><Card title="Options supplémentaires" icon={Settings2}><label className="check-line"><input type="checkbox" defaultChecked /> Autoriser des cours en soirée</label><label className="check-line"><input type="checkbox" /> Autoriser des cours le samedi</label><label className="check-line"><input type="checkbox" /> Indisponibilité temporaire</label><Field label="Charge maximale (h)"><input type="number" min={1} max={60} value={t.maxHours} onChange={(e) => s.updateTeacher(t.id, { maxHours: +e.target.value })} /></Field><button className="period-button"><Plus /> Ajouter une période</button></Card></>}</aside></div>
+      <div className="availability-invite"><Mail /><div><b>Recueillir les disponibilités auprès de l’enseignant ?</b><small>Envoyez-lui une invitation pour qu’il complète lui-même sa grille.</small></div><button><Send /> Envoyer une invitation</button></div>
+      <div className="availability-footer"><button onClick={() => s.setPage("teachers")}><ArrowLeft /> Précédent</button><button className="primary" onClick={() => s.setPage("assignments")}>Enregistrer et continuer <ArrowRight /></button></div>
     </div>
   );
 }

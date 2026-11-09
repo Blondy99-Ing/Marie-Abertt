@@ -148,3 +148,178 @@
     min-width: 38px;
   }
 }
+
+/* Teachers — faithful dense workspace inspired by the validated mockups */
+.teachers-screen, .teacher-wizard, .availability-screen { color: #071633; }
+.teachers-hero { align-items: center; background: linear-gradient(110deg,#f7fbff,#eaf3ff); border: 1px solid #d6e6fa; border-radius: 10px; display: flex; gap: 14px; margin-bottom: 14px; padding: 16px; }
+.teachers-hero > div:nth-child(2) { flex: 1; }
+.teachers-hero h2, .wizard-heading h2, .availability-heading h2 { font-size: 22px; margin: 0 0 3px; }
+.teachers-hero p, .wizard-heading p, .availability-heading p, .availability-card-head p { color: #315d96; margin: 0; }
+.teachers-title-icon { align-items: center; background: #e8f1ff; border-radius: 10px; color: #075eeb; display: flex; height: 48px; justify-content: center; width: 48px; }
+.teacher-kpis { display: grid; gap: 12px; grid-template-columns: repeat(4,1fr); margin-bottom: 14px; }
+.teacher-kpis article { background: #fff; border: 1px solid #dce5f2; border-radius: 10px; display: grid; grid-template-columns: 44px 1fr auto; grid-template-rows: auto auto; min-height: 82px; padding: 13px; }
+.teacher-kpis article > svg { align-self: center; background: #eaf2ff; border-radius: 9px; color: #075eeb; grid-row: 1/3; height: 38px; padding: 8px; width: 38px; }
+.teacher-kpis span { color: #213b64; font-size: 12px; }
+.teacher-kpis b { font-size: 22px; grid-column: 2; }
+.teacher-kpis small { align-self: end; color: #168650; font-size: 11px; grid-column: 3; grid-row: 2; }
+.teacher-kpis small.warn { color: #c66d00; }
+.teacher-tabs { background: #fff; border: 1px solid #dce5f2; border-radius: 10px 10px 0 0; display: flex; gap: 20px; padding: 0 16px; }
+.teacher-tabs button, .detail-tabs button, .availability-tabs button { align-items: center; background: none; border: 0; border-bottom: 3px solid transparent; color: #31517f; display: flex; gap: 8px; min-height: 48px; padding: 0 8px; }
+.teacher-tabs button svg, .availability-tabs button svg { height: 17px; width: 17px; }
+.teacher-tabs button.active, .detail-tabs button.active, .availability-tabs button.active { border-color: #075eeb; color: #075eeb; font-weight: 700; }
+.teacher-workspace { display: grid; gap: 12px; grid-template-columns: minmax(0,2fr) minmax(330px,.85fr); margin-top: 12px; }
+.teacher-list-panel, .teacher-detail-panel, .availability-main, .availability-profile { background: #fff; border: 1px solid #dce5f2; border-radius: 10px; }
+.teacher-toolbar { display: grid; gap: 10px; grid-template-columns: minmax(190px,1.4fr) 1fr .8fr auto; padding: 12px; }
+.search-control { align-items: center; border: 1px solid #d2deed; border-radius: 8px; display: flex; gap: 8px; padding: 0 10px; }
+.search-control input { border: 0; box-shadow: none; min-width: 0; padding-left: 0; width: 100%; }
+.teacher-toolbar select, .filter-button { background: #fff; border: 1px solid #d2deed; border-radius: 8px; min-height: 40px; padding: 0 10px; }
+.filter-button { align-items: center; display: flex; gap: 7px; }
+.teacher-table { font-size: 12px; min-width: 780px; }
+.teacher-table th { background: #f0f5fc; color: #17345e; }
+.teacher-table td { padding: 10px 8px; }
+.teacher-table tr { cursor: pointer; }
+.teacher-table .selected-row td { background: #f4f8ff; }
+.teacher-person { align-items: center; display: flex; gap: 9px; }
+.teacher-person > span:last-child { display: flex; flex-direction: column; }
+.teacher-person small { color: #57739c; margin-top: 2px; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.status-badge { border-radius: 999px; display: inline-flex; font-size: 11px; padding: 4px 8px; white-space: nowrap; }
+.status-badge.active { background: #e5f8eb; color: #087b43; }
+.status-badge.pending { background: #fff0d8; color: #a95f00; }
+.row-actions { display: flex; gap: 5px; }
+.row-actions button { align-items: center; background: #fff; border: 1px solid #d8e3f1; border-radius: 8px; color: #164582; display: flex; height: 32px; justify-content: center; width: 32px; }
+.table-footer { align-items: center; color: #526c91; display: flex; font-size: 12px; justify-content: space-between; padding: 10px 14px; }
+.table-footer button { background: #fff; border: 1px solid #dce5f2; border-radius: 50%; height: 28px; margin-left: 4px; width: 28px; }
+.table-footer button.active { background: #075eeb; color: #fff; }
+.teacher-detail-panel { overflow: hidden; }
+.teacher-profile { align-items: flex-start; display: flex; gap: 14px; padding: 16px; }
+.profile-avatar { align-items: center; background: linear-gradient(145deg,#075eeb,#0b82f6); color: #fff; display: flex; font-size: 20px; height: 70px; justify-content: center; min-width: 70px; }
+.teacher-profile > div { display: flex; flex: 1; flex-direction: column; }
+.teacher-profile .status-badge { align-self: flex-end; }
+.teacher-profile h3 { font-size: 17px; margin: -18px 0 2px; }
+.teacher-profile p { color: #315d96; margin: 0 0 9px; }
+.teacher-profile small { align-items: center; color: #355986; display: flex; gap: 7px; margin: 3px 0; }
+.teacher-profile small svg { height: 14px; width: 14px; }
+.detail-tabs { border-bottom: 1px solid #e1e9f4; border-top: 1px solid #e1e9f4; display: flex; overflow-x: auto; padding: 0 10px; }
+.detail-tabs button { font-size: 11px; min-width: max-content; }
+.detail-card { border: 1px solid #dce5f2; border-radius: 8px; margin: 10px; padding: 11px; }
+.detail-card h4 { align-items: center; display: flex; font-size: 12px; gap: 8px; margin: 0 0 9px; }
+.detail-card h4 svg { color: #075eeb; height: 16px; width: 16px; }
+.detail-card p, .detail-card li { color: #31517f; font-size: 11px; }
+.detail-card ul { margin: 0; padding-left: 18px; }
+.mini-days { display: grid; gap: 5px; grid-template-columns: repeat(5,1fr); }
+.mini-days span { align-items: center; background: #f4f7fb; border-radius: 6px; display: flex; flex-direction: column; padding: 7px 3px; }
+.mini-days small { color: #496b98; font-size: 9px; margin-top: 3px; text-align: center; }
+.detail-actions { display: flex; gap: 7px; padding: 0 10px 12px; }
+.detail-actions button { align-items: center; background: #fff; border: 1px solid #075eeb; border-radius: 8px; color: #075eeb; display: flex; font-size: 11px; gap: 5px; justify-content: center; min-height: 38px; padding: 0 9px; }
+.detail-actions button:last-child { background: #075eeb; color: #fff; flex: 1; }
+.detail-actions svg { height: 14px; width: 14px; }
+.teacher-tip { align-items: center; background: #edf4ff; border: 1px solid #d6e5fb; border-radius: 8px; color: #315d96; display: flex; font-size: 12px; gap: 7px; margin-top: 12px; padding: 10px 14px; }
+
+/* Teacher creation assistant */
+.wizard-heading, .availability-heading { align-items: center; display: flex; gap: 14px; margin-bottom: 14px; }
+.wizard-heading > button, .availability-heading > button { align-items: center; background: #edf4ff; border: 0; border-radius: 9px; display: flex; height: 42px; justify-content: center; width: 42px; }
+.teacher-stepper, .availability-stepper { background: #fff; border: 1px solid #dce5f2; border-radius: 10px; display: grid; grid-template-columns: repeat(4,1fr); margin-bottom: 16px; padding: 16px 20px; }
+.teacher-stepper > div, .availability-stepper > span { align-items: center; color: #415778; display: flex; gap: 10px; position: relative; }
+.teacher-stepper > div:not(:last-child)::after, .availability-stepper > span:not(:last-child)::after { background: #cbd8ea; content: ""; height: 2px; position: absolute; right: 12px; width: 25%; }
+.teacher-stepper span, .availability-stepper span > b { align-items: center; border: 1px solid #b9c9df; border-radius: 50%; display: flex; height: 34px; justify-content: center; min-width: 34px; }
+.teacher-stepper .active, .availability-stepper .active { color: #075eeb; }
+.teacher-stepper .active span, .availability-stepper .active > b { background: #075eeb; border-color: #075eeb; color: #fff; }
+.teacher-stepper .complete span, .availability-stepper .complete svg { background: #12aa59; border-color: #12aa59; border-radius: 50%; color: #fff; padding: 7px; }
+.wizard-grid { display: grid; gap: 18px; grid-template-columns: minmax(0,2fr) minmax(300px,.85fr); }
+.wizard-grid section > .card { margin-bottom: 14px; }
+.wizard-form-layout { display: grid; gap: 28px; grid-template-columns: 135px 1fr; }
+.wizard-photo { align-items: center; background: linear-gradient(145deg,#dce9fb,#f2f6fb); border-radius: 50%; display: flex; font-size: 34px; font-weight: 700; height: 125px; justify-content: center; position: relative; width: 125px; }
+.wizard-photo button { align-items: center; background: #075eeb; border: 3px solid #fff; border-radius: 50%; bottom: 3px; color: #fff; display: flex; height: 36px; justify-content: center; position: absolute; right: 0; width: 36px; }
+.wizard-photo svg { height: 17px; width: 17px; }
+.wizard-fields { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
+.wizard-fields .field:nth-child(3) { grid-column: 1/3; }
+.wizard-help { counter-reset: steps; list-style: none; margin: 0; padding: 0; }
+.wizard-help li { display: flex; flex-direction: column; margin: 12px 0; min-height: 30px; padding-left: 38px; position: relative; }
+.wizard-help li::before { align-items: center; background: #e8eef8; border-radius: 50%; content: counter(steps); counter-increment: steps; display: flex; height: 26px; justify-content: center; left: 0; position: absolute; width: 26px; }
+.wizard-help li.active::before { background: #075eeb; color: #fff; }
+.wizard-help span { color: #526c91; font-size: 12px; margin-top: 2px; }
+.wizard-note { background: #ebfaef; border: 1px solid #c8efd4; border-radius: 10px; display: flex; gap: 12px; margin-top: 14px; padding: 16px; }
+.wizard-note > svg { color: #0d9d4e; min-width: 24px; }
+.wizard-note h3 { margin: 0 0 8px; }
+.wizard-note p { color: #315d56; font-size: 12px; }
+.specialty-picker, .quick-availability, .recap-grid { display: grid; gap: 10px; grid-template-columns: repeat(2,1fr); }
+.specialty-picker button, .quick-availability button { align-items: center; background: #fff; border: 1px solid #d6e1ef; border-radius: 9px; display: flex; gap: 9px; min-height: 58px; padding: 12px; text-align: left; }
+.specialty-picker button.selected, .quick-availability button.selected { background: #edf4ff; border-color: #075eeb; color: #075eeb; }
+.specialty-picker button svg, .quick-availability button svg { height: 18px; width: 18px; }
+.specialty-picker button svg:last-child { margin-left: auto; }
+.quick-availability button { flex-wrap: wrap; }
+.quick-availability small { color: #526c91; margin-left: auto; }
+.recap-grid div { background: #f5f8fc; border: 1px solid #e0e8f2; border-radius: 9px; display: flex; flex-direction: column; min-height: 90px; padding: 14px; }
+.recap-grid span, .recap-grid small { color: #587295; }
+.recap-grid b { margin: 7px 0 4px; }
+.wizard-footer, .availability-footer { align-items: center; background: #fff; border-top: 1px solid #dce5f2; display: flex; justify-content: space-between; margin: 18px -22px -22px; padding: 14px 22px; }
+.wizard-footer .btn { min-width: 145px; }
+
+/* Detailed availability grid */
+.availability-heading { margin-bottom: 10px; }
+.availability-heading > div:nth-child(2) { flex: 1; }
+.availability-heading select { background: #fff; border: 1px solid #d2deed; border-radius: 8px; flex: 0 0 280px; min-height: 42px; padding: 0 12px; width: 280px; }
+.availability-layout { display: grid; gap: 16px; grid-template-columns: minmax(0,2fr) minmax(300px,.72fr); }
+.availability-main { overflow: hidden; }
+.availability-card-head { align-items: flex-start; display: flex; gap: 12px; padding: 14px 16px; }
+.availability-card-head > svg { color: #075eeb; }
+.availability-card-head h3 { margin: 0 0 3px; }
+.availability-tabs { border-bottom: 1px solid #dce5f2; display: flex; padding: 0 14px; }
+.availability-info { align-items: center; background: #eaf3ff; border: 1px solid #bdd5fa; border-radius: 8px; color: #164582; display: flex; font-size: 12px; gap: 8px; margin: 12px; padding: 9px 11px; }
+.availability-info svg { height: 17px; width: 17px; }
+.availability-legend { align-items: center; display: flex; gap: 22px; padding: 0 12px 12px; }
+.availability-legend span { align-items: center; display: flex; font-size: 12px; gap: 7px; }
+.availability-legend i { border: 1px solid; border-radius: 5px; height: 22px; width: 34px; }
+.availability-legend i.available { background: #e7f9ed; border-color: #8de3a8; }
+.availability-legend i.unavailable { background: #fff0f2; border-color: #f2aab7; }
+.availability-legend i.preferred { background: #edf3ff; border-color: #8db3ff; }
+.availability-legend button { align-items: center; background: #fff; border: 1px solid #075eeb; border-radius: 8px; color: #075eeb; display: flex; gap: 6px; margin-left: auto; min-height: 38px; padding: 0 10px; }
+.detailed-availability { margin: 0 12px 14px; }
+.detailed-availability table { table-layout: fixed; }
+.detailed-availability th, .detailed-availability td { padding: 3px; text-align: center; }
+.detailed-availability th:first-child, .detailed-availability td:first-child { min-width: 112px; width: 112px; }
+.availability-cell { height: 29px; min-width: 100%; width: 100%; }
+.availability-cell.unknown { background: #f1f5fa; border-color: #edf1f6; }
+.availability-profile { align-items: center; display: flex; gap: 12px; margin-bottom: 12px; padding: 14px; }
+.availability-profile h3 { margin: 0 0 4px; }
+.availability-profile p { color: #315d96; margin: 0; }
+.availability-aside .card { margin-bottom: 12px; }
+.availability-summary { display: flex; flex-direction: column; }
+.availability-summary > span { display: grid; grid-template-columns: 38px 1fr; padding: 10px 0; }
+.availability-summary > span:not(:last-child) { border-bottom: 1px solid #e3eaf3; }
+.availability-summary svg { align-self: center; border-radius: 50%; grid-row: 1/3; height: 34px; padding: 8px; width: 34px; }
+.availability-summary .available svg { background: #e5f8eb; color: #0e9b4c; }
+.availability-summary .preferred svg { background: #edf3ff; color: #075eeb; }
+.availability-summary .unavailable svg { background: #fff0f2; color: #db2948; }
+.availability-summary small { color: #526c91; }
+.check-line { align-items: center; border-bottom: 1px solid #e4eaf2; display: flex; gap: 9px; padding: 11px 0; }
+.check-line input { height: 18px; width: 18px; }
+.period-button, .availability-invite button, .availability-footer button { align-items: center; background: #fff; border: 1px solid #075eeb; border-radius: 8px; color: #075eeb; display: flex; gap: 7px; justify-content: center; min-height: 40px; padding: 0 14px; }
+.period-button { width: 100%; }
+.period-button svg, .availability-invite button svg, .availability-footer button svg { height: 17px; width: 17px; }
+.availability-invite { align-items: center; background: #edf4ff; border: 1px solid #d4e4fb; border-radius: 9px; display: flex; gap: 12px; margin-top: 14px; padding: 12px 16px; }
+.availability-invite > svg { color: #075eeb; }
+.availability-invite div { display: flex; flex: 1; flex-direction: column; }
+.availability-invite small { color: #526c91; margin-top: 3px; }
+.availability-invite button { margin-left: auto; }
+.availability-footer button.primary { background: #075eeb; color: #fff; }
+
+@media (max-width: 1100px) {
+  .teacher-workspace, .availability-layout, .wizard-grid { grid-template-columns: 1fr; }
+  .teacher-kpis { grid-template-columns: 1fr 1fr; }
+  .teacher-detail-panel { max-width: none; }
+}
+@media (max-width: 760px) {
+  .teachers-hero, .availability-heading { align-items: flex-start; flex-wrap: wrap; }
+  .teachers-hero .btn, .availability-heading select { width: 100%; }
+  .teacher-kpis, .teacher-stepper, .availability-stepper, .wizard-fields, .specialty-picker, .quick-availability, .recap-grid { grid-template-columns: 1fr; }
+  .teacher-stepper > div::after, .availability-stepper > span::after { display: none; }
+  .teacher-toolbar { grid-template-columns: 1fr; }
+  .wizard-form-layout { grid-template-columns: 1fr; }
+  .wizard-photo { margin: auto; }
+  .availability-legend { align-items: flex-start; flex-wrap: wrap; }
+  .availability-legend button { margin-left: 0; }
+  .availability-invite { align-items: flex-start; flex-wrap: wrap; }
+  .availability-invite button { margin-left: 0; width: 100%; }
+}

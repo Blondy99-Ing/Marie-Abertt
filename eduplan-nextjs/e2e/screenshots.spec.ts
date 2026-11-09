@@ -34,13 +34,19 @@ test("captures des principaux écrans EduPlan", async ({ page }, testInfo) => {
     ["Campus et infrastructures", "Parc immobilier et salles", "02a-infrastructures.png"],
     ["Règles de fonctionnement", "Modèles de fonctionnement", "02b-regles.png"],
     ["Années, classes et groupes", "Année et organisation pédagogique", "02c-pedagogie.png"],
-    ["Disponibilités et charges", "Disponibilités et préférences", "02d-disponibilites.png"],
+    ["Disponibilités et charges", "Définir les disponibilités", "02d-disponibilites.png"],
     ["Tableau de bord planning", "Campagne en cours", "02e-pilotage-planning.png"],
   ] as const) {
     await page.getByRole("button", { name: button }).click();
     await expect(page.getByText(expected).first()).toBeVisible();
     await page.screenshot({ path: resolve(output, file), fullPage: true });
   }
+  await page.getByRole("button", { name: "Enseignants", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Gestion des enseignants" })).toBeVisible();
+  await page.screenshot({ path: resolve(output, "02f-enseignants.png"), fullPage: true });
+  await page.getByRole("button", { name: /Ajouter un enseignant/ }).click();
+  await expect(page.getByRole("heading", { name: "Ajouter un enseignant" })).toBeVisible();
+  await page.screenshot({ path: resolve(output, "02g-ajout-enseignant.png"), fullPage: true });
   await page.getByRole("button", { name: /Organisation académique/ }).click();
   await expect(page.getByText("Arborescence interactive")).toBeVisible();
   await page.screenshot({

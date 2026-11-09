@@ -28,7 +28,17 @@ export type Teacher = {
   available: number[];
   preferred: number[];
   maxHours: number;
-  slotAvailability?: Record<string, "available" | "preferred" | "unavailable">;
+  phone?: string;
+  title?: string;
+  department?: string;
+  status?: "active" | "pending";
+  specialties?: string[];
+  qualifications?: string[];
+  campus?: string;
+  slotAvailability?: Record<
+    string,
+    "unknown" | "available" | "preferred" | "unavailable"
+  >;
 };
 export type Subject = {
   id: string;
@@ -230,6 +240,13 @@ export const sampleTeachers: Teacher[] = [
     available: [0, 1, 2, 3, 4],
     preferred: [0, 2],
     maxHours: 20,
+    phone: "+237 6 98 76 54 32",
+    title: "Maître de conférences",
+    department: "Sciences exactes",
+    status: "active",
+    specialties: ["Mathématiques", "Physique"],
+    qualifications: ["Doctorat en mathématiques appliquées", "Master en mathématiques"],
+    campus: "Douala",
   },
   {
     id: "t2",
@@ -239,6 +256,13 @@ export const sampleTeachers: Teacher[] = [
     available: [0, 1, 3, 4],
     preferred: [1, 3],
     maxHours: 18,
+    phone: "+237 6 77 24 18 08",
+    title: "Professeure titulaire",
+    department: "Informatique",
+    status: "active",
+    specialties: ["Bases de données", "Algorithmique"],
+    qualifications: ["Doctorat en informatique"],
+    campus: "Douala",
   },
   {
     id: "t3",
@@ -248,6 +272,13 @@ export const sampleTeachers: Teacher[] = [
     available: [0, 1, 2, 3, 4],
     preferred: [2, 4],
     maxHours: 20,
+    phone: "+237 6 90 44 31 12",
+    title: "Chargé de cours",
+    department: "Informatique",
+    status: "active",
+    specialties: ["Génie logiciel", "Java"],
+    qualifications: ["Master en génie logiciel"],
+    campus: "Douala",
   },
   {
     id: "t4",
@@ -257,6 +288,13 @@ export const sampleTeachers: Teacher[] = [
     available: [1, 2, 3, 4],
     preferred: [2, 3],
     maxHours: 16,
+    phone: "+237 6 55 16 82 41",
+    title: "Assistante",
+    department: "Réseaux & systèmes",
+    status: "pending",
+    specialties: ["Réseaux", "Sécurité"],
+    qualifications: ["Master réseaux et télécommunications"],
+    campus: "Douala",
   },
 ];
 export const sampleSubjects: Subject[] = [
