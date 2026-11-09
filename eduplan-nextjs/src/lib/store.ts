@@ -350,10 +350,10 @@ const base = {
   },
   theme: {
     brand: "EduPlan",
-    primary: "#6424e8",
-    nav: "#101a4c",
-    radius: 14,
-    font: "Inter, Arial, sans-serif",
+    primary: "#075EEB",
+    nav: "#061B3A",
+    radius: 10,
+    font: '"Plus Jakarta Sans", Inter, Arial, sans-serif',
     compact: false,
   },
   published: false,
@@ -590,6 +590,13 @@ export const useEdu: UseBoundStore<StoreApi<EduState>> = create<EduState>()(
       merge: (persisted, current) => ({
         ...current,
         ...(persisted as Partial<EduState>),
+        theme: {
+          ...current.theme,
+          ...(persisted as Partial<EduState>)?.theme,
+          ...((persisted as Partial<EduState>)?.theme?.primary === "#6424e8"
+            ? { primary: "#075EEB", nav: "#061B3A", radius: 10 }
+            : {}),
+        },
         approvalStatus:
           (persisted as Partial<EduState>)?.approvalStatus ??
           ((persisted as Partial<EduState>)?.published ? "published" : "draft"),

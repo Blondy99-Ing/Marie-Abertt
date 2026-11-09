@@ -2567,7 +2567,25 @@ function Publish({ notify }: { notify: (s: string) => void }) {
   const status = s.approvalStatus || "draft";
   const print = () => window.print();
   return (
-    <div className="two-col">
+    <>
+      <div className="planning-steps" aria-label="Étapes de planification">
+        {[
+          ["Paramètres", true],
+          ["Diagnostic", true],
+          ["Propositions", true],
+          ["Validation & publication", status === "published"],
+        ].map(([label, complete], index) => (
+          <div className={index === 3 ? "active" : "complete"} key={String(label)}>
+            <span>{complete ? <Check size={16} /> : index + 1}</span><b>{label}</b>
+          </div>
+        ))}
+      </div>
+      <div className="campaign-banner">
+        <CalendarDays size={22} />
+        <div><b>{s.campaign.name}</b><small>{s.campaign.year} · {s.campaign.period}</small></div>
+        <span className="pill success">{s.sessions.length} séances planifiées</span>
+      </div>
+      <div className="two-col publish-layout">
       <Card title="Circuit de validation" icon={ShieldCheck}>
         <div className="summary-box">
           <ShieldCheck size={30} color={can ? "#16a56a" : "#dc9c24"} />
@@ -2706,7 +2724,8 @@ function Publish({ notify }: { notify: (s: string) => void }) {
           brouillon et conserve les versions publiées.
         </div>
       </Card>
-    </div>
+      </div>
+    </>
   );
 }
 function Operations({ notify }: { notify: (s: string) => void }) {
@@ -2976,10 +2995,10 @@ function ThemeStudio({ notify }: { notify: (s: string) => void }) {
             onClick={() => {
               s.setTheme({
                 brand: "EduPlan",
-                primary: "#6424e8",
-                nav: "#101a4c",
-                radius: 14,
-                font: "Inter, Arial, sans-serif",
+                primary: "#075EEB",
+                nav: "#061B3A",
+                radius: 10,
+                font: '"Plus Jakarta Sans", Inter, Arial, sans-serif',
                 compact: false,
               });
               notify("Thème par défaut restauré");
