@@ -72,10 +72,15 @@ const PAGES = [
   { id: "dashboard", name: "Vue d’ensemble", icon: LayoutDashboard },
   { id: "organization", name: "Fiche établissement", icon: Building2 },
   { id: "tree", name: "Organisation académique", icon: Network },
+  { id: "rules", name: "Règles de fonctionnement", icon: SlidersHorizontal },
+  { id: "academics", name: "Années, classes et groupes", icon: GraduationCap },
   { id: "teachers", name: "Enseignants", icon: Users },
   { id: "rooms", name: "Campus et infrastructures", icon: School },
   { id: "subjects", name: "Programmes et matières", icon: BookOpen },
   { id: "availability", name: "Disponibilités et charges", icon: Clock3 },
+  { id: "assignments", name: "Affectations pédagogiques", icon: Layers3 },
+  { id: "workloads", name: "Charges horaires", icon: BarChart3 },
+  { id: "planning-dashboard", name: "Tableau de bord planning", icon: LayoutDashboard },
   { id: "campaign", name: "Campagnes", icon: CalendarDays },
   {
     id: "constraints",
@@ -92,19 +97,20 @@ const PAGES = [
 const NAV_GROUPS = [
   {
     label: "CONFIGURATION ÉTABLISSEMENT",
-    pages: ["dashboard", "organization", "tree", "rooms"],
+    pages: ["dashboard", "organization", "tree", "rooms", "rules"],
   },
   {
     label: "ORGANISATION PÉDAGOGIQUE",
-    pages: ["subjects"],
+    pages: ["academics", "subjects"],
   },
   {
     label: "RESSOURCES & AFFECTATIONS",
-    pages: ["teachers", "availability"],
+    pages: ["teachers", "availability", "assignments", "workloads"],
   },
   {
     label: "PLANIFICATION",
     pages: [
+      "planning-dashboard",
       "campaign",
       "constraints",
       "generate",
@@ -442,8 +448,13 @@ function App() {
           {store.page === "tree" && <OrganizationTree notify={notify} />}
           {store.page === "teachers" && <Teachers notify={notify} />}
           {store.page === "rooms" && <Rooms notify={notify} />}
+          {store.page === "rules" && <RulesPage notify={notify} />}
+          {store.page === "academics" && <AcademicsPage notify={notify} />}
           {store.page === "subjects" && <Subjects notify={notify} />}
           {store.page === "availability" && <Availability />}
+          {store.page === "assignments" && <Subjects notify={notify} />}
+          {store.page === "workloads" && <Workloads />}
+          {store.page === "planning-dashboard" && <PlanningDashboard go={go} />}
           {store.page === "campaign" && <CampaignPage go={go} />}
           {store.page === "constraints" && <Constraints go={go} />}
           {store.page === "generate" && <Generate go={go} notify={notify} />}
@@ -2727,6 +2738,86 @@ function Publish({ notify }: { notify: (s: string) => void }) {
       </div>
     </>
   );
+}
+function RulesPage({ notify }: { notify: (s: string) => void }) {
+  const s = useEdu();
+  const [template, setTemplate] = useState("Journée");
+  return <div className="three-col">
+    <Card title="Modèles de fonctionnement" icon={Clock3}>
+      {[
+        ["Journée", "08:00 – 17:15", "Lundi à vendredi"],
+        ["Soirée", "17:30 – 21:30", "Lundi à samedi"],
+        ["Week-end", "08:00 – 18:00", "Samedi et dimanche"],
+      ].map(([name, hours, days]) => <button key={name} className={`teacher-item ${template === name ? "selected" : ""}`} onClick={() => { setTemplate(name); notify(`Modèle ${name} appliqué à la simulation`); }}><Clock3 size={20}/><span><b>{name}</b><small>{hours} · {days}</small></span><ChevronRight size={16}/></button>)}
+    </Card>
+    <Card title="Créneaux et pauses" icon={CalendarDays}>
+      <div className="summary-box"><CalendarDays size={22}/><div><b>{template}</b><p>Règles héritées par défaut par tous les campus.</p></div></div>
+      {SLOTS.map((slot, index) => <div className="list-line" key={slot}><span>Créneau {index + 1}</span><b>{slot}</b><span className="pill success">Actif</span></div>)}
+      <Field label="Pause minimale entre deux blocs"><select value={s.campaign.breakMinutes} onChange={(e) => s.setCampaign({ breakMinutes: +e.target.value })}><option value={0}>Aucune</option><option value={15}>15 minutes</option><option value={30}>30 minutes</option></select></Field>
+    </Card>
+    <Card title="Héritage et sécurité" icon={ShieldCheck}>
+      {[
+        "Pas de double réservation enseignant",
+        "Pas de double réservation salle",
+        "Respect des indisponibilités confirmées",
+        "Surcharge locale autorisée par campus",
+      ].map((rule) => <div className="rule-row" key={rule}><CheckCircle2 color="#18a957"/><span>{rule}</span><Lock size={15}/></div>)}
+      <div className="hint">Les règles bloquantes restent verrouillées. Les préférences sont configurées dans chaque campagne.</div>
+    </Card>
+  </div>;
+}
+
+function AcademicsPage({ notify }: { notify: (s: string) => void }) {
+  const s = useEdu();
+  const levels = s.nodes.filter((node) => node.type === "niveau");
+  const classes = s.nodes.filter((node) => node.type === "classe");
+  const [parentId, setParentId] = useState(levels[0]?.id || "n2");
+  const [className, setClassName] = useState("L2-GL-A");
+  const createClass = () => {
+    if (!className.trim()) return notify("Le nom de la classe est obligatoire");
+    s.addNode({ parentId, type: "classe", name: className.trim(), code: className.trim().toUpperCase(), description: "80 étudiants" });
+    setClassName("");
+    notify("Classe créée et disponible dans les programmes");
+  };
+  const splitGroups = () => {
+    const parent = classes.at(-1)?.id || classes[0]?.id;
+    if (!parent) return notify("Créez d’abord une classe");
+    ["TD1", "TD2", "TP1", "TP2", "TP3", "TP4"].forEach((suffix) => s.addNode({ parentId: parent, type: "classe", name: `${names(s.nodes, parent)}-${suffix}`, code: suffix, description: suffix.startsWith("TD") ? "40 étudiants" : "20 étudiants" }));
+    notify("2 groupes TD et 4 groupes TP ont été créés");
+  };
+  return <div className="two-col wide-left">
+    <Card title="Année et organisation pédagogique" icon={GraduationCap} extra={<span className="pill success">2026–2027 active</span>}>
+      <div className="stats mini"><div className="stat"><div className="stat-icon"><Layers3/></div><div><span>Niveaux</span><strong>{levels.length}</strong></div></div><div className="stat"><div className="stat-icon"><Users/></div><div><span>Classes et groupes</span><strong>{classes.length}</strong></div></div></div>
+      <div className="table-wrap"><table><thead><tr><th>Filière / niveau</th><th>Classe ou groupe</th><th>Type</th><th>Effectif</th></tr></thead><tbody>{classes.map((node) => <tr key={node.id}><td>{names(s.nodes, node.parentId || "")}</td><td><b>{node.name}</b></td><td><span className="pill">{node.code.includes("TP") ? "TP" : node.code.includes("TD") ? "TD" : "Classe"}</span></td><td>{node.description || "À renseigner"}</td></tr>)}</tbody></table></div>
+    </Card>
+    <Card title="Créer une classe et ses groupes" icon={Plus}>
+      <Field label="Niveau"><select value={parentId} onChange={(e) => setParentId(e.target.value)}>{levels.map((level) => <option value={level.id} key={level.id}>{level.name}</option>)}</select></Field>
+      <Field label="Nom de la classe"><input value={className} onChange={(e) => setClassName(e.target.value)} placeholder="L2-GL-A"/></Field>
+      <Btn onClick={createClass}><Plus size={16}/> Créer la classe</Btn>
+      <div className="hint">Répartition recommandée pour 80 étudiants : 1 groupe CM, 2 groupes TD de 40 et 4 groupes TP de 20.</div>
+      <Btn kind="secondary" onClick={splitGroups}><Copy size={16}/> Créer 2 TD et 4 TP</Btn>
+    </Card>
+  </div>;
+}
+
+function Workloads() {
+  const s = useEdu();
+  return <Card title="Charges horaires des enseignants" icon={BarChart3} extra={<span className="pill">Calculées depuis les affectations</span>}>
+    <div className="table-wrap"><table><thead><tr><th>Enseignant</th><th>Enseignements</th><th>Charge affectée</th><th>Maximum</th><th>Occupation</th></tr></thead><tbody>{s.teachers.map((teacher) => { const items = s.subjects.filter((subject) => subject.teacherId === teacher.id); const load = items.reduce((sum, subject) => sum + subject.hours, 0); const rate = Math.min(100, Math.round(load / teacher.maxHours * 100)); return <tr key={teacher.id}><td><b>{teacher.name}</b></td><td>{items.map((item) => item.name).join(", ") || "Aucune"}</td><td>{load} h</td><td>{teacher.maxHours} h</td><td><div className="progress"><i style={{ width: `${rate}%` }}/></div><small>{rate} %</small></td></tr>; })}</tbody></table></div>
+  </Card>;
+}
+
+function PlanningDashboard({ go }: { go: (page: string) => void }) {
+  const s = useEdu();
+  const scope = campaignSubjects(s.nodes, s.subjects, s.campaign);
+  const coverage = scheduleCoverage(scope, s.sessions);
+  const expected = coverage.reduce((sum, item) => sum + item.required, 0);
+  const planned = coverage.reduce((sum, item) => sum + item.planned, 0);
+  const issues = conflicts(s.sessions).length;
+  return <>
+    <div className="stats"><div className="stat"><div className="stat-icon"><CalendarDays/></div><div><span>Campagne active</span><strong>1</strong></div></div><div className="stat"><div className="stat-icon"><Clock3/></div><div><span>Heures attendues</span><strong>{expected}</strong></div></div><div className="stat"><div className="stat-icon green"><CheckCircle2/></div><div><span>Heures planifiées</span><strong>{planned}</strong></div></div><div className="stat"><div className="stat-icon red"><AlertTriangle/></div><div><span>Conflits connus</span><strong>{issues}</strong></div></div></div>
+    <div className="two-col"><Card title="Campagne en cours" icon={CalendarDays}><div className="summary-box"><CalendarDays size={26}/><div><b>{s.campaign.name}</b><p>{s.campaign.year} · {s.campaign.period}</p></div></div><div className="list-line"><span>Couverture réelle</span><b>{expected ? Math.min(100, Math.round(planned / expected * 100)) : 0} %</b></div><div className="list-line"><span>Statut</span><b>{s.approvalStatus}</b></div><div className="button-row"><Btn onClick={() => go("constraints")}>Lancer le diagnostic</Btn><Btn kind="secondary" onClick={() => go("calendar")}>Ouvrir le calendrier</Btn></div></Card><Card title="Actions recommandées" icon={ClipboardList}>{!s.sessions.length ? <button className="task" onClick={() => go("campaign")}><span className="task-number">1</span><span>Préparer puis générer la campagne</span><ChevronRight/></button> : <><button className="task" onClick={() => go("conflicts")}><span className="task-number"><ShieldCheck size={16}/></span><span>Contrôler la faisabilité et la couverture</span><ChevronRight/></button><button className="task" onClick={() => go("publish")}><span className="task-number"><Send size={16}/></span><span>Soumettre la version à validation</span><ChevronRight/></button></>}</Card></div>
+  </>;
 }
 function Operations({ notify }: { notify: (s: string) => void }) {
   const s = useEdu(),

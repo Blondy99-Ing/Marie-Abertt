@@ -71,6 +71,9 @@
 .auth-actions .btn.primary { background: #075eeb !important; }
 .auth-options button.selected { background: #eaf2ff; border-color: #075eeb; box-shadow: 0 0 0 3px rgba(7, 94, 235, 0.1); }
 .tenant-icon { background: #eaf2ff; color: #075eeb; }
+.teacher-item.selected { background: #eaf2ff; border-color: #75a7f8; }
+.teacher-item .avatar { background: linear-gradient(135deg, #075eeb, #0b82f6); }
+.summary-box { background: #edf4ff; }
 
 .planning-steps {
   align-items: center;
@@ -99,6 +102,7 @@
   .planning-steps { grid-template-columns: 1fr 1fr; gap: 10px; }
   .planning-steps > div::after { display: none; }
   .campaign-banner { align-items: flex-start; flex-wrap: wrap; }
+  .publish-layout { grid-template-columns: 1fr; }
 }
 
 .availability-cell {

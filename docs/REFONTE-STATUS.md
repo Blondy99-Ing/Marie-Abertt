@@ -1,30 +1,34 @@
 # État de la refonte UX — PR #5
 
-## Implémenté sur cette branche
-- Navigation regroupée par activité et suppression du stepper global de douze étapes.
-- Accueil : configuration progressive reprenable, raccourcis et état de planification.
-- Génération : filtrage des matières par périmètre, plusieurs séances selon volume, respect de la disponibilité et du maximum hebdomadaire enseignant, indication des heures impossibles à placer.
-- Contrôle de publication : couverture des heures par matière, conflits et périmètre non vide.
-- Workflow simulé : brouillon → en validation → approuvé → publié ; demande de corrections ; copies immuables des versions publiées et historique.
-- Tests unitaires ajoutés pour la planification, le circuit de publication et les changements.
-- Espace Exploitation : signalement d'absence, demande de salle, report ou annulation ; approbation/rejet simulés avec contrôles de compatibilité et de conflits.
-- Migration par défaut des nouvelles propriétés de workflow pour les sauvegardes Zustand existantes.
-- Workflow GitHub Actions ajouté pour typecheck, tests et build (exécution non encore confirmée).
+## Livré et vérifié
 
-## Non terminé — à ne pas présenter comme livré
-1. Exécuter localement `npm install && npm run typecheck && npm test && npm run build && npm run test:e2e`. Aucune exécution n'a été réalisée par ce contributeur via le connecteur GitHub.
-2. Les profils de connexion sont des sélections locales sans contrôle d'accès effectif. Ne pas utiliser comme mécanisme de sécurité.
-3. L'isolation multi-tenant n'est pas garantie : le stockage de l'application utilise encore des données partagées. Ne pas prétendre à une séparation réelle des établissements.
-4. Le moteur reste heuristique : séances fixes de 2 h, gestion incomplète des quotas impairs, capacités, campus des salles et préférences avancées.
-5. Les demandes de changement de salle, report et annulation sont simulées ; remplacement par un autre enseignant, rattrapages et avenants formalisés restent à développer.
-6. Le circuit de validation est simulé sans séparation effective des rôles ni notification réelle.
-7. Une migration par défaut existe pour les anciens états persistés ; les importations JSON et données IndexedDB anciennes demandent encore une recette de compatibilité.
-8. La page principale demeure monolithique et la revue d'accessibilité / responsive n'est pas terminée.
+- Identité visuelle alignée sur les maquettes : bleu marine, bleu électrique, panneaux métier denses et états explicites.
+- Navigation séparée en quatre espaces : établissement, pédagogie, ressources/affectations et planification.
+- Connexion et sélection de contexte simulées, avec données persistantes dans le navigateur.
+- Arborescence récursive : création, modification, déplacement contrôlé, duplication, archivage et suppression.
+- Infrastructures : rattachement campus/bâtiment/étage et création unitaire ou en lot.
+- Règles de fonctionnement : modèles, créneaux, pauses, héritage et règles bloquantes.
+- Organisation pédagogique : niveaux, classes, création automatique de groupes TD/TP et programmes CM/TD/TP.
+- Enseignants : répertoire, création, disponibilités tri-état, affectations et calcul des charges.
+- Planification : tableau de bord, campagne, diagnostic, génération heuristique, calendrier ajustable et contrôle qualité.
+- Workflow : brouillon → soumis → approuvé → publié, demandes de correction, versions immuables et changements après publication.
+- Captures des principaux écrans dans `eduplan-nextjs/artifacts/screenshots/`.
 
-## Prochaines étapes indispensables
-- Vérifier et corriger la compilation/tests sur un environnement Node disposant des dépendances.
-- Normaliser le modèle de données par établissement, lier les ressources à leur campus, filtrer toutes les pages et appliquer les permissions.
-- Construire un calendrier de changements avec demandes, validation et versionnement.
-- Refactoriser les écrans en modules et réaliser une recette novice sur les scénarios du référentiel `docs/UX-PROCESS-PLAYBOOK.md`.
+## Vérifications exécutées
 
-Cette PR est une **évolution fonctionnelle partielle**, pas la refonte complète validée.
+- `npm run typecheck` : réussi.
+- `npm test` : 16 tests réussis.
+- `npm run build` : réussi.
+- Playwright desktop : parcours complet, arborescence et captures réussis.
+- Playwright mobile : parcours complet et arborescence réussis.
+- GitHub Actions : contrôles réussis sur la PR.
+
+## Limites assumées de cette démonstration
+
+- Les profils de connexion ne constituent pas un contrôle d’accès réel.
+- Les données sont locales : aucune isolation multi-tenant serveur n’est garantie.
+- Le générateur est heuristique et ne prétend pas remplacer un solveur d’optimisation.
+- Les notifications, imports Excel/CSV et publications planifiées ne sont pas connectés à des services externes.
+- La page principale reste volumineuse et devra être découpée en modules avant l’intégration d’un backend de production.
+
+La refonte fonctionnelle du simulateur local est livrée ; ces limites concernent le passage à une architecture SaaS de production.

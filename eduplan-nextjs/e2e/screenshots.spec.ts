@@ -30,6 +30,17 @@ test("captures des principaux écrans EduPlan", async ({ page }, testInfo) => {
     path: resolve(output, "02-tableau-de-bord.png"),
     fullPage: true,
   });
+  for (const [button, expected, file] of [
+    ["Campus et infrastructures", "Parc immobilier et salles", "02a-infrastructures.png"],
+    ["Règles de fonctionnement", "Modèles de fonctionnement", "02b-regles.png"],
+    ["Années, classes et groupes", "Année et organisation pédagogique", "02c-pedagogie.png"],
+    ["Disponibilités et charges", "Disponibilités et préférences", "02d-disponibilites.png"],
+    ["Tableau de bord planning", "Campagne en cours", "02e-pilotage-planning.png"],
+  ] as const) {
+    await page.getByRole("button", { name: button }).click();
+    await expect(page.getByText(expected).first()).toBeVisible();
+    await page.screenshot({ path: resolve(output, file), fullPage: true });
+  }
   await page.getByRole("button", { name: /Organisation académique/ }).click();
   await expect(page.getByText("Arborescence interactive")).toBeVisible();
   await page.screenshot({
