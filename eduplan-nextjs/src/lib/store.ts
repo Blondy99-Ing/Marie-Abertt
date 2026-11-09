@@ -28,11 +28,16 @@ export type Teacher = {
   available: number[];
   preferred: number[];
   maxHours: number;
+  slotAvailability?: Record<string, "available" | "preferred" | "unavailable">;
 };
 export type Subject = {
   id: string;
   name: string;
+  code?: string;
   hours: number;
+  cmHours?: number;
+  tdHours?: number;
+  tpHours?: number;
   teacherId: string;
   groupId: string;
   roomType: string;
@@ -43,6 +48,9 @@ export type Room = {
   capacity: number;
   type: string;
   campusId: string;
+  building?: string;
+  floor?: string;
+  equipment?: string[];
 };
 export type Session = {
   id: string;

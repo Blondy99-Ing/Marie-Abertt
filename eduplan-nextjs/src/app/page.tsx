@@ -69,28 +69,38 @@ import {
   FolderOpen,
 } from "lucide-react";
 const PAGES = [
-  { id: "dashboard", name: "Tableau de bord", icon: LayoutDashboard },
-  { id: "organization", name: "Établissements", icon: Building2 },
-  { id: "tree", name: "Structure académique", icon: Network },
+  { id: "dashboard", name: "Vue d’ensemble", icon: LayoutDashboard },
+  { id: "organization", name: "Fiche établissement", icon: Building2 },
+  { id: "tree", name: "Organisation académique", icon: Network },
   { id: "teachers", name: "Enseignants", icon: Users },
-  { id: "rooms", name: "Salles et ressources", icon: School },
-  { id: "subjects", name: "Offre de formation", icon: BookOpen },
-  { id: "availability", name: "Disponibilités", icon: Clock3 },
-  { id: "campaign", name: "Campagne", icon: CalendarDays },
-  { id: "constraints", name: "Contraintes", icon: SlidersHorizontal },
-  { id: "generate", name: "Génération intelligente", icon: Play },
-  { id: "calendar", name: "Emploi du temps", icon: Grid3X3 },
-  { id: "conflicts", name: "Conflits", icon: AlertTriangle },
+  { id: "rooms", name: "Campus et infrastructures", icon: School },
+  { id: "subjects", name: "Programmes et matières", icon: BookOpen },
+  { id: "availability", name: "Disponibilités et charges", icon: Clock3 },
+  { id: "campaign", name: "Campagnes", icon: CalendarDays },
+  {
+    id: "constraints",
+    name: "Diagnostic et contraintes",
+    icon: SlidersHorizontal,
+  },
+  { id: "generate", name: "Génération", icon: Play },
+  { id: "calendar", name: "Calendriers", icon: Grid3X3 },
+  { id: "conflicts", name: "Contrôle qualité", icon: AlertTriangle },
   { id: "publish", name: "Validation et publication", icon: ShieldCheck },
-  { id: "operations", name: "Changements et remplacements", icon: RefreshCw },
+  { id: "operations", name: "Suivi et changements", icon: RefreshCw },
   { id: "theme", name: "Studio visuel", icon: Palette },
 ];
 const NAV_GROUPS = [
-  { label: "ESPACE DE TRAVAIL", pages: ["dashboard"] },
-  { label: "ORGANISATION", pages: ["organization", "tree"] },
   {
-    label: "RESSOURCES PÉDAGOGIQUES",
-    pages: ["teachers", "rooms", "subjects", "availability"],
+    label: "CONFIGURATION ÉTABLISSEMENT",
+    pages: ["dashboard", "organization", "tree", "rooms"],
+  },
+  {
+    label: "ORGANISATION PÉDAGOGIQUE",
+    pages: ["subjects"],
+  },
+  {
+    label: "RESSOURCES & AFFECTATIONS",
+    pages: ["teachers", "availability"],
   },
   {
     label: "PLANIFICATION",
@@ -101,9 +111,9 @@ const NAV_GROUPS = [
       "calendar",
       "conflicts",
       "publish",
+      "operations",
     ],
   },
-  { label: "EXPLOITATION", pages: ["operations"] },
   { label: "ADMINISTRATION", pages: ["theme"] },
 ];
 const TYPES: { id: NodeType; label: string }[] = [
@@ -1507,10 +1517,63 @@ function Rooms({ notify }: { notify: (s: string) => void }) {
   const s = useEdu(),
     [name, setName] = useState(""),
     [capacity, setCapacity] = useState(40),
-    [type, setType] = useState("Standard");
+    [type, setType] = useState("Standard"),
+    [campusId, setCampusId] = useState("camp-dla"),
+    [building, setBuilding] = useState("Bâtiment A"),
+    [floor, setFloor] = useState("RDC"),
+    [mode, setMode] = useState<"single" | "bulk">("single"),
+    [prefix, setPrefix] = useState("A"),
+    [firstNumber, setFirstNumber] = useState(101),
+    [quantity, setQuantity] = useState(4);
+  const campuses = s.nodes.filter((node) => node.type === "campus");
+  const addSingle = () => {
+    if (!name.trim()) return notify("Le nom de la salle est obligatoire");
+    s.addRoom({
+      name: name.trim(),
+      capacity,
+      type,
+      campusId,
+      building,
+      floor,
+      equipment:
+        type === "Informatique"
+          ? ["Vidéoprojecteur", "Ordinateurs"]
+          : ["Vidéoprojecteur"],
+    });
+    setName("");
+    notify("Salle ajoutée et disponible pour la planification");
+  };
+  const addBulk = () => {
+    if (quantity < 1 || quantity > 50)
+      return notify("Créez entre 1 et 50 salles à la fois");
+    for (let index = 0; index < quantity; index += 1) {
+      s.addRoom({
+        name: `${prefix}${firstNumber + index}`,
+        capacity,
+        type,
+        campusId,
+        building,
+        floor,
+        equipment: ["Vidéoprojecteur"],
+      });
+    }
+    notify(`${quantity} salles créées dans ${building} · ${floor}`);
+  };
   return (
     <div className="two-col wide-left">
-      <Card title="Salles et équipements" icon={School}>
+      <Card
+        title="Parc immobilier et salles"
+        icon={School}
+        extra={
+          <span className="pill success">
+            {s.rooms.length} salles opérationnelles
+          </span>
+        }
+      >
+        <p className="muted">
+          Chaque salle est rattachée à un campus, un bâtiment et un étage. Ces
+          informations sont conservées avec les données de démonstration.
+        </p>
         <div className="table-wrap">
           <table>
             <thead>
@@ -1519,6 +1582,7 @@ function Rooms({ notify }: { notify: (s: string) => void }) {
                 <th>Type</th>
                 <th>Capacité</th>
                 <th>Campus</th>
+                <th>Localisation</th>
                 <th></th>
               </tr>
             </thead>
@@ -1534,8 +1598,12 @@ function Rooms({ notify }: { notify: (s: string) => void }) {
                   <td>{r.capacity} places</td>
                   <td>{names(s.nodes, r.campusId)}</td>
                   <td>
+                    {r.building || "Bâtiment A"} · {r.floor || "RDC"}
+                  </td>
+                  <td>
                     <button
                       className="icon-button danger-text"
+                      aria-label={`Supprimer ${r.name}`}
                       onClick={() => s.deleteRoom(r.id)}
                     >
                       <Trash2 size={16} />
@@ -1547,14 +1615,78 @@ function Rooms({ notify }: { notify: (s: string) => void }) {
           </table>
         </div>
       </Card>
-      <Card title="Ajouter une salle" icon={Plus}>
-        <Field label="Nom">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Salle B2"
-          />
-        </Field>
+      <Card title="Configurer les salles" icon={Plus}>
+        <div className="button-row">
+          <Btn
+            kind={mode === "single" ? "primary" : "secondary"}
+            onClick={() => setMode("single")}
+          >
+            Une salle
+          </Btn>
+          <Btn
+            kind={mode === "bulk" ? "primary" : "secondary"}
+            onClick={() => setMode("bulk")}
+          >
+            Création rapide
+          </Btn>
+        </div>
+        <div className="form-grid">
+          <Field label="Campus">
+            <select
+              value={campusId}
+              onChange={(e) => setCampusId(e.target.value)}
+            >
+              {campuses.map((campus) => (
+                <option key={campus.id} value={campus.id}>
+                  {campus.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Bâtiment">
+            <input
+              value={building}
+              onChange={(e) => setBuilding(e.target.value)}
+            />
+          </Field>
+          <Field label="Étage">
+            <input value={floor} onChange={(e) => setFloor(e.target.value)} />
+          </Field>
+        </div>
+        {mode === "single" ? (
+          <Field label="Nom / numéro de salle">
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ex. A101"
+            />
+          </Field>
+        ) : (
+          <div className="form-grid">
+            <Field label="Préfixe">
+              <input
+                value={prefix}
+                onChange={(e) => setPrefix(e.target.value.toUpperCase())}
+              />
+            </Field>
+            <Field label="Premier numéro">
+              <input
+                type="number"
+                value={firstNumber}
+                onChange={(e) => setFirstNumber(+e.target.value)}
+              />
+            </Field>
+            <Field label="Nombre de salles">
+              <input
+                type="number"
+                min={1}
+                max={50}
+                value={quantity}
+                onChange={(e) => setQuantity(+e.target.value)}
+              />
+            </Field>
+          </div>
+        )}
         <Field label="Type">
           <select value={type} onChange={(e) => setType(e.target.value)}>
             <option>Standard</option>
@@ -1571,18 +1703,19 @@ function Rooms({ notify }: { notify: (s: string) => void }) {
             onChange={(e) => setCapacity(+e.target.value)}
           />
         </Field>
-        <Btn
-          onClick={() => {
-            if (!name) {
-              notify("Nom obligatoire");
-              return;
-            }
-            s.addRoom({ name, capacity, type, campusId: "camp-dla" });
-            setName("");
-            notify("Salle ajoutée");
-          }}
-        >
-          <Plus size={15} /> Ajouter la salle
+        {mode === "bulk" && (
+          <div className="hint">
+            Aperçu :{" "}
+            {Array.from(
+              { length: Math.min(quantity, 6) },
+              (_, index) => `${prefix}${firstNumber + index}`,
+            ).join(", ")}
+            {quantity > 6 ? "…" : ""}
+          </div>
+        )}
+        <Btn onClick={mode === "single" ? addSingle : addBulk}>
+          <Plus size={15} />{" "}
+          {mode === "single" ? "Ajouter la salle" : `Créer ${quantity} salles`}
         </Btn>
       </Card>
     </div>
@@ -1591,13 +1724,20 @@ function Rooms({ notify }: { notify: (s: string) => void }) {
 function Subjects({ notify }: { notify: (s: string) => void }) {
   const s = useEdu(),
     [name, setName] = useState(""),
-    [hours, setHours] = useState(4),
+    [code, setCode] = useState(""),
+    [cmHours, setCmHours] = useState(2),
+    [tdHours, setTdHours] = useState(2),
+    [tpHours, setTpHours] = useState(0),
     [teacher, setTeacher] = useState("t1"),
     [group, setGroup] = useState("g-a"),
     [roomType, setRoomType] = useState("Standard");
   return (
     <div className="two-col wide-left">
-      <Card title="Matières et affectations" icon={BookOpen}>
+      <Card
+        title="Programme du niveau"
+        icon={BookOpen}
+        extra={<span className="pill">{s.subjects.length} matières</span>}
+      >
         <div className="table-wrap">
           <table>
             <thead>
@@ -1605,7 +1745,7 @@ function Subjects({ notify }: { notify: (s: string) => void }) {
                 <th>Matière</th>
                 <th>Enseignant</th>
                 <th>Groupe</th>
-                <th>Volume</th>
+                <th>Programme</th>
                 <th>Salle</th>
                 <th></th>
               </tr>
@@ -1615,10 +1755,17 @@ function Subjects({ notify }: { notify: (s: string) => void }) {
                 <tr key={sub.id}>
                   <td>
                     <b>{sub.name}</b>
+                    {sub.code && <small className="muted"> · {sub.code}</small>}
                   </td>
                   <td>{names(s.teachers, sub.teacherId)}</td>
                   <td>{names(s.nodes, sub.groupId)}</td>
-                  <td>{sub.hours} h / sem.</td>
+                  <td>
+                    <span className="pill">
+                      CM {sub.cmHours ?? sub.hours} h
+                    </span>{" "}
+                    <span className="pill">TD {sub.tdHours ?? 0} h</span>{" "}
+                    <span className="pill">TP {sub.tpHours ?? 0} h</span>
+                  </td>
                   <td>{sub.roomType}</td>
                   <td>
                     <button
@@ -1634,20 +1781,28 @@ function Subjects({ notify }: { notify: (s: string) => void }) {
           </table>
         </div>
         <div className="hint">
-          Dans ce prototype, une affectation correspond à une séance
-          hebdomadaire de deux heures ; le volume horaire indiqué est
-          informatif. La décomposition complète des volumes sera réalisée par le
-          moteur Django.
+          Les volumes CM, TD et TP alimentent le total à planifier. Le moteur
+          local place des créneaux de deux heures et signale les heures
+          restantes.
         </div>
       </Card>
-      <Card title="Nouvelle affectation" icon={Plus}>
-        <Field label="Matière">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Ex. Mathématiques"
-          />
-        </Field>
+      <Card title="Ajouter au programme" icon={Plus}>
+        <div className="form-grid">
+          <Field label="Matière">
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ex. Mathématiques"
+            />
+          </Field>
+          <Field label="Code">
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              placeholder="INF210"
+            />
+          </Field>
+        </div>
         <Field label="Enseignant">
           <select value={teacher} onChange={(e) => setTeacher(e.target.value)}>
             {s.teachers.map((t) => (
@@ -1669,12 +1824,28 @@ function Subjects({ notify }: { notify: (s: string) => void }) {
           </select>
         </Field>
         <div className="form-grid">
-          <Field label="Volume (h)">
+          <Field label="CM (h)">
             <input
               type="number"
-              min={1}
-              value={hours}
-              onChange={(e) => setHours(+e.target.value)}
+              min={0}
+              value={cmHours}
+              onChange={(e) => setCmHours(+e.target.value)}
+            />
+          </Field>
+          <Field label="TD (h)">
+            <input
+              type="number"
+              min={0}
+              value={tdHours}
+              onChange={(e) => setTdHours(+e.target.value)}
+            />
+          </Field>
+          <Field label="TP (h)">
+            <input
+              type="number"
+              min={0}
+              value={tpHours}
+              onChange={(e) => setTpHours(+e.target.value)}
             />
           </Field>
           <Field label="Type de salle">
@@ -1697,16 +1868,21 @@ function Subjects({ notify }: { notify: (s: string) => void }) {
             }
             s.addSubject({
               name,
-              hours,
+              code,
+              hours: cmHours + tdHours + tpHours,
+              cmHours,
+              tdHours,
+              tpHours,
               teacherId: teacher,
               groupId: group,
               roomType,
             });
             setName("");
-            notify("Matière affectée");
+            setCode("");
+            notify("Matière ajoutée au programme et affectée");
           }}
         >
-          <Plus size={15} /> Ajouter l'affectation
+          <Plus size={15} /> Enregistrer le programme
         </Btn>
       </Card>
     </div>
@@ -1745,54 +1921,67 @@ function Availability() {
               </div>
               <div>
                 <h2>{t.name}</h2>
-                <p>Déclarez les jours autorisés et les jours préférés.</p>
+                <p>
+                  Cliquez sur chaque créneau pour alterner : disponible,
+                  préférence et indisponible.
+                </p>
               </div>
             </div>
             <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Jour</th>
-                    <th>Disponible</th>
-                    <th>Préféré</th>
+                    <th>Créneau</th>
+                    {DAYS.map((day) => (
+                      <th key={day}>{day.slice(0, 3)}</th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {DAYS.map((d, i) => (
-                    <tr key={d}>
+                  {SLOTS.map((slot, slotIndex) => (
+                    <tr key={slot}>
                       <td>
-                        <b>{d}</b>
+                        <b>{slot}</b>
                       </td>
-                      <td>
-                        <input
-                          type="checkbox"
-                          checked={t.available.includes(i)}
-                          onChange={(e) =>
-                            s.updateTeacher(t.id, {
-                              available: e.target.checked
-                                ? [...t.available, i]
-                                : t.available.filter((x) => x !== i),
-                              preferred: e.target.checked
-                                ? t.preferred
-                                : t.preferred.filter((x) => x !== i),
-                            })
-                          }
-                        />
-                      </td>
-                      <td>
-                        <input
-                          type="checkbox"
-                          disabled={!t.available.includes(i)}
-                          checked={t.preferred.includes(i)}
-                          onChange={(e) =>
-                            s.updateTeacher(t.id, {
-                              preferred: e.target.checked
-                                ? [...t.preferred, i]
-                                : t.preferred.filter((x) => x !== i),
-                            })
-                          }
-                        />
-                      </td>
+                      {DAYS.map((day, dayIndex) => {
+                        const key = `${dayIndex}-${slotIndex}`;
+                        const fallback = !t.available.includes(dayIndex)
+                          ? "unavailable"
+                          : t.preferred.includes(dayIndex)
+                            ? "preferred"
+                            : "available";
+                        const state = t.slotAvailability?.[key] || fallback;
+                        const next =
+                          state === "available"
+                            ? "preferred"
+                            : state === "preferred"
+                              ? "unavailable"
+                              : "available";
+                        return (
+                          <td key={day}>
+                            <button
+                              className={`availability-cell ${state}`}
+                              aria-label={`${day} ${slot} : ${state}`}
+                              onClick={() =>
+                                s.updateTeacher(t.id, {
+                                  slotAvailability: {
+                                    ...t.slotAvailability,
+                                    [key]: next,
+                                  },
+                                })
+                              }
+                            >
+                              {state === "available" ? (
+                                <Check size={16} />
+                              ) : state === "preferred" ? (
+                                <ShieldCheck size={16} />
+                              ) : (
+                                <X size={16} />
+                              )}
+                            </button>
+                          </td>
+                        );
+                      })}
                     </tr>
                   ))}
                 </tbody>
@@ -1810,8 +1999,10 @@ function Availability() {
               />
             </Field>
             <div className="hint">
-              Les changements sont enregistrés automatiquement. Les jours
-              indisponibles sont strictement exclus du simulateur.
+              Enregistré automatiquement. Vert : disponible, bleu : préférence,
+              rouge : indisponible. Le moteur local continue d’appliquer la
+              disponibilité quotidienne stricte et conserve cette grille
+              détaillée pour la simulation professionnelle.
             </div>
           </>
         ) : (

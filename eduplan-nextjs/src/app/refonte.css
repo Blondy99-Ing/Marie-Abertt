@@ -1,0 +1,43 @@
+.availability-cell {
+  align-items: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  display: inline-flex;
+  height: 36px;
+  justify-content: center;
+  min-width: 44px;
+  transition:
+    background 180ms ease,
+    border-color 180ms ease;
+}
+
+.availability-cell.available {
+  background: #eaf9ef;
+  border-color: #b6e9c9;
+  color: #137a4e;
+}
+.availability-cell.preferred {
+  background: #eaf0ff;
+  border-color: #b8cbff;
+  color: #245fd6;
+}
+.availability-cell.unavailable {
+  background: #fff0f2;
+  border-color: #f4c6ce;
+  color: #c42b43;
+}
+.availability-cell:focus-visible {
+  outline: 3px solid #93b4ff;
+  outline-offset: 2px;
+}
+
+.sidebar .side-label {
+  line-height: 1.45;
+  white-space: normal;
+}
+
+@media (max-width: 760px) {
+  .availability-cell {
+    min-width: 38px;
+  }
+}
