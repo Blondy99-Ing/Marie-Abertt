@@ -458,7 +458,7 @@ function App() {
           {store.page === "academics" && <AcademicsPage notify={notify} />}
           {store.page === "subjects" && <Subjects notify={notify} />}
           {store.page === "availability" && <Availability />}
-          {store.page === "assignments" && <Subjects notify={notify} />}
+          {store.page === "assignments" && <Assignments notify={notify} />}
           {store.page === "workloads" && <Workloads />}
           {store.page === "planning-dashboard" && <PlanningDashboard go={go} />}
           {store.page === "campaign" && <CampaignPage go={go} />}
@@ -1869,6 +1869,25 @@ function Subjects({ notify }: { notify: (s: string) => void }) {
     </div>
   );
 }
+function Assignments({ notify }: { notify: (s: string) => void }) {
+  const s = useEdu();
+  const [selectedId, setSelectedId] = useState(s.subjects[0]?.id || "");
+  const [query, setQuery] = useState("");
+  const selected = s.subjects.find((subject) => subject.id === selectedId) || s.subjects[0];
+  const completed = s.subjects.filter((subject) => Boolean(subject.teacherId)).length;
+  const saveTeacher = (teacherId: string) => {
+    if (!selected) return;
+    s.updateSubject(selected.id, { teacherId });
+    notify("Affectation pédagogique enregistrée");
+  };
+  return <div className="assignments-screen">
+    <section className="assignments-filter"><div className="entity-title"><div className="entity-icon"><Layers3/></div><div><h2>Affectations pédagogiques</h2><p>Affectez les enseignements aux enseignants, groupes et périodes.</p></div></div><div className="assignments-selectors"><Field label="Année académique"><select defaultValue="2026 – 2027"><option>2026 – 2027</option></select></Field><Field label="Filière"><select defaultValue="Génie logiciel"><option>Génie logiciel</option></select></Field><Field label="Niveau"><select defaultValue="Licence 2"><option>Licence 2</option></select></Field><div className="program-progress"><span>Avancement du programme</span><div><i style={{ width: `${Math.round(completed / Math.max(1,s.subjects.length) * 100)}%` }}/></div><b>{completed} / {s.subjects.length} matières complètes</b></div></div></section>
+    <div className="assignment-tabs"><button className="active"><BookOpen/> Programme du niveau</button><button onClick={() => s.setPage("workloads")}><BarChart3/> Charges des enseignants</button><button onClick={() => s.setPage("constraints")}><ShieldCheck/> Vérification & conflits</button></div>
+    <div className="assignment-workspace"><section className="assignment-list"><div className="assignment-kpis"><article><BookOpen/><b>{s.subjects.length}</b><span>Matières</span></article><article><Layers3/><b>{completed}</b><span>Affectations configurées</span></article><article><Users/><b>{new Set(s.subjects.map((subject) => subject.teacherId).filter(Boolean)).size}</b><span>Enseignants mobilisés</span></article><article><Clock3/><b>{s.subjects.reduce((sum, subject) => sum + subject.hours,0)} h</b><span>Heures à planifier</span></article></div><div className="assignment-toolbar"><label className="search-control"><Search/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher une matière…"/></label><span className="pill active">Tous</span><span className="pill">À compléter {s.subjects.length-completed}</span><span className="pill success">Validées {completed}</span></div><div className="table-wrap"><table className="assignment-table"><thead><tr><th>#</th><th>Matière (Code)</th><th>Type & volume horaire</th><th>Groupes</th><th>Enseignant</th><th>Statut</th><th>Actions</th></tr></thead><tbody>{s.subjects.filter((subject) => subject.name.toLowerCase().includes(query.toLowerCase())).map((subject,index) => <tr key={subject.id} className={selected?.id === subject.id ? "selected-row" : ""} onClick={() => setSelectedId(subject.id)}><td>{index+1}</td><td><div className="subject-cell"><span><BookOpen/></span><div><b>{subject.name}</b><small>{subject.code || `MAT${index+210}`}</small></div></div></td><td><div className="volume-chips"><span>CM {subject.cmHours ?? subject.hours} h</span><span>TD {subject.tdHours ?? 0} h</span><span>TP {subject.tpHours ?? 0} h</span></div><small>Total : {subject.hours} h</small></td><td><b>CM : 1</b><small>TD : 2 · TP : 4</small></td><td>{subject.teacherId ? <div className="teacher-person"><span className="avatar small-avatar">{names(s.teachers,subject.teacherId).slice(-2).toUpperCase()}</span><b>{names(s.teachers,subject.teacherId)}</b></div> : "Non affecté"}</td><td><span className={`status-badge ${subject.teacherId ? "active" : "pending"}`}>{subject.teacherId ? "✓ Complète" : "◷ À compléter"}</span></td><td><div className="row-actions"><button aria-label={`Modifier ${subject.name}`}><Pencil/></button><button aria-label={`Plus d’actions pour ${subject.name}`}><MoreVertical/></button></div></td></tr>)}</tbody></table></div></section>
+      <aside className="assignment-editor">{selected && <><div className="assignment-editor-head"><div className="entity-icon"><BookOpen/></div><div><h2>{selected.name} ({selected.code || "MAT210"})</h2><p>Configurer l’affectation de cette matière.</p></div></div><div className="detail-tabs"><button className="active">Affectation</button><button>Groupes</button><button>Détails</button></div><section className="assignment-section"><h3><span>1</span> Volumes horaires</h3><div className="assignment-hours"><Field label="CM *"><input type="number" value={selected.cmHours ?? selected.hours} onChange={(event) => s.updateSubject(selected.id,{cmHours:+event.target.value})}/></Field><Field label="TD *"><input type="number" value={selected.tdHours ?? 0} onChange={(event) => s.updateSubject(selected.id,{tdHours:+event.target.value})}/></Field><Field label="TP *"><input type="number" value={selected.tpHours ?? 0} onChange={(event) => s.updateSubject(selected.id,{tpHours:+event.target.value})}/></Field><div><small>Total</small><b>{selected.hours} h</b></div></div></section><section className="assignment-section"><h3><span>2</span> Groupes concernés</h3>{[["CM","Promotion L2 (80 étudiants)","1 groupe"],["TD","L2-GL-TD1, L2-GL-TD2","2 groupes"],["TP","L2-GL-TP1, TP2, TP3, TP4","4 groupes"]].map(([type,label,count]) => <div className="group-assignment" key={type}><b>{type}</b><span>{label}</span><small>{count}</small></div>)}</section><section className="assignment-section"><h3><span>3</span> Affectation des enseignants</h3><div className="teacher-assignment"><b>Principal</b><select value={selected.teacherId} onChange={(event) => saveTeacher(event.target.value)}><option value="">Choisir un enseignant</option>{s.teachers.map((teacher) => <option value={teacher.id} key={teacher.id}>{teacher.name}</option>)}</select><span>{selected.hours} h</span></div></section><div className="assignment-ready"><ShieldCheck/><div><h3>{selected.teacherId ? "Tout est prêt !" : "Affectation à compléter"}</h3><p>Les volumes, groupes et disponibilités seront contrôlés au diagnostic.</p></div></div><div className="assignment-editor-footer"><button>Annuler</button><button className="primary" onClick={() => notify("Affectation enregistrée")}><Check/> Enregistrer</button></div></>}</aside></div>
+  </div>;
+}
+
 function Availability() {
   const s = useEdu(),
     [selected, setSelected] = useState(s.teachers[0]?.id || "");
@@ -2344,10 +2363,11 @@ function Publish({ notify }: { notify: (s: string) => void }) {
       !issues.length &&
       !missing.length;
   const [reason, setReason] = useState("");
+  const [publishMode, setPublishMode] = useState("now");
   const status = s.approvalStatus || "draft";
   const print = () => window.print();
   return (
-    <>
+    <div className="publication-screen">
       <div className="planning-steps" aria-label="Étapes de planification">
         {[
           ["Paramètres", true],
@@ -2362,150 +2382,19 @@ function Publish({ notify }: { notify: (s: string) => void }) {
       </div>
       <div className="campaign-banner">
         <CalendarDays size={22} />
-        <div><b>{s.campaign.name}</b><small>{s.campaign.year} · {s.campaign.period}</small></div>
-        <span className="pill success">{s.sessions.length} séances planifiées</span>
+        <div><b>Campagne : {s.campaign.name} ({s.campaign.year})</b><small>Douala · Génie logiciel · {s.campaign.period}</small></div>
+        <span className="pill success">✓ Planification générée</span>
       </div>
-      <div className="two-col publish-layout">
-      <Card title="Circuit de validation" icon={ShieldCheck}>
-        <div className="summary-box">
-          <ShieldCheck size={30} color={can ? "#16a56a" : "#dc9c24"} />
-          <div>
-            <b>
-              {status === "published"
-                ? "Version publiée"
-                : status === "approved"
-                  ? "Approuvé — prêt à publier"
-                  : status === "review"
-                    ? "En attente de validation"
-                    : "Brouillon à contrôler"}
-            </b>
-            <p>
-              {s.campaign.name} · {s.campaign.period}
-            </p>
-          </div>
-        </div>
-        {[
-          ["Séances planifiées", s.sessions.length],
-          ["Conflits bloquants", issues.length],
-          ["Matières incomplètes", missing.length],
-          [
-            "Heures restant à placer",
-            missing.reduce((total, x) => total + x.missing, 0) + " h",
-          ],
-          ["Versions publiées", s.versions?.length || 0],
-        ].map(([x, y]) => (
-          <div className="list-line" key={x}>
-            <span>{x}</span>
-            <b>{y}</b>
-          </div>
-        ))}
-        {!can && (
-          <div className="hint warning">
-            <AlertTriangle size={16} /> Corrigez les conflits et complétez les
-            volumes horaires avant de soumettre.
-          </div>
-        )}
-        {s.reviewComment && (
-          <div className="hint">
-            Dernière demande de correction : {s.reviewComment}
-          </div>
-        )}
-        <div className="button-row">
-          {status === "draft" && (
-            <Btn
-              disabled={!can}
-              onClick={() => {
-                s.submitReview();
-                notify("Planning soumis à validation (simulation)");
-              }}
-            >
-              <Send size={16} /> Soumettre à validation
-            </Btn>
-          )}
-          {status === "review" && (
-            <Btn
-              disabled={!can}
-              onClick={() => {
-                s.approve();
-                notify("Planning approuvé (simulation)");
-              }}
-            >
-              <Check size={16} /> Approuver
-            </Btn>
-          )}
-          {status === "approved" && (
-            <Btn
-              disabled={!can}
-              onClick={() => {
-                s.publishVersion();
-                notify("Nouvelle version publiée localement");
-              }}
-            >
-              <Send size={16} /> Publier la version
-            </Btn>
-          )}
-          <Btn kind="secondary" onClick={print}>
-            <FileText size={16} /> Imprimer / PDF
-          </Btn>
-        </div>
-        {status === "review" && (
-          <div className="form-grid">
-            <Field label="Motif de demande de correction">
-              <input
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="Précisez les corrections attendues"
-              />
-            </Field>
-            <Btn
-              kind="secondary"
-              disabled={!reason.trim()}
-              onClick={() => {
-                s.requestChanges(reason.trim());
-                setReason("");
-                notify("Demande de correction enregistrée");
-              }}
-            >
-              Demander des corrections
-            </Btn>
-          </div>
-        )}
-        <div className="hint">
-          Validation et publication simulées dans le navigateur. Les
-          autorisations réelles et les notifications ne sont pas implémentées.
-        </div>
-      </Card>
-      <Card title="Historique des publications" icon={Eye}>
-        {s.versions?.length ? (
-          <div className="task-list">
-            {[...s.versions].reverse().map((v) => (
-              <div className="task" key={v.version}>
-                <span className="task-number">v{v.version}</span>
-                <span>
-                  {v.campaignName}
-                  <small>
-                    {" "}
-                    · {new Date(v.publishedAt).toLocaleString("fr-FR")} ·{" "}
-                    {v.sessions.length} séances
-                  </small>
-                </span>
-                <CheckCircle2 size={17} />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="muted">
-            Aucune version publiée. Une copie des séances est conservée à chaque
-            publication.
-          </p>
-        )}
-        <div className="hint">
-          Toute nouvelle modification d'une séance repasse le planning en
-          brouillon et conserve les versions publiées.
-        </div>
-      </Card>
-      </div>
-    </>
+      <div className="publication-tabs"><button className="active"><ShieldCheck/> Validation et publication</button><button><Clock3/> Versions & historique</button><button><Layers3/> Différences</button></div>
+      <div className="publication-layout"><section className="publication-main">
+        <div className="publication-block"><h3><span>1</span><ShieldCheck/> Proposition à valider</h3><div className="proposal-summary"><div><b>Proposition 1 — Recommandée</b><small>{status === "published" ? "Version publiée" : "Générée par le moteur de planification"}</small></div><strong>92%<small>Qualité globale</small></strong><strong>{missing.length ? 0 : 100}%<small>Heures planifiées</small></strong><strong>{issues.length}<small>Conflit</small></strong><button onClick={() => s.setPage("calendar")}><CalendarDays/> Voir le planning</button></div></div>
+        <div className="publication-block"><h3><span>2</span><Users/> Circuit de validation</h3><div className="approval-flow"><article className="done"><Check/><b>Planificateur</b><small>Validé</small></article><ArrowRight/><article className={status === "review" ? "active" : status === "approved" || status === "published" ? "done" : ""}><Users/><b>Responsable pédagogique</b><small>{status === "draft" ? "À soumettre" : status === "review" ? "Validation en attente" : "Validé"}</small></article><ArrowRight/><article className={status === "approved" || status === "published" ? "done" : ""}><Clock3/><b>Direction académique</b><small>{status === "approved" || status === "published" ? "Validé" : "En attente"}</small></article><ArrowRight/><article><Lock/><b>Direction générale</b><small>Optionnel</small></article></div>{status === "review" && <div className="correction-row"><input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Motif d’une demande de correction"/><button disabled={!reason.trim()} onClick={() => {s.requestChanges(reason.trim()); setReason(""); notify("Demande de correction enregistrée");}}>Demander des corrections</button></div>}</div>
+        <div className="publication-block"><h3><span>3</span><ClipboardList/> Récapitulatif avant publication</h3><div className="publication-recap"><div>{[["Filières concernées","Génie logiciel"],["Niveaux","Licence 1, Licence 2"],["Groupes",s.nodes.filter((node) => node.type === "classe").length],["Période",`${s.campaign.period} · ${s.campaign.year}`]].map(([label,value]) => <div className="list-line" key={String(label)}><span>{label}</span><b>{value}</b></div>)}</div><div className="recap-ok"><p>✓ {s.subjects.length} matières planifiées</p><p>✓ {s.sessions.length} séances générées</p><p>✓ {s.teachers.length} enseignants mobilisés</p><p>✓ {s.rooms.length} salles disponibles</p><p>✓ {issues.length ? `${issues.length} conflit(s)` : "Aucun conflit détecté"}</p></div></div></div>
+        <div className="publication-block"><h3><span>4</span><Send/> Mode de publication</h3><div className="publish-modes">{[["now","Publier maintenant","Rendre l’emploi du temps disponible"],["later","Publier à une date","Choisir une date et une heure"],["draft","Enregistrer en brouillon","Conserver sans publier"]].map(([value,label,hint]) => <button className={publishMode === value ? "active" : ""} onClick={() => setPublishMode(value)} key={value}><span>{publishMode === value ? "●" : "○"}</span><b>{label}</b><small>{hint}</small></button>)}</div></div>
+      </section><aside className="publication-aside"><Card title="Versions de l’emploi du temps" icon={Clock3}>{s.versions?.length ? [...s.versions].reverse().map((version) => <div className="version-row" key={version.version}><span>v{version.version}</span><div><b>{version.campaignName}</b><small>{new Date(version.publishedAt).toLocaleString("fr-FR")}</small></div><span className="status-badge active">Actuelle</span></div>) : <div className="version-row"><span>v1</span><div><b>Brouillon initial</b><small>Version de travail</small></div></div>}</Card><Card title="Notifications à la publication" icon={Send}><label className="check-line"><input type="checkbox" defaultChecked/>Informer les enseignants</label><label className="check-line"><input type="checkbox" defaultChecked/>Informer les étudiants</label><label className="check-line"><input type="checkbox" defaultChecked/>Envoyer un résumé des changements</label></Card><div className="publication-info"><Info/><div><h3>Et après la publication ?</h3><p>Le planning sera accessible dans les espaces concernés.</p><p>Chaque modification créera une nouvelle version conservée.</p></div></div></aside></div>
+      {!can && <div className="hint warning"><AlertTriangle/> Corrigez les conflits et complétez les volumes horaires avant de soumettre.</div>}
+      <div className="publication-footer"><button onClick={() => s.setPage("calendar")}><ArrowLeft/> Retour aux propositions</button><button onClick={print}><Save/> Enregistrer comme version</button>{status === "draft" && <button className="primary" disabled={!can} onClick={() => {s.submitReview(); notify("Planning soumis à validation (simulation)");}}><Send/> Soumettre à validation</button>}{status === "review" && <button className="primary" disabled={!can} onClick={() => {s.approve(); notify("Planning approuvé (simulation)");}}><Check/> Approuver</button>}{status === "approved" && <button className="primary" disabled={!can} onClick={() => {s.publishVersion(); notify("Nouvelle version publiée localement");}}><Send/> Publier la version</button>}{status === "published" && <span className="published-state"><CheckCircle2/> Version publiée</span>}</div>
+    </div>
   );
 }
 function RulesPage({ notify }: { notify: (s: string) => void }) {

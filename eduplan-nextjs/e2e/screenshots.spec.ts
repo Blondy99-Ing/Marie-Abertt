@@ -47,6 +47,9 @@ test("captures des principaux écrans EduPlan", async ({ page }, testInfo) => {
   await page.getByRole("button", { name: /Ajouter un enseignant/ }).click();
   await expect(page.getByRole("heading", { name: "Ajouter un enseignant" })).toBeVisible();
   await page.screenshot({ path: resolve(output, "02g-ajout-enseignant.png"), fullPage: true });
+  await page.getByRole("button", { name: "Affectations pédagogiques", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Affectations pédagogiques", level: 2 })).toBeVisible();
+  await page.screenshot({ path: resolve(output, "02j-affectations.png"), fullPage: true });
   await page.getByRole("button", { name: "Campagnes", exact: true }).click();
   await expect(page.getByText("Campagne de planification")).toBeVisible();
   await page.screenshot({ path: resolve(output, "02h-campagne.png"), fullPage: true });
@@ -73,8 +76,9 @@ test("captures des principaux écrans EduPlan", async ({ page }, testInfo) => {
   await page.getByRole("button", { name: /Approuver/ }).click();
   await page.getByRole("button", { name: /Publier la version/ }).click();
   await expect(
-    page.getByText("Version publiée", { exact: true }),
+    page.locator(".published-state"),
   ).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
     path: resolve(output, "05-publication.png"),
     fullPage: true,

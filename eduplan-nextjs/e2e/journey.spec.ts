@@ -27,7 +27,7 @@ test("connexion puis parcours de planification jusqu’à publication", async ({
   await page.getByRole("button", { name: /Approuver/ }).click();
   await page.getByRole("button", { name: /Publier la version/ }).click();
   await expect(
-    page.getByText("Version publiée", { exact: true }),
+    page.locator(".published-state"),
   ).toBeVisible();
 });
 
