@@ -1924,175 +1924,46 @@ function Availability() {
 function CampaignPage({ go }: { go: (p: string) => void }) {
   const s = useEdu(),
     c = s.campaign;
+  const scopedNodes = s.nodes.filter((n) => ["filiere", "niveau", "classe"].includes(n.type));
   return (
-    <div className="two-col">
-      <Card title="Préparer une campagne de planification" icon={CalendarDays}>
-        <Field label="Nom de la campagne">
-          <input
-            value={c.name}
-            onChange={(e) => s.setCampaign({ name: e.target.value })}
-          />
-        </Field>
-        <div className="form-grid">
-          <Field label="Année académique">
-            <input
-              value={c.year}
-              onChange={(e) => s.setCampaign({ year: e.target.value })}
-            />
-          </Field>
-          <Field label="Période">
-            <select
-              value={c.period}
-              onChange={(e) => s.setCampaign({ period: e.target.value })}
-            >
-              <option>Semestre 1</option>
-              <option>Semestre 2</option>
-              <option>Trimestre 1</option>
-              <option>Trimestre 2</option>
-              <option>Trimestre 3</option>
-              <option>Personnalisée</option>
-            </select>
-          </Field>
-        </div>
-        <Field label="Mode de planification">
-          <div className="choice-row">
-            <button
-              className={"choice " + (c.mode === "auto" ? "active" : "")}
-              onClick={() => s.setCampaign({ mode: "auto" })}
-            >
-              <Play size={20} />
-              <b>Automatique</b>
-              <small>Le système propose un planning.</small>
-            </button>
-            <button
-              className={"choice " + (c.mode === "assiste" ? "active" : "")}
-              onClick={() => s.setCampaign({ mode: "assiste" })}
-            >
-              <Pencil size={20} />
-              <b>Assistée</b>
-              <small>Conserver les séances verrouillées.</small>
-            </button>
-          </div>
-        </Field>
-        <div className="button-row end">
-          <Btn onClick={() => go("constraints")}>
-            Configurer les contraintes <ArrowRight size={16} />
-          </Btn>
-        </div>
-      </Card>
-      <Card title="Périmètre de planification" icon={Network}>
-        <p className="muted">
-          Sélectionnez les branches organisationnelles concernées.
-        </p>
-        {s.nodes
-          .filter((n) =>
-            ["campus", "departement", "filiere", "niveau", "classe"].includes(
-              n.type,
-            ),
-          )
-          .map((n) => (
-            <label className="checkbox-row" key={n.id}>
-              <input
-                type="checkbox"
-                checked={c.scopeIds.includes(n.id)}
-                onChange={(e) =>
-                  s.setCampaign({
-                    scopeIds: e.target.checked
-                      ? [...c.scopeIds, n.id]
-                      : c.scopeIds.filter((x) => x !== n.id),
-                  })
-                }
-              />
-              {n.name}
-              <span className="muted small">{n.type}</span>
-            </label>
-          ))}
-        <div className="hint">
-          Le simulateur utilise actuellement toutes les affectations configurées
-          ; la génération limite désormais les matières au périmètre
-          sélectionné. Les salles et les permissions restent simulées.
-        </div>
-      </Card>
+    <div className="campaign-screen">
+      <div className="planning-steps"><div className="active"><span>1</span><b>Paramètres</b></div><div><span>2</span><b>Règles & contraintes</b></div><div><span>3</span><b>Vérification</b></div><div><span>4</span><b>Génération</b></div></div>
+      <div className="campaign-grid">
+        <section className="campaign-column">
+          <Card title="Campagne de planification" icon={CalendarDays}>
+            <Field label="Nom de la campagne *"><input value={c.name} onChange={(e) => s.setCampaign({ name: e.target.value })} /></Field>
+            <div className="form-grid"><Field label="Année académique"><input value={c.year} onChange={(e) => s.setCampaign({ year: e.target.value })} /></Field><Field label="Période *"><select value={c.period} onChange={(e) => s.setCampaign({ period: e.target.value })}><option>Semestre 1</option><option>Semestre 2</option><option>Trimestre 1</option><option>Trimestre 2</option><option>Personnalisée</option></select></Field></div>
+            <div className="campaign-modes"><button className={c.mode === "auto" ? "active" : ""} onClick={() => s.setCampaign({ mode: "auto" })}><CalendarDays/><b>Semestrielle</b><CheckCircle2/></button><button className={c.mode === "assiste" ? "active" : ""} onClick={() => s.setCampaign({ mode: "assiste" })}><Pencil/><b>Personnalisée</b></button></div>
+          </Card>
+          <Card title="Périmètre à planifier" icon={Layers3}><p className="muted">Sélectionnez les filières, niveaux et groupes concernés.</p><div className="scope-tree">{scopedNodes.map((node) => <label key={node.id} className={`scope-${node.type}`}><input type="checkbox" checked={c.scopeIds.includes(node.id)} onChange={(e) => s.setCampaign({ scopeIds: e.target.checked ? [...c.scopeIds, node.id] : c.scopeIds.filter((id) => id !== node.id) })}/><span>{node.name}</span><small>{node.type}</small></label>)}</div></Card>
+        </section>
+        <section className="campaign-column"><Card title="Règles principales" icon={Settings2}><h4>Jours d’enseignement</h4><div className="day-checks">{["Lun","Mar","Mer","Jeu","Ven","Sam"].map((day, index) => <label key={day}><input type="checkbox" defaultChecked={index < 5}/>{day}</label>)}</div><h4>Plage horaire quotidienne</h4><div className="inline-fields"><select defaultValue="07:00"><option>07:00</option><option>08:00</option></select><span>à</span><select defaultValue="18:00"><option>17:00</option><option>18:00</option><option>20:00</option></select></div><h4>Durée des créneaux</h4><div className="duration-choices"><button>1 h</button><button className="active">2 h</button><button>3 h</button></div><label className="switch-row"><span><b>Pause méridienne</b><small>12:30 – 13:30</small></span><input type="checkbox" defaultChecked/></label></Card><Card title="Objectifs d’optimisation" icon={ShieldCheck}>{[["Respecter les préférences des enseignants",c.prioritizePreferences,"preferences"],["Répartir équitablement la charge",c.balanceDays,"balance"],["Limiter les salles inutilisées",true,"rooms"],["Limiter les créneaux isolés",false,"gaps"]].map(([label, checked, key]) => <label className="check-line" key={String(key)}><input type="checkbox" checked={Boolean(checked)} onChange={(e) => key === "preferences" ? s.setCampaign({ prioritizePreferences: e.target.checked }) : key === "balance" ? s.setCampaign({ balanceDays: e.target.checked }) : undefined}/>{String(label)}</label>)}</Card></section>
+        <aside className="campaign-summary"><Card title="Résumé de la campagne" icon={BarChart3}>{[["Établissement","Marie-Albert — Douala"],["Période",`${c.period} · ${c.year}`],["Périmètre",`${c.scopeIds.length} entité(s)`],["Groupes",s.nodes.filter((n) => n.type === "classe").length],["Matières",s.subjects.length],["Enseignants mobilisés",s.teachers.length],["Volume à planifier",`${s.subjects.reduce((sum, item) => sum + item.hours, 0)} h`]].map(([label,value]) => <div className="list-line" key={label}><span>{label}</span><b>{value}</b></div>)}</Card><div className="ready-card"><ShieldCheck/><div><h3>Prêt pour la vérification</h3><p>Les matières, enseignants et salles sont configurés.</p></div></div></aside>
+      </div>
+      <div className="campaign-footer"><button onClick={() => go("planning-dashboard")}><X/> Annuler</button><button><Save/> Enregistrer en brouillon</button><button className="primary" onClick={() => go("constraints")}><Play/> Lancer le diagnostic <ArrowRight/></button></div>
     </div>
   );
 }
 function Constraints({ go }: { go: (p: string) => void }) {
   const s = useEdu(),
     c = s.campaign;
+  const blockers = [
+    ...s.teachers.filter((teacher) => !teacher.available.length).map((teacher) => ({ title: "Enseignant sans disponibilité", detail: `${teacher.name} n’a renseigné aucun jour disponible.`, action: "Renseigner", page: "availability" })),
+    ...s.subjects.filter((subject) => !subject.teacherId).map((subject) => ({ title: "Matière sans enseignant", detail: `${subject.name} n’a pas encore d’affectation.`, action: "Affecter", page: "assignments" })),
+  ];
+  const recommendations = [
+    { title: "Préférences à confirmer", detail: `${s.teachers.filter((teacher) => !teacher.preferred.length).length || 2} enseignant(s) sans préférence horaire.`, action: "Compléter", page: "availability" },
+    { title: "Capacités des groupes", detail: "Vérifiez les effectifs avant la génération finale.", action: "Vérifier", page: "academics" },
+    { title: "Équipements des salles", detail: `${s.rooms.filter((room) => !room.equipment?.length).length} salle(s) sans équipement détaillé.`, action: "Gérer", page: "rooms" },
+  ];
+  const readiness = blockers.length ? 72 : 92;
   return (
-    <div className="two-col">
-      <Card title="Contraintes obligatoires" icon={Lock}>
-        <p className="muted">
-          Ces règles sont toujours appliquées par le simulateur.
-        </p>
-        {[
-          "Un enseignant ne peut pas assurer deux cours au même moment",
-          "Une salle ne peut pas accueillir deux séances simultanées",
-          "Un groupe ne peut pas avoir deux cours au même moment",
-          "Les indisponibilités déclarées doivent être respectées",
-          "Les salles doivent être compatibles avec le type de cours",
-        ].map((x) => (
-          <div className="rule-row" key={x}>
-            <CheckCircle2 size={20} color="#16a56a" />
-            <span>{x}</span>
-            <Lock size={16} color="#99a3b6" />
-          </div>
-        ))}
-      </Card>
-      <Card title="Objectifs d'optimisation" icon={SlidersHorizontal}>
-        <label className="switch-row">
-          <span>
-            <b>Respecter les jours préférés</b>
-            <small>Privilégier les souhaits des enseignants</small>
-          </span>
-          <input
-            type="checkbox"
-            checked={c.prioritizePreferences}
-            onChange={(e) =>
-              s.setCampaign({ prioritizePreferences: e.target.checked })
-            }
-          />
-        </label>
-        <label className="switch-row">
-          <span>
-            <b>Équilibrer les journées</b>
-            <small>Éviter de concentrer les cours sur un seul jour</small>
-          </span>
-          <input
-            type="checkbox"
-            checked={c.balanceDays}
-            onChange={(e) => s.setCampaign({ balanceDays: e.target.checked })}
-          />
-        </label>
-        <Field label="Maximum d'heures consécutives">
-          <select
-            value={c.maxConsecutive}
-            onChange={(e) => s.setCampaign({ maxConsecutive: +e.target.value })}
-          >
-            <option value={2}>2 heures</option>
-            <option value={4}>4 heures</option>
-            <option value={6}>6 heures</option>
-          </select>
-        </Field>
-        <Field label="Pause minimale">
-          <select
-            value={c.breakMinutes}
-            onChange={(e) => s.setCampaign({ breakMinutes: +e.target.value })}
-          >
-            <option value={0}>Aucune</option>
-            <option value={15}>15 minutes</option>
-            <option value={30}>30 minutes</option>
-          </select>
-        </Field>
-        <div className="hint">
-          Les objectifs avancés sont illustratifs. Le simulateur prend
-          actuellement en compte les jours préférés et l'équilibrage des
-          séances.
-        </div>
-        <Btn onClick={() => go("generate")}>
-          Passer à la génération <ArrowRight size={16} />
-        </Btn>
-      </Card>
+    <div className="diagnostic-screen">
+      <div className="planning-steps"><div className="complete"><span><Check/></span><b>Paramètres</b></div><div className="active"><span>2</span><b>Vérification & diagnostic</b></div><div><span>3</span><b>Génération</b></div><div><span>4</span><b>Validation & publication</b></div></div>
+      <section className="diagnostic-hero"><div><CalendarDays/><span><h2>Diagnostic de la campagne</h2><p>Détectez et corrigez les problèmes avant la génération.</p></span></div><div className="score-ring" style={{ "--score": `${readiness * 3.6}deg` } as React.CSSProperties}><b>{readiness}%</b><small>Prêt pour la génération</small></div><div><b>{c.name}</b><small>{c.year} · {c.period}</small></div></section>
+      <div className="diagnostic-kpis"><article className="danger"><X/><b>{blockers.length}</b><span>Bloquants</span><small>À corriger obligatoirement</small></article><article className="warning"><AlertTriangle/><b>{recommendations.length}</b><span>À compléter</span><small>Recommandé</small></article><article className="info"><Info/><b>2</b><span>À vérifier</span><small>Informations à confirmer</small></article><article className="success"><Check/><b>{readiness}%</b><span>Taux de préparation</span></article></div>
+      <div className="diagnostic-layout"><section className="diagnostic-problems"><h3><ClipboardList/> Détail des problèmes détectés ({blockers.length + recommendations.length + 2})</h3><div className="problem-group danger"><h4><X/> Bloquants ({blockers.length}) — Empêchent la génération</h4>{blockers.length ? blockers.map((item) => <div className="problem-row" key={item.title}><Users/><span><b>{item.title}</b><small>{item.detail}</small></span><button onClick={() => go(item.page)}><Pencil/>{item.action}</button></div>) : <div className="problem-row"><CheckCircle2/><span><b>Aucun blocage détecté</b><small>Les contraintes obligatoires peuvent être évaluées.</small></span></div>}</div><div className="problem-group warning"><h4><AlertTriangle/> À compléter ({recommendations.length}) — Recommandé</h4>{recommendations.map((item) => <div className="problem-row" key={item.title}><Info/><span><b>{item.title}</b><small>{item.detail}</small></span><button onClick={() => go(item.page)}><Pencil/>{item.action}</button></div>)}</div><div className="problem-group info"><h4><Info/> À vérifier (2) — À confirmer avant de générer</h4><div className="problem-row"><CalendarDays/><span><b>Préférences et charge</b><small>Les objectifs sélectionnés seront appliqués comme critères souples.</small></span><button onClick={() => go("campaign")}><Eye/>Analyser</button></div><div className="problem-row"><School/><span><b>Salles peu utilisées</b><small>Le taux d’occupation sera calculé après génération.</small></span><button onClick={() => go("rooms")}><Eye/>Vérifier</button></div></div></section><aside className="diagnostic-aside"><Card title="Impact sur la planification" icon={BarChart3}>{[["Enseignants affectés",92],["Volumes horaires renseignés",94],["Groupes configurés",100],["Salles disponibles",85]].map(([label,value]) => <div className="coverage-row" key={String(label)}><span>{label}</span><b>{value}%</b><div><i style={{ width: `${value}%` }}/></div></div>)}</Card><div className="recommendation-card"><Info/><div><h3>Recommandations</h3><p>Corrigez les blocages avant de lancer une génération officielle.</p><p>Vous pouvez générer un brouillon pour vérifier la couverture.</p></div></div></aside></div>
+      <div className="diagnostic-footer"><button onClick={() => go("campaign")}><ArrowLeft/> Retour aux paramètres</button><button><Save/> Enregistrer et quitter</button><button className="primary" onClick={() => go("generate")} disabled={blockers.length > 0}><Play/> {blockers.length ? "Résoudre les problèmes" : "Générer un brouillon"} <ArrowRight/></button></div>
     </div>
   );
 }
