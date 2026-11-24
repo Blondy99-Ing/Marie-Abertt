@@ -1,0 +1,46 @@
+name: eduplan-backend
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: eduplan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-eduplan_dev}
+      POSTGRES_DB: eduplan_control
+    volumes:
+      - dbdata:/var/lib/postgresql
+      - ./docs/conception/sql:/schema:ro
+      - ./backend/docker/init-db.sh:/docker-entrypoint-initdb.d/10-eduplan.sh:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
+    healthcheck:
+      # TCP obligatoire : pendant l'initialisation, le serveur n'écoute que sur le socket local
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U eduplan -d eduplan_tenant"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    mem_limit: 512m
+
+  # docker compose run --rm solver solve demo --time 30 --group GL2-1
+  solver:
+    profiles: ["tools"]
+    build: ./backend
+    image: eduplan-solver
+    environment:
+      EDUPLAN_TENANT_DSN: postgresql://eduplan:${POSTGRES_PASSWORD:-eduplan_dev}@db:5432/eduplan_tenant
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 3g
+
+  # docker compose run --rm tests
+  tests:
+    profiles: ["tools"]
+    build: ./backend
+    image: eduplan-solver
+    entrypoint: ["pytest", "-q"]
+    command: []
+    mem_limit: 3g
+
+volumes:
+  dbdata:

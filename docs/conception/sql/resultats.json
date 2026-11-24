@@ -1,0 +1,692 @@
+{
+ "version": "18.0",
+ "tables": {
+  "control": "13",
+  "tenant": "80"
+ },
+ "fk": "128",
+ "results": [
+  {
+   "code": "T01",
+   "title": "Le CM de L2 et le TD1 au même moment : publication refusée",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23P01 conflicting key value violates exclusion constraint \"active_resource_reservations_resource_id_occupied_range_e",
+   "ok": true
+  },
+  {
+   "code": "T02",
+   "title": "TD1 et TD2 disjoints, enseignants et salles distincts : parallélisme admis",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T03",
+   "title": "Cycle A/B ancré le 2 novembre : 7 lundis sur trois mois, toutes les deux semaines",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T04a",
+   "title": "Période libre du 5 au 23 janvier avec phase et quota propre",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T04b",
+   "title": "Phase hors de sa période",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Phase hors de sa période",
+   "ok": true
+  },
+  {
+   "code": "T05a",
+   "title": "Besoin sans enseignant conservé et visible au diagnostic",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T05b",
+   "title": "Publier une séance sans enseignant",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Séance sans enseignant, salle ou groupe",
+   "ok": true
+  },
+  {
+   "code": "T06",
+   "title": "TP exigeant laboratoire et vidéoprojecteur : une seule salle compatible",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T07a",
+   "title": "Absence déclarée : publication d'un cours de cet enseignant",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23P01 Ressource indisponible (absence, maintenance ou fermeture)",
+   "ok": true
+  },
+  {
+   "code": "T07b",
+   "title": "Maintenance effective : publication dans cette salle",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23P01 conflicting key value violates exclusion constraint \"active_resource_reservations_resource_id_occupied_range_e",
+   "ok": true
+  },
+  {
+   "code": "T07c",
+   "title": "Absence déclarée sur une séance déjà publiée : enregistrée",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T07d",
+   "title": "La rendre effective sans traiter la séance",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23P01 conflicting key value violates exclusion constraint \"active_resource_reservations_resource_id_occupied_range_e",
+   "ok": true
+  },
+  {
+   "code": "T07e",
+   "title": "Séance annulée et republiée, puis absence effective",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T07f",
+   "title": "Indisponibilité annulée : la salle redevient libre",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T08a",
+   "title": "Rattrapage sans séance d'origine",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T08b",
+   "title": "Demande de rattrapage sans besoin",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"change_requests\" violates check constraint \"change_requests_check\"",
+   "ok": true
+  },
+  {
+   "code": "T09a",
+   "title": "Publier une version préparée sur une base remplacée",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Version périmée : une autre version a été publiée entre-temps",
+   "ok": true
+  },
+  {
+   "code": "T09b",
+   "title": "Deux publications simultanées de la même salle (connexions réelles) : une seule passe",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "la seconde est rejetée par l'exclusion",
+   "ok": true
+  },
+  {
+   "code": "T10a",
+   "title": "Publier alors qu'une approbation manque",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Approbations incomplètes",
+   "ok": true
+  },
+  {
+   "code": "T10b",
+   "title": "Refuser sans motif",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"approval_steps\" violates check constraint \"approval_steps_check2\"",
+   "ok": true
+  },
+  {
+   "code": "T10c",
+   "title": "Approuver sans auteur ni date",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"approval_steps\" violates check constraint \"approval_steps_check1\"",
+   "ok": true
+  },
+  {
+   "code": "T11a",
+   "title": "Cycle dans l'arbre",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Cycle dans l'arborescence",
+   "ok": true
+  },
+  {
+   "code": "T11b",
+   "title": "Déplacer une entité vers un autre parent",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T11c",
+   "title": "Supprimer la racine",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 La racine ne peut pas être supprimée",
+   "ok": true
+  },
+  {
+   "code": "T11d",
+   "title": "Créer une seconde racine",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23505 duplicate key value violates unique constraint \"organization_nodes_is_root_idx\"",
+   "ok": true
+  },
+  {
+   "code": "T11e",
+   "title": "Code en double entre frères (casse différente)",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23505 duplicate key value violates unique constraint \"organization_nodes_parent_id_lower_idx\"",
+   "ok": true
+  },
+  {
+   "code": "T12",
+   "title": "Appliquer deux fois le même fichier importé",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23505 duplicate key value violates unique constraint \"import_jobs_import_type_file_hash_idx\"",
+   "ok": true
+  },
+  {
+   "code": "T13",
+   "title": "Planning d'un apprenant : uniquement les séances de son groupe",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T14",
+   "title": "Le rôle SQL du client A ne peut pas ouvrir la base du client B",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "permission denied for database",
+   "ok": true
+  },
+  {
+   "code": "T15",
+   "title": "Semaine type avec fermeture : l'occurrence disparaît",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T16",
+   "title": "Même maquette ouverte l'année suivante, sans duplication",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T17",
+   "title": "Cours mutualisé entre deux filières : réserve les groupes des deux",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T18",
+   "title": "Déplacer une séance : seules ses réservations changent",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T19a",
+   "title": "Modifier une séance passée",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Séance passée ou réalisée modifiée",
+   "ok": true
+  },
+  {
+   "code": "T19b",
+   "title": "Ajouter une séance dans le passé",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Séance passée ou réalisée modifiée",
+   "ok": true
+  },
+  {
+   "code": "T19c",
+   "title": "Republier sans toucher au passé",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T20",
+   "title": "Annuler une séance constatée comme faite",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Séance passée ou réalisée modifiée",
+   "ok": true
+  },
+  {
+   "code": "T21",
+   "title": "Deux campagnes réservent la même salle",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23P01 conflicting key value violates exclusion constraint \"active_resource_reservations_resource_id_occupied_range_e",
+   "ok": true
+  },
+  {
+   "code": "T22",
+   "title": "Passer une version à « publiée » sans la procédure",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Publication réservée à publish_version()",
+   "ok": true
+  },
+  {
+   "code": "T23a",
+   "title": "Modifier un placement d'une version publiée",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Version publiée : créez une nouvelle version",
+   "ok": true
+  },
+  {
+   "code": "T23b",
+   "title": "Changer la salle d'une version publiée",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Version publiée : créez une nouvelle version",
+   "ok": true
+  },
+  {
+   "code": "T23c",
+   "title": "Supprimer une version publiée",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Version publiée : suppression interdite",
+   "ok": true
+  },
+  {
+   "code": "T24",
+   "title": "Nouvelle version de travail : identité des séances conservée",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "T25",
+   "title": "Publier malgré un conflit bloquant saisi à la main",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Conflits bloquants non résolus",
+   "ok": true
+  },
+  {
+   "code": "T26",
+   "title": "Un calcul produit trois propositions",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "H01",
+   "title": "Deux ressources pour le même enseignant",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23505 duplicate key value violates unique constraint \"schedulable_resources_teacher_id_idx\"",
+   "ok": true
+  },
+  {
+   "code": "H02",
+   "title": "Ressource à la fois enseignant et salle",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"schedulable_resources\" violates check constraint \"schedulable_resources_check\"",
+   "ok": true
+  },
+  {
+   "code": "H03",
+   "title": "Ressource sans cible",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"schedulable_resources\" violates check constraint \"schedulable_resources_check\"",
+   "ok": true
+  },
+  {
+   "code": "H04",
+   "title": "Statut de réservation inconnu",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"active_resource_reservations\" violates check constraint \"active_resource_reservations_st",
+   "ok": true
+  },
+  {
+   "code": "H05",
+   "title": "Réservation à un autre horaire que la séance",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Horaire différent du placement",
+   "ok": true
+  },
+  {
+   "code": "H06",
+   "title": "CM publié : les deux groupes sont réservés automatiquement",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "H07",
+   "title": "Réactiver une réservation libérée",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Une réservation ne peut qu'être libérée",
+   "ok": true
+  },
+  {
+   "code": "H08",
+   "title": "Phase d'une autre période sur un besoin",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23503 insert or update on table \"teaching_demands\" violates foreign key constraint \"teaching_demands_phase_id_planni",
+   "ok": true
+  },
+  {
+   "code": "H09",
+   "title": "Exigence d'une autre matière",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Besoin, exigence et ouverture incohérents",
+   "ok": true
+  },
+  {
+   "code": "H10",
+   "title": "Exigence de TD pour un besoin de CM",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Besoin, exigence et ouverture incohérents",
+   "ok": true
+  },
+  {
+   "code": "H11",
+   "title": "Ouverture : promotion GL, semestre RT",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23503 insert or update on table \"curriculum_term_offerings\" violates foreign key constraint \"curriculum_term_offerin",
+   "ok": true
+  },
+  {
+   "code": "H12",
+   "title": "Ouverture : période d'une autre année",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23503 insert or update on table \"curriculum_term_offerings\" violates foreign key constraint \"curriculum_term_offerin",
+   "ok": true
+  },
+  {
+   "code": "H13",
+   "title": "Besoin prêt sans groupe",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Besoin sans groupe",
+   "ok": true
+  },
+  {
+   "code": "H14",
+   "title": "Besoin prêt avec un groupe hors promotion",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Groupe hors des promotions couvertes",
+   "ok": true
+  },
+  {
+   "code": "H15",
+   "title": "Doublon dans un groupe de cours",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23505 duplicate key value violates unique constraint \"teaching_group_members_pkey\"",
+   "ok": true
+  },
+  {
+   "code": "H16",
+   "title": "Équipement en quantité négative",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"room_equipment\" violates check constraint \"room_equipment_quantity_check\"",
+   "ok": true
+  },
+  {
+   "code": "H17",
+   "title": "Deux salles de même code au même étage",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23505 duplicate key value violates unique constraint \"rooms_floor_id_lower_idx\"",
+   "ok": true
+  },
+  {
+   "code": "H18",
+   "title": "Période finissant avant son début",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"planning_periods\" violates check constraint \"planning_periods_check\"",
+   "ok": true
+  },
+  {
+   "code": "H19",
+   "title": "État de placement inconnu",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"course_occurrences\" violates check constraint \"course_occurrences_status_check\"",
+   "ok": true
+  },
+  {
+   "code": "H20",
+   "title": "Besoin : durée minimale supérieure au maximum",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"teaching_demands\" violates check constraint \"teaching_demands_check\"",
+   "ok": true
+  },
+  {
+   "code": "H21",
+   "title": "Placement sans version",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23502 null value in column \"version_id\" of relation \"course_occurrences\" violates not-null constraint",
+   "ok": true
+  },
+  {
+   "code": "H22",
+   "title": "Modifier une maquette publiée",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Maquette publiée : créez une nouvelle version",
+   "ok": true
+  },
+  {
+   "code": "H23",
+   "title": "Placer dans une version la séance d'une autre campagne",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Séance et version de campagnes différentes",
+   "ok": true
+  },
+  {
+   "code": "H24",
+   "title": "Effacer le journal d'audit",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Journal en ajout seul",
+   "ok": true
+  },
+  {
+   "code": "H25",
+   "title": "Seconde ligne de paramètres du tenant",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23505 duplicate key value violates unique constraint \"tenant_settings_only_row_idx\"",
+   "ok": true
+  },
+  {
+   "code": "H26",
+   "title": "Périmètre de campagne à deux cibles",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"planning_scopes\" violates check constraint \"planning_scopes_check\"",
+   "ok": true
+  },
+  {
+   "code": "H27",
+   "title": "Rôle applicatif : écrire directement dans le registre",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "psql:<stdin>:1: ERROR:  permission denied for table active_resource_reservations",
+   "ok": true
+  },
+  {
+   "code": "H28",
+   "title": "Rôle applicatif : forcer l'état « publiée » en imitant la procédure",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "psql:<stdin>:1: ERROR:  Publication réservée à publish_version()",
+   "ok": true
+  },
+  {
+   "code": "H29",
+   "title": "Rôle applicatif : publier par la procédure",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "H30",
+   "title": "Changer la composition d'un groupe publié",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Groupe utilisé par un emploi du temps publié : créez un autre groupe",
+   "ok": true
+  },
+  {
+   "code": "C01",
+   "title": "Deux comptes avec le même courriel",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23505 duplicate key value violates unique constraint \"users_email_normalized_idx\"",
+   "ok": true
+  },
+  {
+   "code": "C02",
+   "title": "Deux bases actives pour un client",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23505 duplicate key value violates unique constraint \"tenant_databases_tenant_id_idx\"",
+   "ok": true
+  },
+  {
+   "code": "C03",
+   "title": "Même clé d'idempotence utilisée deux fois",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23505 duplicate key value violates unique constraint \"provisioning_jobs_idempotency_key_idx\"",
+   "ok": true
+  },
+  {
+   "code": "C04",
+   "title": "Deux clients revendiquent le même nom d'hôte",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23505 duplicate key value violates unique constraint \"tenant_domains_hostname_idx\"",
+   "ok": true
+  },
+  {
+   "code": "C05",
+   "title": "Domaine principal non vérifié",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"tenant_domains\" violates check constraint \"tenant_domains_check\"",
+   "ok": true
+  },
+  {
+   "code": "C06",
+   "title": "Couleur contenant du CSS libre",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"tenant_branding\" violates check constraint \"tenant_branding_check\"",
+   "ok": true
+  },
+  {
+   "code": "C07",
+   "title": "Adhésion à un client inexistant",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23503 insert or update on table \"tenant_memberships\" violates foreign key constraint \"tenant_memberships_tenant_id_f",
+   "ok": true
+  },
+  {
+   "code": "C08",
+   "title": "Deux sous-domaines identiques à la casse près",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23505 duplicate key value violates unique constraint \"tenants_lower_idx\"",
+   "ok": true
+  }
+ ],
+ "bench": {
+  "PUB1": {
+   "value": "96000",
+   "timing": 9330.803
+  },
+  "FORK": {
+   "value": "true",
+   "timing": 4838.36
+  },
+  "PUB2": {
+   "value": "96000/0/3",
+   "timing": 2862.995
+  },
+  "CONF": {
+   "value": "2",
+   "timing": 0.739
+  }
+ }
+}
