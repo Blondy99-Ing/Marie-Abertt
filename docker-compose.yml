@@ -1,0 +1,9 @@
+name: eduplan-front
+
+services:
+  front:
+    build: ./front
+    image: eduplan-front
+    ports:
+      - "127.0.0.1:${FRONT_PORT:-3200}:3100"
+    mem_limit: 256m
