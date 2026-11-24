@@ -1,5 +1,17 @@
 name: eduplan-backend
 
+x-env: &env
+  POSTGRES_HOST: db
+  POSTGRES_USER: eduplan
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-eduplan_dev}
+  POSTGRES_DB: eduplan_control
+  REDIS_URL: redis://redis:6379/0
+  # valeur de développement : à remplacer avant tout déploiement
+  EDUPLAN_SECRET_KEY: ${EDUPLAN_SECRET_KEY:-dev-only-change-me-0123456789abcdefghijkl}
+  EDUPLAN_CONTROL_HOSTS: control.localhost
+  EDUPLAN_BASE_DOMAIN: localhost
+  EDUPLAN_CORS_ORIGINS: ${EDUPLAN_CORS_ORIGINS:-http://localhost:3200}
+
 services:
   db:
     image: postgres:18-alpine
@@ -9,38 +21,91 @@ services:
       POSTGRES_DB: eduplan_control
     volumes:
       - dbdata:/var/lib/postgresql
-      - ./docs/conception/sql:/schema:ro
-      - ./backend/docker/init-db.sh:/docker-entrypoint-initdb.d/10-eduplan.sh:ro
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
     healthcheck:
-      # TCP obligatoire : pendant l'initialisation, le serveur n'écoute que sur le socket local
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U eduplan -d eduplan_tenant"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U eduplan -d eduplan_control"]
       interval: 3s
       timeout: 3s
       retries: 40
     mem_limit: 512m
 
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    mem_limit: 128m
+
+  # applique les migrations de la base centrale, puis de chaque client
+  migrate:
+    build: ./backend
+    image: eduplan-backend
+    environment: *env
+    command: ["sh", "-c", "python manage.py migrate --noinput && python manage.py migrate_tenants"]
+    volumes: ["secrets:/secrets"]
+    depends_on:
+      db: {condition: service_healthy}
+
+  api:
+    image: eduplan-backend
+    environment: *env
+    volumes: ["secrets:/secrets"]
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+    mem_limit: 768m
+
+  worker:
+    image: eduplan-backend
+    environment: *env
+    volumes: ["secrets:/secrets"]
+    # un calcul à la fois : le solveur utilise déjà plusieurs cœurs
+    command: ["celery", "-A", "eduplan_api", "worker", "--concurrency", "1", "--loglevel", "INFO"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    mem_limit: 3g
+
   # docker compose run --rm solver solve demo --time 30 --group GL2-1
   solver:
     profiles: ["tools"]
-    build: ./backend
-    image: eduplan-solver
-    environment:
-      EDUPLAN_TENANT_DSN: postgresql://eduplan:${POSTGRES_PASSWORD:-eduplan_dev}@db:5432/eduplan_tenant
+    image: eduplan-backend
+    environment: *env
+    entrypoint: ["eduplan-solver"]
+    command: ["solve", "demo", "--time", "20"]
     depends_on:
-      db:
-        condition: service_healthy
+      db: {condition: service_healthy}
     mem_limit: 3g
 
   # docker compose run --rm tests
   tests:
     profiles: ["tools"]
-    build: ./backend
-    image: eduplan-solver
+    image: eduplan-backend
+    environment:
+      <<: *env
+      EDUPLAN_TEST: "1"
+      EDUPLAN_SECRETS_DIR: /tmp
+      EDUPLAN_LOGIN_RATE: 1000/min
+      EDUPLAN_LOGIN_IP_RATE: 1000/min
     entrypoint: ["pytest", "-q"]
     command: []
+    volumes:
+      - ./docs/conception:/reference:ro
+    depends_on:
+      db: {condition: service_healthy}
     mem_limit: 3g
 
 volumes:
   dbdata:
+  secrets:

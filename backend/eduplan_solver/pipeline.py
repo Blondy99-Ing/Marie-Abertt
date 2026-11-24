@@ -1,23 +1,17 @@
-"""Chaîne complète sur la base cliente 4.0 : données de démonstration, lecture, calcul, enregistrement, publication."""
+"""Échanges entre le solveur et la base cliente : jeu fictif, lecture d'une campagne, enregistrement des versions."""
 from __future__ import annotations
 
 import hashlib
 import json
-import os
-import time
 import uuid
 from collections import defaultdict
-from dataclasses import asdict
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 import psycopg
 from psycopg.types.json import Jsonb
 
 from . import datasets
-from .diagnose import diagnose
-from .model import Busy, Calendar, Demand, Instance, Proposal, Room, Teacher, Window, check_references, hhmm
-from .solver import proposals
-from .verify import verify
+from .model import Busy, Calendar, Demand, Instance, Proposal, Room, Teacher, Window, check_references, dump, hhmm
 
 NS = uuid.UUID("5f0c6f0e-8a55-4d0e-9a3e-6f1d1c7c4a40")
 ACTOR = uuid.uuid5(NS, "planificateur")
@@ -28,19 +22,31 @@ def u(x: str) -> uuid.UUID:
 
 
 # ── données de démonstration ─────────────────────────────────────
-def seed(cur: psycopg.Cursor) -> None:
+def seed(cur: psycopg.Cursor, actor: uuid.UUID = ACTOR, base: bool = True, shift_weeks: int = 0) -> None:
+    """base=False : la racine, les paramètres, les rôles et les contraintes existent déjà (client provisionné)."""
     data = datasets.demo()
+    if shift_weeks:  # décalage entier de semaines : l'alternance A/B et les fermetures gardent leur place
+        def move(d: str) -> str:
+            return (date.fromisoformat(d) + timedelta(weeks=shift_weeks)).isoformat()
+
+        data["meta"]["period"] = [move(d) for d in data["meta"]["period"]]
+        data["meta"]["closed"] = [[move(a), move(b)] for a, b in data["meta"]["closed"]]
     tz = data["meta"]["timezone"]
     start, end = data["meta"]["period"]
 
     def ins(table: str, **kw):
         cur.execute(f"INSERT INTO {table} ({', '.join(kw)}) VALUES ({', '.join(['%s'] * len(kw))})", list(kw.values()))
 
-    ins("organization_node_types", id=u("nt"), code="groupe", label="Groupe", category="mixed")
-    ins("organization_nodes", id=u("root"), node_type_id=u("nt"), code="GMA", name="Groupe Marie-Albert", is_root=True)
-    ins("tenant_settings", tenant_id=u("tenant"), root_node_id=u("root"), timezone=tz)
-    ins("roles", id=u("resp"), code="responsable", label="Responsable pédagogique")
-    ins("roles", id=u("dir"), code="direction", label="Direction académique")
+    if base:
+        ins("organization_node_types", id=u("nt"), code="groupe", label="Groupe", category="mixed")
+        ins("organization_nodes", id=u("root"), node_type_id=u("nt"), code="GMA", name="Groupe Marie-Albert", is_root=True)
+        ins("tenant_settings", tenant_id=u("tenant"), root_node_id=u("root"), timezone=tz)
+        ins("roles", id=u("resp"), code="responsable", label="Responsable pédagogique")
+        ins("roles", id=u("dir"), code="direction", label="Direction académique")
+        root = u("root")
+    else:
+        cur.execute("SELECT id FROM organization_nodes WHERE is_root")
+        root = cur.fetchone()[0]
     ins("academic_years", id=u("y"), code="2026-2027", starts_on="2026-10-01", ends_on="2027-07-31")
     ins("academic_terms", id=u("s1"), academic_year_id=u("y"), code="S1", label="Semestre 1", starts_on=start, ends_on=end)
     for m, n in (("CM", "Cours magistral"), ("TD", "Travaux dirigés"), ("TP", "Travaux pratiques")):
@@ -64,7 +70,7 @@ def seed(cur: psycopg.Cursor) -> None:
         for d, a, b, w in t.get("preferences", []):
             ins("teacher_preferences", teacher_id=u(t["id"]), weekday=d, time_start=a, time_end=b, weight=w)
     # calendrier : les trous entre créneaux sont les pauses
-    ins("calendar_policies", id=u("cal"), scope_node_id=u("root"), name="Calendrier général", valid_from=start, timezone=tz)
+    ins("calendar_policies", id=u("cal"), scope_node_id=root, name="Calendrier général", valid_from=start, timezone=tz)
     for i, (d, a, b) in enumerate(data["calendar"]["windows"]):
         ins("calendar_time_slots", policy_id=u("cal"), weekday=d, start_time=a, end_time=b, slot_kind="teaching", label=f"Créneau {i % 5 + 1}")
     for a, b in data["meta"]["closed"]:
@@ -74,12 +80,12 @@ def seed(cur: psycopg.Cursor) -> None:
     for i, lv in enumerate(("L1", "L2", "L3"), 1):
         ins("academic_levels", id=u(lv), code=lv, label=f"Licence {i}", sort_order=i)
     for p, n in (("GL", "Génie logiciel"), ("RT", "Réseaux et télécoms")):
-        ins("programs", id=u("p" + p), owner_node_id=u("root"), code=p, name=n)
+        ins("programs", id=u("p" + p), owner_node_id=root, code=p, name=n)
         ins("program_versions", id=u("pv" + p), program_id=u("p" + p), version_no=1)
     for c, (p, lv, sem) in cohorts.items():
         ins("curriculum_semesters", id=u("sem" + c), program_version_id=u("pv" + p), semester_no=sem, label=f"S{sem}", level_id=u(lv))
         ins("curriculum_units", id=u("ue" + c), curriculum_semester_id=u("sem" + c), code="UE1", title="Enseignements")
-        ins("cohorts", id=u("co" + c), owner_node_id=u("root"), academic_year_id=u("y"), program_version_id=u("pv" + p), level_id=u(lv), code=c, label=f"{lv} {p}")
+        ins("cohorts", id=u("co" + c), owner_node_id=root, academic_year_id=u("y"), program_version_id=u("pv" + p), level_id=u(lv), code=c, label=f"{lv} {p}")
         ins("curriculum_term_offerings", id=u("of" + c), cohort_id=u("co" + c), curriculum_semester_id=u("sem" + c), academic_term_id=u("s1"), program_version_id=u("pv" + p), level_id=u(lv), academic_year_id=u("y"), status="open")
     for g, n in data["groups"].items():
         ins("atomic_groups", id=u("g" + g), cohort_id=u("co" + g.split("-")[0]), code=g, size_estimate=n)
@@ -102,7 +108,9 @@ def seed(cur: psycopg.Cursor) -> None:
             if once(f"cc{code}{c}"):
                 ins("curriculum_courses", id=u(f"cc{code}{c}"), unit_id=u("ue" + c), course_id=u("c" + code))
             if once(f"rq{code}{c}{m}"):
-                ins("course_requirements", id=u(f"rq{code}{c}{m}"), curriculum_course_id=u(f"cc{code}{c}"), modality_id=u("m" + m), required_minutes=d["minutes"], room_type_id=u("rt" + m))
+                ins("course_requirements", id=u(f"rq{code}{c}{m}"), curriculum_course_id=u(f"cc{code}{c}"), modality_id=u("m" + m), required_minutes=d["minutes"])
+                for rt in d["room_types"]:
+                    ins("requirement_room_types", course_requirement_id=u(f"rq{code}{c}{m}"), room_type_id=u("rt" + rt))
                 for e, q in d.get("equipment", {}).items():
                     ins("requirement_equipment", course_requirement_id=u(f"rq{code}{c}{m}"), equipment_id=u("e" + e), min_quantity=q)
         tg = "+".join(d["groups"])
@@ -116,12 +124,12 @@ def seed(cur: psycopg.Cursor) -> None:
             ins("demand_coverages", demand_id=did, offering_id=u("of" + c), course_requirement_id=u(f"rq{code}{c}{m}"))
         ins("teaching_demand_groups", demand_id=did, teaching_group_id=u("tg" + tg))
         for t in d["teachers"]:
-            ins("teaching_assignments", demand_id=did, teacher_id=u(t), assigned_minutes=d["minutes"], status="confirmed", assigned_by=ACTOR)
+            ins("teaching_assignments", demand_id=did, teacher_id=u(t), assigned_minutes=d["minutes"], status="confirmed", assigned_by=actor)
         cur.execute("UPDATE teaching_demands SET status = 'ready' WHERE id = %s", (did,))
     cur.execute("UPDATE program_versions SET status = 'published', published_at = now()")
-    for code, strength in (("demand_unplaced", "hard"), ("resource_overlap", "hard")):
+    for code, strength in (("demand_unplaced", "hard"), ("resource_overlap", "hard")) if base else ():
         ins("constraint_definitions", code=code, default_strength=strength, engine_version="1")
-    ins("planning_campaigns", id=u("camp"), name="Emplois du temps, semestre 1", kind="term", period_id=u("per"), owner_node_id=u("root"), created_by=ACTOR)
+    ins("planning_campaigns", id=u("camp"), name="Emplois du temps, semestre 1", kind="term", period_id=u("per"), owner_node_id=root, created_by=actor)
     for c in cohorts:
         ins("planning_scopes", campaign_id=u("camp"), cohort_id=u("co" + c))
     cur.execute("INSERT INTO planning_campaign_groups(campaign_id, atomic_group_id) SELECT %s, a.id FROM atomic_groups a JOIN planning_scopes s ON s.cohort_id = a.cohort_id WHERE s.campaign_id = %s", (u("camp"), u("camp")))
@@ -159,8 +167,10 @@ def read_instance(cur: psycopg.Cursor, campaign: uuid.UUID, step: int = 15) -> I
 
     cur.execute("SELECT weekday, start_time, end_time FROM calendar_time_slots WHERE policy_id = %s AND slot_kind = 'teaching'", (policy,))
     cal = Calendar(step, [Window(d, mn(a), mn(b)) for d, a, b in cur.fetchall()], teaching_weeks(cur, start, end, tz))
-    cur.execute("SELECT g.id, g.size_estimate FROM planning_campaign_groups x JOIN atomic_groups g ON g.id = x.atomic_group_id WHERE x.campaign_id = %s", (campaign,))
-    groups = {str(i): n for i, n in cur.fetchall()}
+    cur.execute("SELECT g.id, g.size_estimate, c.max_daily_minutes FROM planning_campaign_groups x JOIN atomic_groups g ON g.id = x.atomic_group_id JOIN cohorts c ON c.id = g.cohort_id WHERE x.campaign_id = %s", (campaign,))
+    rows = cur.fetchall()
+    groups = {str(i): n for i, n, _ in rows}
+    daily = {str(i): m for i, _, m in rows}
 
     cur.execute("SELECT t.id, concat_ws(' ', t.title, t.last_name, t.first_name), w.max_daily_minutes, w.max_weekly_minutes FROM teachers t LEFT JOIN LATERAL (SELECT * FROM teacher_workload_policies p WHERE p.teacher_id = t.id AND p.valid_from <= %s ORDER BY valid_from DESC LIMIT 1) w ON true WHERE t.status = 'active'", (start,))
     teachers = {str(i): Teacher(str(i), n, None, [], d or 480, w or 1500) for i, n, d, w in cur.fetchall()}
@@ -185,16 +195,22 @@ def read_instance(cur: psycopg.Cursor, campaign: uuid.UUID, step: int = 15) -> I
 
     demands: dict[str, Demand] = {}
     cur.execute("""
-        SELECT d.id, c.name || ' (' || m.code || ')', m.code, d.required_minutes, d.min_session_minutes, d.max_session_minutes, m.requires_room, o.code,
+        SELECT d.id, c.name || ' (' || m.code || ')', m.code, d.required_minutes, d.min_session_minutes, d.max_session_minutes, m.requires_room,
+          (SELECT array_agg(y.code) FROM demand_room_types x JOIN room_types y ON y.id = x.room_type_id WHERE x.demand_id = d.id),
           (SELECT array_agg(DISTINCT gm.atomic_group_id::text) FROM teaching_demand_groups g JOIN teaching_group_members gm USING (teaching_group_id) WHERE g.demand_id = d.id),
           (SELECT array_agg(a.teacher_id::text) FROM teaching_assignments a WHERE a.demand_id = d.id AND a.status = 'confirmed'),
-          (SELECT array_agg(DISTINCT y.code) FROM demand_coverages v JOIN course_requirements q ON q.id = v.course_requirement_id JOIN room_types y ON y.id = q.room_type_id WHERE v.demand_id = d.id),
+          (SELECT jsonb_agg(k.t) FROM (SELECT jsonb_agg(y.code) t FROM demand_coverages v JOIN requirement_room_types x ON x.course_requirement_id = v.course_requirement_id JOIN room_types y ON y.id = x.room_type_id WHERE v.demand_id = d.id GROUP BY v.course_requirement_id) k),
           (SELECT jsonb_object_agg(k.code, k.q) FROM (SELECT e.code, max(x.min_quantity) q FROM demand_coverages v JOIN requirement_equipment x ON x.course_requirement_id = v.course_requirement_id JOIN equipment_types e ON e.id = x.equipment_id WHERE v.demand_id = d.id GROUP BY 1) k)
-        FROM teaching_demands d JOIN courses c ON c.id = d.course_id JOIN teaching_modalities m ON m.id = d.modality_id LEFT JOIN room_types o ON o.id = d.room_type_id
+        FROM teaching_demands d JOIN courses c ON c.id = d.course_id JOIN teaching_modalities m ON m.id = d.modality_id
         WHERE d.planning_period_id = %s AND d.status = 'ready'""", (period,))
     for i, label, m, total, lo, hi, room, override, gs, ts, types, eq in cur.fetchall():
+        types, eq = (json.loads(x) if isinstance(x, str) else x for x in (types, eq))  # Django renvoie le JSON en texte
         if set(gs) <= set(groups):
-            demands[str(i)] = Demand(str(i), label, m, total, lo, hi, sorted(gs), sorted(ts or []), [override] if override else sorted(types or []), eq or {}, room)
+            # cours mutualisé : un type de salle doit convenir à toutes les exigences qui en précisent
+            common = set.intersection(*map(set, types)) if types else set()
+            if types and not common:
+                common = {"(types incompatibles entre maquettes)"}
+            demands[str(i)] = Demand(str(i), label, m, total, lo, hi, sorted(gs), sorted(ts or []), sorted(override) if override else sorted(common), eq or {}, room)
 
     # occupations officielles des autres campagnes, ramenées à la semaine type (prudent : toute occupation bloque son créneau)
     cur.execute("""
@@ -206,18 +222,28 @@ def read_instance(cur: psycopg.Cursor, campaign: uuid.UUID, step: int = 15) -> I
         GROUP BY 1, 2, 3, 4, 5, 6""", {"tz": tz, "a": start, "e": end, "c": campaign})
     names = {"teacher": teachers, "room": rooms, "atomic_group": groups}
     busy = [Busy("group" if k == "atomic_group" else k, i, Window(d, mn(a), mn(b)), "AB"[p]) for k, i, d, a, b, p in cur.fetchall() if i in names[k]]
-    inst = Instance("Base cliente", cal, groups, teachers, rooms, demands, travel, [], busy, 480, {"start": start, "end": end, "timezone": tz, "policy": policy})
+    inst = Instance("Base cliente", cal, groups, teachers, rooms, demands, travel, [], busy, 480, daily, {"start": start.isoformat(), "end": end.isoformat(), "timezone": tz, "policy": str(policy)})
     check_references(inst)
     return inst
 
 
 # ── enregistrement ───────────────────────────────────────────────
-def store(cur: psycopg.Cursor, inst: Instance, campaign: uuid.UUID, props: list[Proposal], limit: int) -> list[uuid.UUID]:
-    snap = {"demands": {k: asdict(v) for k, v in inst.demands.items()}, "groups": inst.groups, "weeks": inst.calendar.weeks, "step": inst.calendar.step}
+def create_run(cur: psycopg.Cursor, inst: Instance, campaign: uuid.UUID, limit: int, actor: uuid.UUID, key: str | None = None) -> uuid.UUID:
+    snap = dump(inst)
     digest = hashlib.sha256(json.dumps(snap, sort_keys=True).encode()).hexdigest()
     run = uuid.uuid4()
-    cur.execute("INSERT INTO planning_runs(id, campaign_id, idempotency_key, input_snapshot, input_hash, model_version, status, time_limit_seconds, started_at, finished_at, requested_by) VALUES (%s,%s,%s,%s,%s,'cp-sat-proto-1',%s,%s,now(),now(),%s)",
-                (run, campaign, str(run), Jsonb(snap), digest, "optimal" if all(p.status == "optimal" for p in props) else "feasible", limit, ACTOR))
+    cur.execute("INSERT INTO planning_runs(id, campaign_id, idempotency_key, input_snapshot, input_hash, model_version, status, time_limit_seconds, requested_by) VALUES (%s,%s,%s,%s,%s,'cp-sat-proto-1','queued',%s,%s)",
+                (run, campaign, key or str(run), Jsonb(snap), digest, limit, actor))
+    return run
+
+
+def finish_run(cur: psycopg.Cursor, run: uuid.UUID, props: list[Proposal], diagnostic: list[dict]) -> None:
+    status = "infeasible" if not props else "optimal" if all(p.status == "optimal" for p in props) else "feasible"
+    cur.execute("UPDATE planning_runs SET status = %s, finished_at = now(), diagnostic = %s, updated_at = now() WHERE id = %s", (status, Jsonb({"findings": diagnostic}), run))
+
+
+def store(cur: psycopg.Cursor, inst: Instance, campaign: uuid.UUID, props: list[Proposal], run: uuid.UUID, actor: uuid.UUID = ACTOR) -> list[uuid.UUID]:
+    start, end = date.fromisoformat(inst.meta["start"]), date.fromisoformat(inst.meta["end"])
     cur.execute("SELECT COALESCE(max(version_no), 0) FROM timetable_versions WHERE campaign_id = %s", (campaign,))
     no = cur.fetchone()[0]
     cur.execute("SELECT id FROM timetable_versions WHERE campaign_id = %s AND state = 'published'", (campaign,))
@@ -226,30 +252,30 @@ def store(cur: psycopg.Cursor, inst: Instance, campaign: uuid.UUID, props: list[
     res = dict(cur.fetchall())
     cur.execute("SELECT g.demand_id::text, array_agg(g.teaching_group_id) FROM teaching_demand_groups g GROUP BY 1")
     tgs = dict(cur.fetchall())
-    cur.execute("SELECT COALESCE(range_agg(tstzrange(starts_at, ends_at)), '{}') FROM calendar_exceptions WHERE policy_id = %s AND kind <> 'opening'", (inst.meta["policy"],))
+    cur.execute("SELECT COALESCE(range_agg(tstzrange(starts_at, ends_at)), '{}')::text FROM calendar_exceptions WHERE policy_id = %s AND kind <> 'opening'", (inst.meta["policy"],))
     closed = cur.fetchone()[0]
-    monday = inst.meta["start"] - timedelta(days=inst.meta["start"].isoweekday() - 1)
+    monday = start - timedelta(days=start.isoweekday() - 1)
     out = []
     for p in props:
         no += 1
         ver = uuid.uuid4()
         out.append(ver)
         cur.execute("INSERT INTO timetable_versions(id, campaign_id, version_no, label, run_id, based_on_version_id, objective_value, coverage, created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                    (ver, campaign, no, f"Proposition {p.profile}", run, based, p.objective, Jsonb({"unplaced_minutes_per_cycle": p.unplaced, "soft": p.soft}), ACTOR))
+                    (ver, campaign, no, f"Proposition {p.profile}", run, based, p.objective, Jsonb({"unplaced_minutes_per_cycle": p.unplaced, "soft": p.soft}), actor))
         series, sg, sr = [], [], []
         dated: dict[str, list] = defaultdict(list)
         for x in p.sessions:
             sid = uuid.uuid4()
             biweekly = x.parity != "AB" and inst.calendar.cycle_weeks == 2
             anchor = monday + timedelta(days=7 if x.parity == "B" else 0)
-            series.append((sid, ver, x.demand, "weekly", 2 if biweekly else 1, anchor, x.day, inst.meta["start"], inst.meta["end"], hhmm(x.start), x.duration, inst.meta["timezone"], x.locked))
+            series.append((sid, ver, x.demand, "weekly", 2 if biweekly else 1, anchor, x.day, start, end, hhmm(x.start), x.duration, inst.meta["timezone"], x.locked))
             sg += [(sid, g) for g in tgs[x.demand]]
             sr += [(sid, res[t], "lead" if i == 0 else "assistant") for i, t in enumerate(inst.demands[x.demand].teachers)] + ([(sid, res[x.room], "room")] if x.room else [])
         cur.executemany("INSERT INTO session_series(id, version_id, demand_id, frequency, week_interval, anchor_date, weekday, starts_on, ends_on, local_start_time, duration_minutes, timezone, is_locked) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", series)
         cur.executemany("INSERT INTO series_groups VALUES (%s,%s)", sg)
         cur.executemany("INSERT INTO series_resources VALUES (%s,%s,%s)", sr)
         # dates réelles, hors fermetures, arrêtées dès que le volume du besoin est atteint
-        cur.execute("SELECT s.demand_id::text, s.id, x.starts_at, x.ends_at, s.duration_minutes FROM session_series s CROSS JOIN LATERAL expand_series(s.id, %s) x WHERE s.version_id = %s ORDER BY x.starts_at, s.id", (closed, ver))
+        cur.execute("SELECT s.demand_id::text, s.id, x.starts_at, x.ends_at, s.duration_minutes FROM session_series s CROSS JOIN LATERAL expand_series(s.id, %s::tstzmultirange) x WHERE s.version_id = %s ORDER BY x.starts_at, s.id", (closed, ver))
         for d, sid, a, b, dur in cur.fetchall():
             if sum(z[3] for z in dated[d]) < inst.demands[d].minutes:
                 dated[d].append((sid, a, b, dur))
@@ -266,71 +292,3 @@ def store(cur: psycopg.Cursor, inst: Instance, campaign: uuid.UUID, props: list[
         for d, m in p.unplaced.items():
             cur.execute("INSERT INTO planning_conflicts(version_id, run_id, demand_id, constraint_code, severity, source, details) VALUES (%s,%s,%s,'demand_unplaced','error','solver',%s)", (ver, run, d, Jsonb({"minutes_per_cycle": m, "reasons": p.reasons.get(d, [])})))
     return out
-
-
-def approve_and_publish(cur: psycopg.Cursor, ver: uuid.UUID, now: datetime | None = None):
-    cur.execute("UPDATE timetable_versions SET state = 'submitted' WHERE id = %s", (ver,))
-    for i, role in enumerate(("resp", "dir"), 1):
-        cur.execute("INSERT INTO approval_steps(version_id, step_order, role_id, decision, decided_by, decided_at) VALUES (%s,%s,%s,'approved',%s,now())", (ver, i, u(role), u("decideur" + role)))
-    cur.execute("UPDATE timetable_versions SET state = 'approved' WHERE id = %s", (ver,))
-    # la période de démonstration a déjà commencé : la date de référence est le début de la campagne
-    cur.execute("SELECT kept_count, released_count, added_count FROM publish_version(%s, %s, %s)", (ver, ACTOR, now))
-    return cur.fetchone()
-
-
-def run(dsn: str | None, limit: float, workers: int) -> int:
-    dsn = dsn or os.environ["EDUPLAN_TENANT_DSN"]
-    with psycopg.connect(dsn) as cx, cx.cursor() as cur:
-        cur.execute("SELECT EXISTS (SELECT 1 FROM tenant_settings)")
-        if cur.fetchone()[0]:
-            print("Base déjà initialisée. Pour repartir de zéro : docker compose down -v")
-            return 2
-        seed(cur)
-        cx.commit()
-        camp = u("camp")
-        inst = read_instance(cur, camp)
-        print(f"1. Lecture : {len(inst.demands)} besoins, {len(inst.groups)} groupes, {len(inst.teachers)} enseignants, {len(inst.rooms)} salles, {inst.calendar.weeks} semaines")
-        bad = [x for x in diagnose(inst) if x.severity == "error"]
-        for x in bad:
-            print("   bloquant :", x.message)
-        t = time.perf_counter()
-        props = proposals(inst, limit, workers)
-        for p in props:
-            errs = verify(inst, p)
-            print(f"2. Calcul {p.profile} : {p.status}, {len(p.sessions)} séances par cycle, {len(p.unplaced)} besoin(s) incomplet(s), {len(errs)} violation(s)")
-            if errs:
-                print("\n".join(errs[:10]))
-                return 1
-        print(f"   {time.perf_counter() - t:.0f} s au total")
-        vers = store(cur, inst, camp, props, int(limit))
-        cx.commit()
-        cur.execute("SELECT v.version_no, v.label, count(o.id) FROM timetable_versions v JOIN course_occurrences o ON o.version_id = v.id GROUP BY 1, 2 ORDER BY 1")
-        for n, lab, c in cur.fetchall():
-            print(f"3. Version {n} enregistrée ({lab}) : {c} séances datées")
-        now = datetime.combine(inst.meta["start"], datetime.min.time()).astimezone()
-        k, r, a = approve_and_publish(cur, vers[0], now)
-        cx.commit()
-        print(f"4. Publiée : {a} réservations officielles ajoutées")
-        # relecture indépendante, en SQL
-        checks = {
-            "besoins dont le volume publié est insuffisant": """SELECT count(*) FROM teaching_demands d WHERE (SELECT COALESCE(sum(extract(epoch FROM o.ends_at - o.starts_at) / 60), 0) FROM session_identities s JOIN course_occurrences o ON o.session_id = s.id WHERE s.demand_id = d.id AND o.version_id = %(v)s) < d.required_minutes""",
-            "chevauchements dans le registre": "SELECT count(*) FROM active_resource_reservations a JOIN active_resource_reservations b ON a.resource_id = b.resource_id AND a.id < b.id AND a.occupied_range && b.occupied_range WHERE a.status = 'active' AND b.status = 'active'",
-            "séances un jour de fermeture": "SELECT count(*) FROM course_occurrences o JOIN calendar_exceptions x ON tstzrange(x.starts_at, x.ends_at) && tstzrange(o.starts_at, o.ends_at) WHERE o.version_id = %(v)s",
-            "salles trop petites": """SELECT count(*) FROM course_occurrences o JOIN occurrence_resources r ON r.occurrence_id = o.id AND r.role = 'room' JOIN schedulable_resources s ON s.id = r.resource_id JOIN rooms m ON m.id = s.room_id
-                WHERE o.version_id = %(v)s AND m.capacity < (SELECT sum(a.size_estimate) FROM occurrence_groups g JOIN teaching_group_members gm USING (teaching_group_id) JOIN atomic_groups a ON a.id = gm.atomic_group_id WHERE g.occurrence_id = o.id)""",
-        }
-        fail = 0
-        for label, sql in checks.items():
-            cur.execute(sql, {"v": vers[0]})
-            n = cur.fetchone()[0]
-            fail += n
-            print(f"5. Contrôle SQL, {label} : {n}")
-        try:
-            approve_and_publish(cur, vers[1], now)
-            print("6. ERREUR : une proposition périmée a été publiée")
-            fail += 1
-        except psycopg.errors.RaiseException as ex:
-            cx.rollback()
-            print(f"6. Publier la 2e proposition est refusé : {str(ex).splitlines()[0]}")
-    print("RÉUSSI" if not fail else f"ÉCHEC ({fail})")
-    return 1 if fail else 0

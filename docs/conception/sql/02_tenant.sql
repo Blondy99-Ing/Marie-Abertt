@@ -1,4 +1,4 @@
--- EduPlan 4.0 : base tenant. Fichier généré par source/build_sql.py ; modifier schema.dsl.
+-- EduPlan 4.1 : base tenant. Fichier généré par source/build_sql.py ; modifier schema.dsl.
 
 BEGIN;
 
@@ -254,9 +254,14 @@ CREATE TABLE course_requirements (
   curriculum_course_id uuid NOT NULL,
   modality_id uuid NOT NULL,
   required_minutes integer NOT NULL CHECK (required_minutes >0),
-  room_type_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
+);
+-- Types de salle acceptés par une exigence ; aucun = tous.
+CREATE TABLE requirement_room_types (
+  course_requirement_id uuid NOT NULL,
+  room_type_id uuid NOT NULL,
+  PRIMARY KEY (course_requirement_id, room_type_id)
 );
 -- Équipements exigés.
 CREATE TABLE requirement_equipment (
@@ -275,6 +280,7 @@ CREATE TABLE cohorts (
   code varchar(60) NOT NULL,
   label varchar(150) NOT NULL,
   estimated_size integer NOT NULL DEFAULT 0 CHECK (estimated_size >=0),
+  max_daily_minutes integer NOT NULL DEFAULT 480 CHECK (max_daily_minutes between 60 and 1440),
   UNIQUE (id, program_version_id, level_id),
   UNIQUE (id, academic_year_id),
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -337,11 +343,16 @@ CREATE TABLE teaching_demands (
   required_minutes integer NOT NULL CHECK (required_minutes >0),
   min_session_minutes integer NOT NULL CHECK (min_session_minutes >0),
   max_session_minutes integer NOT NULL,
-  room_type_id uuid,
   status varchar(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'ready', 'blocked', 'completed')),
   CHECK (min_session_minutes <= max_session_minutes AND max_session_minutes <= required_minutes),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
+);
+-- Types de salle propres à un besoin ; remplacent ceux de la maquette.
+CREATE TABLE demand_room_types (
+  demand_id uuid NOT NULL,
+  room_type_id uuid NOT NULL,
+  PRIMARY KEY (demand_id, room_type_id)
 );
 -- Ouvertures et exigences couvertes ; plusieurs pour un cours mutualisé.
 CREATE TABLE demand_coverages (
@@ -962,7 +973,8 @@ ALTER TABLE curriculum_courses ADD FOREIGN KEY (unit_id) REFERENCES curriculum_u
 ALTER TABLE curriculum_courses ADD FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE RESTRICT;
 ALTER TABLE course_requirements ADD FOREIGN KEY (curriculum_course_id) REFERENCES curriculum_courses(id) ON DELETE CASCADE;
 ALTER TABLE course_requirements ADD FOREIGN KEY (modality_id) REFERENCES teaching_modalities(id) ON DELETE RESTRICT;
-ALTER TABLE course_requirements ADD FOREIGN KEY (room_type_id) REFERENCES room_types(id) ON DELETE RESTRICT;
+ALTER TABLE requirement_room_types ADD FOREIGN KEY (course_requirement_id) REFERENCES course_requirements(id) ON DELETE CASCADE;
+ALTER TABLE requirement_room_types ADD FOREIGN KEY (room_type_id) REFERENCES room_types(id) ON DELETE RESTRICT;
 ALTER TABLE requirement_equipment ADD FOREIGN KEY (course_requirement_id) REFERENCES course_requirements(id) ON DELETE CASCADE;
 ALTER TABLE requirement_equipment ADD FOREIGN KEY (equipment_id) REFERENCES equipment_types(id) ON DELETE RESTRICT;
 ALTER TABLE cohorts ADD FOREIGN KEY (owner_node_id) REFERENCES organization_nodes(id) ON DELETE RESTRICT;
@@ -976,7 +988,8 @@ ALTER TABLE student_group_access ADD FOREIGN KEY (atomic_group_id) REFERENCES at
 ALTER TABLE teaching_demands ADD FOREIGN KEY (planning_period_id) REFERENCES planning_periods(id) ON DELETE RESTRICT;
 ALTER TABLE teaching_demands ADD FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE RESTRICT;
 ALTER TABLE teaching_demands ADD FOREIGN KEY (modality_id) REFERENCES teaching_modalities(id) ON DELETE RESTRICT;
-ALTER TABLE teaching_demands ADD FOREIGN KEY (room_type_id) REFERENCES room_types(id) ON DELETE RESTRICT;
+ALTER TABLE demand_room_types ADD FOREIGN KEY (demand_id) REFERENCES teaching_demands(id) ON DELETE CASCADE;
+ALTER TABLE demand_room_types ADD FOREIGN KEY (room_type_id) REFERENCES room_types(id) ON DELETE RESTRICT;
 ALTER TABLE demand_coverages ADD FOREIGN KEY (demand_id) REFERENCES teaching_demands(id) ON DELETE CASCADE;
 ALTER TABLE demand_coverages ADD FOREIGN KEY (offering_id) REFERENCES curriculum_term_offerings(id) ON DELETE RESTRICT;
 ALTER TABLE demand_coverages ADD FOREIGN KEY (course_requirement_id) REFERENCES course_requirements(id) ON DELETE RESTRICT;
@@ -1085,7 +1098,7 @@ CREATE INDEX ON programs (owner_node_id);
 CREATE INDEX ON curriculum_semesters (level_id);
 CREATE INDEX ON curriculum_courses (course_id);
 CREATE INDEX ON course_requirements (modality_id);
-CREATE INDEX ON course_requirements (room_type_id);
+CREATE INDEX ON requirement_room_types (room_type_id);
 CREATE INDEX ON requirement_equipment (equipment_id);
 CREATE INDEX ON cohorts (owner_node_id);
 CREATE INDEX ON cohorts (program_version_id);
@@ -1097,8 +1110,8 @@ CREATE INDEX ON student_group_access (atomic_group_id);
 CREATE INDEX ON teaching_demands (planning_period_id, status);
 CREATE INDEX ON teaching_demands (course_id);
 CREATE INDEX ON teaching_demands (modality_id);
-CREATE INDEX ON teaching_demands (room_type_id);
 CREATE INDEX ON teaching_demands (phase_id);
+CREATE INDEX ON demand_room_types (room_type_id);
 CREATE INDEX ON demand_coverages (offering_id);
 CREATE INDEX ON demand_coverages (course_requirement_id);
 CREATE INDEX ON teaching_demand_groups (teaching_group_id);
@@ -1167,7 +1180,7 @@ CREATE INDEX ON approval_steps (role_id);
 CREATE INDEX ON publication_events (version_id);
 CREATE INDEX ON publication_events (previous_version_id);
 
--- EduPlan 4.0 : règles que de simples contraintes ne peuvent pas exprimer (base tenant).
+-- EduPlan 4.1 : règles que de simples contraintes ne peuvent pas exprimer (base tenant).
 
 -- R1. Une ressource réservable est créée avec l'enseignant, la salle ou le groupe élémentaire.
 CREATE FUNCTION trg_create_resource() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -1248,7 +1261,7 @@ BEGIN
 END $$;
 CREATE TRIGGER program_versions_state BEFORE UPDATE OR DELETE ON program_versions FOR EACH ROW EXECUTE FUNCTION trg_program_version_state();
 DO $$ DECLARE t text; BEGIN
-  FOREACH t IN ARRAY ARRAY['curriculum_semesters','curriculum_units','curriculum_courses','course_requirements','requirement_equipment'] LOOP
+  FOREACH t IN ARRAY ARRAY['curriculum_semesters','curriculum_units','curriculum_courses','course_requirements','requirement_equipment','requirement_room_types'] LOOP
     EXECUTE format('CREATE TRIGGER %I BEFORE INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION trg_program_frozen()', t||'_frozen', t);
   END LOOP; END $$;
 

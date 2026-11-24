@@ -59,7 +59,7 @@ def verify(inst: Instance, prop: Proposal) -> list[str]:
                     err.append(f"{kind} {rid} semaine {p} : {need} min de trajet, {b.start - a.end} disponibles")
         if kind == "room":
             continue
-        cap = inst.teachers[rid].max_daily if kind == "teacher" else inst.group_max_daily
+        cap = inst.teachers[rid].max_daily if kind == "teacher" else inst.daily_cap(rid)
         per_day = defaultdict(int)
         for w, _ in lst:
             per_day[w.day] += w.end - w.start

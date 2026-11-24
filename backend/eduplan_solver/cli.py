@@ -1,4 +1,4 @@
-"""Ligne de commande : diagnose, solve, bench, seed, pipeline."""
+"""Ligne de commande : diagnose, solve, bench."""
 from __future__ import annotations
 
 import argparse
@@ -70,10 +70,6 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--time", type=float, default=120)
     q.add_argument("--workers", type=int, default=4)
     q.add_argument("--cases", nargs="+", default=["demo", "synth:8", "synth:20", "synth:40"])
-    q = sub.add_parser("pipeline", help="jeu démo -> base -> calcul -> versions -> approbation -> publication")
-    q.add_argument("--dsn", default=None)
-    q.add_argument("--time", type=float, default=30)
-    q.add_argument("--workers", type=int, default=4)
     o = a.parse_args(argv)
 
     if o.cmd == "diagnose":
@@ -104,9 +100,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(c, "| infaisable")
                 continue
             print(f"{c} | {len(inst.groups)} | {len(inst.teachers)} | {len(inst.rooms)} | {len(inst.demands)} | {len(p.sessions)} | {p.status} | {sum(p.unplaced.values())} | {'oui' if p.placed_optimal else 'non'} | {p.placed_seconds:.0f} | {time.perf_counter() - t:.0f} | {mem:.0f} | {len(verify(inst, p))}", flush=True)
-        return 0
-    from .pipeline import run
-    return run(o.dsn, o.time, o.workers)
+    return 0
 
 
 if __name__ == "__main__":

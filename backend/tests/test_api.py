@@ -1,0 +1,593 @@
+"""API de bout en bout, sur de vraies bases PostgreSQL."""
+import io
+import os
+import re
+import sys
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+pytestmark = pytest.mark.skipif(os.environ.get("EDUPLAN_TEST") != "1", reason="PostgreSQL requis : docker compose run --rm tests")
+from conftest import PW, Api, join  # noqa: E402
+
+
+def sql(world, query, params=None, slug="marie-albert", owner=True):
+    from control import provisioning
+    from control.models import TenantDatabase
+    with provisioning.admin_connection(TenantDatabase.objects.get(tenant_id=world[slug]["id"]).database_name) as cx:
+        cur = cx.execute(query, params)
+        return cur.fetchall() if cur.description else None
+
+
+# ── plateforme et isolation ──────────────────────────────────────
+def test_provisionnement_idempotent(world):
+    p = world["platform"]
+    again = p.post("tenants", {"name": "x", "slug": "marie-albert", "admin_email": "a@b.cd", "idempotency_key": "create-marie-albert"}, ok=200)
+    assert again["id"] == world["marie-albert"]["id"] and again["job"]["attempts"] == 1
+    assert p.post("tenants", {"name": "x", "slug": "autre", "admin_email": "a@b.cd", "idempotency_key": "create-marie-albert"}, ok=409)["code"] == "idempotency"
+    assert p.post("tenants", {"name": "x", "slug": "marie-albert", "admin_email": "a@b.cd", "idempotency_key": "k2"}, ok=409)["code"] == "duplicate"
+    for bad in ("Majuscule", "control", "-x", "a b"):
+        p.post("tenants", {"name": "x", "slug": bad, "admin_email": "a@b.cd", "idempotency_key": "k3"}, ok=400)
+
+
+def test_reprise_apres_panne(platform, monkeypatch):
+    from control import provisioning
+    from control.models import ProvisioningJob, TenantDatabase
+    real = provisioning.seed
+
+    def seed(t):
+        raise RuntimeError("panne")
+
+    monkeypatch.setattr(provisioning, "seed", seed)
+    t = platform.post("tenants", {"name": "Panne", "slug": "panne", "admin_email": "a@panne.test", "idempotency_key": "panne"}, ok=202)
+    assert t["status"] == "provisioning" and t["job"]["state"] == "retryable" and t["job"]["step"] == "seed" and "panne" not in (t["job"]["failure"] or "")
+    assert Api("panne.localhost").get("branding", ok=404)["code"] == "unknown_host"
+    monkeypatch.setattr(provisioning, "seed", real)
+    platform.post(f"tenants/{t['id']}/retry", ok=202)
+    assert platform.get(f"tenants/{t['id']}")["status"] == "ready"
+    assert ProvisioningJob.objects.filter(tenant_id=t["id"]).count() == 1 and TenantDatabase.objects.filter(tenant_id=t["id"]).count() == 1
+    assert Api("panne.localhost").get("branding")["name"] == "Panne"
+
+
+def test_schema_migre_identique_a_la_reference(world):
+    from django.apps import apps
+    cols = {(t, c) for t, c in sql(world, "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> 'django_migrations'")}
+    mod = {(m._meta.db_table, f.column) for m in apps.get_app_config("tenant").get_models() for f in m._meta.concrete_fields if f.column}
+    assert cols == mod
+    here = os.path.join(os.path.dirname(__file__), "..")
+    for app, f in (("control", "01_control"), ("tenant", "02_tenant")):
+        ref = open(f"/reference/sql/{f}.sql", encoding="utf-8").read().replace("\nBEGIN;\n", "\n", 1).rstrip().removesuffix("COMMIT;").rstrip()
+        assert open(os.path.join(here, app, "migrations", "0001_schema_4_1.sql"), encoding="utf-8").read().rstrip() == ref
+
+
+def test_modeles_generes_a_jour():
+    sys.path.insert(0, "/reference/source")
+    from build_sql import load
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+    import gen_models
+    for db, tables in load().items():
+        path = os.path.join(os.path.dirname(__file__), "..", "control" if db == "control" else "tenant", "models.py")
+        assert open(path, encoding="utf-8").read() == gen_models.generate(db, tables)
+
+
+def test_hote_inconnu_et_routes_separees(world):
+    assert Api("inconnu.localhost").get("branding", ok=404)["code"] == "unknown_host"
+    world["admin"].get("/control/v1/tenants", ok=404)
+    Api("control.localhost").get("/api/v1/teachers", ok=404)
+    assert world["admin"].get("/api/v1/branding")["name"] == "Groupe Marie-Albert"
+
+
+def test_jeton_d_un_client_sans_valeur_chez_un_autre(world):
+    a = Api(world["other_host"])
+    a.access = world["admin"].access
+    a.get("teachers", ok=401)
+    c = Api("control.localhost")
+    c.access = world["admin"].access
+    c.get("tenants", ok=401)
+    s = Api(world["host"])
+    s.access = world["platform"].access
+    s.get("teachers", ok=401)
+    # un jeton de rafraîchissement n'est pas un jeton d'accès, et un jeton falsifié est refusé
+    r = Api(world["host"])
+    r.access = world["admin"].refresh
+    r.get("me", ok=401)
+    r.access = world["admin"].access[:-3] + "abc"
+    r.get("me", ok=401)
+    import jwt
+    r.access = jwt.encode({"sub": world["admin"].get("me")["id"], "aud": world["marie-albert"]["id"], "typ": "access", "exp": 9999999999}, "", algorithm="none")
+    r.get("me", ok=401)
+
+
+def test_donnees_etanches(world):
+    assert world["admin"].get("teachers")["count"] == 9
+    assert world["other"].get("teachers")["count"] == 0
+    t = world["admin"].get("teachers")["results"][0]["id"]
+    world["other"].get(f"teachers/{t}", ok=404)
+    world["other"].patch(f"teachers/{t}", {"grade": "x"}, ok=404)
+
+
+def test_compte_sql_du_client_limite(world):
+    import psycopg
+    from django.conf import settings
+
+    from control import secrets, tenancy
+    from control.models import TenantDatabase
+    d = settings.DATABASES["default"]
+    a, b = (TenantDatabase.objects.get(tenant_id=world[s]["id"]) for s in ("marie-albert", "voisin"))
+    cred = {"host": d["HOST"], "port": d["PORT"], "user": tenancy.role_name(a.database_name), "password": secrets.read(a.secret_ref)}
+    for db in (b.database_name, d["NAME"]):
+        if db == d["NAME"]:
+            continue
+        with pytest.raises(psycopg.OperationalError, match="permission denied"):
+            psycopg.connect(dbname=db, **cred)
+    with psycopg.connect(dbname=a.database_name, autocommit=True, **cred) as cx:
+        for q in ("INSERT INTO active_resource_reservations(resource_id, occupied_range) SELECT id, '[2030-01-01,2030-01-02)' FROM schedulable_resources LIMIT 1", "DELETE FROM django_migrations", "DELETE FROM tenant_audit_events", "CREATE TABLE x(i int)", "ALTER TABLE rooms DISABLE TRIGGER ALL"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                cx.execute(q)
+
+
+def test_base_centrale_inaccessible_aux_clients(world):
+    import psycopg
+    from django.conf import settings
+
+    from control import secrets, tenancy
+    from control.models import TenantDatabase
+    d, a = settings.DATABASES["default"], TenantDatabase.objects.get(tenant_id=world["marie-albert"]["id"])
+    with pytest.raises(psycopg.OperationalError, match="permission denied"):
+        psycopg.connect(host=d["HOST"], port=d["PORT"], dbname=d["NAME"], user=tenancy.role_name(a.database_name), password=secrets.read(a.secret_ref))
+
+
+def test_suspension(world):
+    p, i = world["platform"], world["voisin"]["id"]
+    p.post(f"tenants/{i}/suspend", ok=200)
+    assert world["other"].get("me", ok=403)["code"] == "suspended"
+    p.post(f"tenants/{i}/suspend", ok=409)
+    p.post(f"tenants/{i}/resume", ok=200)
+    world["other"].get("me")
+
+
+# ── connexion, invitations, droits ───────────────────────────────
+def test_connexion(world):
+    a = Api(world["host"])
+    for e, p in (("admin@marie-albert.test", "faux"), ("inconnu@x.test", PW), ("admin@voisin.test", PW), ("super@eduplan.test", PW)):
+        assert a.post("auth/login", {"email": e, "password": p}, ok=401)["message"] == "Identifiants incorrects."
+    a.get("me", ok=401)
+    n = a.post("auth/refresh", {"refresh": world["admin"].refresh}, ok=200)
+    a.access = n["access"]
+    assert a.get("me")["email"] == "admin@marie-albert.test"
+    a.post("auth/refresh", {"refresh": world["admin"].access}, ok=401)
+
+
+def test_limite_de_tentatives(world, monkeypatch):
+    from control.views import LoginThrottle
+    monkeypatch.setattr(LoginThrottle, "get_rate", lambda self: "3/min")
+    a = Api(world["host"])
+    for _ in range(3):
+        a.post("auth/login", {"email": "force@brute.test", "password": "x"}, ok=401)
+    a.post("auth/login", {"email": "force@brute.test", "password": "x"}, ok=429)
+
+
+def test_invitation_a_usage_unique_et_mot_de_passe(world):
+    ad = world["admin"]
+    tok = ad.post("invitations", {"email": "Nouveau@Test.fr", "role": "planificateur"})["token"]
+    a = Api(world["host"])
+    a.post("auth/accept", {"token": tok, "password": "court"}, ok=422)
+    Api(world["other_host"]).post("auth/accept", {"token": tok, "password": PW}, ok=422)
+    a.post("auth/accept", {"token": tok, "password": PW})
+    a.post("auth/accept", {"token": tok, "password": PW}, ok=422)
+    # compte existant invité ailleurs : le mot de passe n'est pas remplaçable par l'invitation
+    tok = world["other"].post("invitations", {"email": "nouveau@test.fr", "role": "planificateur"})["token"]
+    Api(world["other_host"]).post("auth/accept", {"token": tok, "password": "Autre-mot-2026!"}, ok=403)
+    Api(world["other_host"]).post("auth/accept", {"token": tok, "password": PW})
+    assert Api(world["host"], "nouveau@test.fr").get("me")["tenant"] == "marie-albert"
+    from control.models import TenantInvitation
+    assert not TenantInvitation.objects.filter(token_hash=tok).exists()
+
+
+def test_droits_par_sous_arbre(world):
+    ad = world["admin"]
+    root = next(n for n in ad.get("nodes")["results"] if n["is_root"])
+    fac = ad.post("nodes", {"parent": root["id"], "node_type": root["node_type"], "code": "FSC", "name": "Faculté"})
+    dep = ad.post("nodes", {"parent": fac["id"], "node_type": root["node_type"], "code": "INF", "name": "Informatique"})
+    autre = ad.post("nodes", {"parent": root["id"], "node_type": root["node_type"], "code": "DRT", "name": "Droit"})
+    r = join(world, world["host"], "resp@test.fr", "responsable_unite", fac["id"])
+    assert {n["code"] for n in r.get("nodes")["results"]} == {"FSC", "INF"}
+    r.get(f"nodes/{autre['id']}", ok=404)
+    p = r.post("programs", {"owner_node": dep["id"], "code": "P-INF", "name": "Info"})
+    assert r.post("programs", {"owner_node": autre["id"], "code": "P-DRT", "name": "Droit"}, ok=403)["code"] == "forbidden"
+    assert ad.get("programs", code="P-DRT")["count"] == 0  # la création refusée est annulée
+    r.patch(f"programs/{p['id']}", {"owner_node": autre["id"]}, ok=403)
+    assert ad.get(f"programs/{p['id']}")["owner_node"] == dep["id"]
+    # référentiel commun : lecture permise, écriture réservée au droit global
+    assert r.get("courses")["count"] > 0
+    r.post("courses", {"code": "X", "name": "X"}, ok=403)
+    r.get("audit-events", ok=403)
+    world["fac"], world["dep"], world["autre"], world["root"] = fac, dep, autre, root
+
+
+def test_pas_d_escalade_de_droits(world):
+    ad = world["admin"]
+    role = ad.post("roles", {"code": "delegue", "label": "Délégué", "permissions": ["users.manage", "organization.read"]})
+    assert sorted(role["permissions"]) == ["organization.read", "users.manage"]
+    d = join(world, world["host"], "delegue@test.fr", "delegue", world["fac"]["id"])
+    assert d.post("invitations", {"email": "z@z.fr", "role": "admin"}, ok=403)["code"] in ("forbidden", "escalation")
+    assert d.post("invitations", {"email": "z@z.fr", "role": "planificateur", "node": world["fac"]["id"]}, ok=403)["code"] == "escalation"
+    d.post("invitations", {"email": "z@z.fr", "role": "delegue", "node": world["autre"]["id"]}, ok=403)
+    d.post("invitations", {"email": "z@z.fr", "role": "delegue", "node": world["dep"]["id"]})
+    d.patch(f"roles/{role['id']}", {"permissions": ["planning.publish"]}, ok=403)
+    sysrole = ad.get("roles", code="enseignant")["results"][0]
+    ad.patch(f"roles/{sysrole['id']}", {"permissions": ["users.manage"]}, ok=422)
+
+
+def test_revocation_immediate(world):
+    u = join(world, world["host"], "parti@test.fr", "planificateur")
+    me = u.get("me")["id"]
+    world["admin"].post(f"members/{me}/revoke", ok=204)
+    u.get("me", ok=401)
+    Api(world["host"]).post("auth/refresh", {"refresh": u.refresh}, ok=401)
+    assert world["admin"].post(f"members/{world['admin'].get('me')['id']}/revoke", ok=422)["code"] == "self"
+
+
+# ── référentiels ─────────────────────────────────────────────────
+def test_arbre(world):
+    ad, fac, dep, root = world["admin"], world["fac"], world["dep"], world["root"]
+    assert "Cycle" in ad.post(f"nodes/{fac['id']}/move", {"parent": dep["id"], "row_version": 1}, ok=422)["message"]
+    assert ad.post(f"nodes/{dep['id']}/move", {"parent": root["id"], "row_version": 99}, ok=409)["code"] == "stale"
+    assert ad.post(f"nodes/{root['id']}/move", {"parent": fac["id"], "row_version": 1}, ok=422)["code"] == "root"
+    ad.post(f"nodes/{root['id']}/archive", {"row_version": 1}, ok=422)
+    ad.post(f"nodes/{fac['id']}/archive", {"row_version": 1}, ok=422)
+    ad.post("nodes", {"parent": root["id"], "node_type": root["node_type"], "code": "fsc", "name": "doublon"}, ok=409)
+    ad.post("nodes", {"node_type": root["node_type"], "code": "R2", "name": "racine 2"}, ok=422)
+    assert ad.patch(f"nodes/{dep['id']}", {"name": "Dépt info", "row_version": 1})["row_version"] == 2
+    ad.patch(f"nodes/{dep['id']}", {"name": "x", "row_version": 1}, ok=409)
+    ad.delete(f"nodes/{dep['id']}", ok=405)
+    assert ad.get("audit-events", action="create")["count"] > 0
+
+
+def test_salles_et_enseignants(world):
+    ad = world["admin"]
+    fl, rt = ad.get("floors")["results"][0]["id"], ad.get("room-types", code="TP")["results"][0]["id"]
+    eq = ad.get("equipment-types", code="pc")["results"][0]["id"]
+    r = ad.post("rooms", {"floor": fl, "room_type": rt, "code": "NEW", "capacity": 10, "equipment": [{"equipment": eq, "quantity": 5}]})
+    assert r["equipment"] == [{"equipment": eq, "quantity": 5}]
+    assert ad.patch(f"rooms/{r['id']}", {"equipment": []})["equipment"] == []
+    ad.post("rooms", {"floor": fl, "room_type": rt, "code": "new", "capacity": 10}, ok=409)
+    ad.post("rooms", {"floor": fl, "room_type": rt, "code": "Z", "capacity": 0}, ok=400)
+    ad.post("rooms", {"floor": fl, "room_type": rt, "code": "Z", "capacity": 10, "equipment": [{"equipment": "pas-un-uuid"}]}, ok=422)
+    assert ad.get("rooms", code="Z")["count"] == 0
+    assert sql(world, "SELECT count(*) FROM schedulable_resources WHERE room_id = %s", (r["id"],)) == [(1,)]
+    ad.delete(f"rooms/{r['id']}")
+    ad.get("rooms", inconnu="1", ok=422)
+    ad.get("rooms", limit="abc", ok=422)
+    ad.get("rooms/pas-un-uuid", ok=404)
+
+
+def test_maquette_publiee_figee(world):
+    ad = world["admin"]
+    q = ad.get("requirements")["results"][0]
+    assert "publiée" in ad.patch(f"requirements/{q['id']}", {"required_minutes": 60}, ok=422)["message"]
+    assert "publiée" in ad.patch(f"requirements/{q['id']}", {"room_types": []}, ok=422)["message"]
+    assert ad.get(f"requirements/{q['id']}") == q
+    p = ad.post("programs", {"owner_node": world["root"]["id"], "code": "VIDE", "name": "Vide"})
+    v = ad.post("program-versions", {"program": p["id"], "version_no": 1})
+    assert v["status"] == "draft"
+    assert ad.post(f"program-versions/{v['id']}/publish", ok=422)["code"] == "incomplete"
+
+
+def test_import_excel(world):
+    import openpyxl
+    ad = world["admin"]
+
+    def xlsx(rows, head=("matricule", "nom", "prenom", "email")):
+        wb, b = openpyxl.Workbook(), io.BytesIO()
+        for r in (head, *rows):
+            wb.active.append(list(r))
+        wb.save(b)
+        b.seek(0)
+        b.name = "f.xlsx"
+        return b
+
+    def send(f, mode="atomic", ok=201):
+        return ad.post("imports", {"type": "teachers", "mode": mode, "file": f}, ok=ok, fmt="multipart")
+
+    n = ad.get("teachers")["count"]
+    j = send(xlsx([("E1", "Abena", "Paul", "a@b.fr"), ("E1", "Bis", "X", ""), ("", "Sans", "Code", "")]))
+    assert (j["valid"], j["rejected"]) == (1, 2) and ad.get("teachers")["count"] == n
+    assert ad.post(f"imports/{j['id']}/apply", ok=422)["code"] == "rejected"
+    f = [("E1", "Abena", "Paul", "a@b.fr"), ("E2", "Biya", "Anne", "mauvais")]
+    j = send(xlsx(f), "partial")
+    r = ad.post(f"imports/{j['id']}/apply", ok=200)
+    assert (r["valid"], r["rejected"]) == (1, 1) and ad.get("teachers")["count"] == n + 1
+    ad.post(f"imports/{j['id']}/apply", ok=409)
+    assert send(xlsx([("E9", "x")], ("matricule", "nom")), ok=422)["code"] == "columns"
+    bad = io.BytesIO(b"pas un fichier excel")
+    bad.name = "x.xlsx"
+    assert send(bad, ok=422)["code"] == "file"
+    world["other"].get(f"imports/{j['id']}", ok=404)
+
+
+# ── planification de bout en bout ────────────────────────────────
+@pytest.fixture(scope="module")
+def plan(world):
+    """Campagne calculée : trois propositions en brouillon."""
+    ad = world["admin"]
+    camp = ad.get("campaigns")["results"][0]["id"]
+    assert ad.post(f"campaigns/{camp}/freeze", ok=200)["groups"] == 6
+    d = ad.get(f"campaigns/{camp}/diagnostic")
+    assert d["blocking"] == 0 and d["demands"] == 69 and d["weeks"] == 14
+    r = ad.post(f"campaigns/{camp}/runs", {"idempotency_key": "r1", "time_limit": 60}, ok=202)
+    r = ad.get(f"runs/{r['id']}")
+    assert r["status"] in ("feasible", "optimal") and len(r["versions"]) == 3, r
+    assert ad.post(f"campaigns/{camp}/runs", {"idempotency_key": "r1"}, ok=200)["id"] == r["id"]
+    return {"camp": camp, "v": [v["id"] for v in r["versions"]], "resp": join(world, world["host"], "r1@test.fr", "responsable"), "dir": join(world, world["host"], "d1@test.fr", "direction"), "pl": join(world, world["host"], "pl@test.fr", "planificateur")}
+
+
+def approve(plan, version=None, change=None, ok=True):
+    for who in ("resp", "dir") if version else ("resp",):
+        q = [s for s in plan[who].get("approval-steps") if (s["version"] == version if version else s["change_request"] == change)]
+        plan[who].post(f"approval-steps/{q[0]['id']}/decide", {"decision": "approved"}, ok=200)
+
+
+def test_ajustement_et_conflits(world, plan):
+    pl, v = plan["pl"], plan["v"][1]
+    occ = pl.get(f"versions/{v}/occurrences", **{"from": "2026-11-02", "to": "2026-11-08"})
+    assert len(occ) > 30
+    a, b = occ[0], next(o for o in occ if o["starts_at"] != occ[0]["starts_at"] and {g["id"] for g in o["groups"]} & {g["id"] for g in occ[0]["groups"]})
+    r = pl.patch(f"occurrences/{b['id']}", {"starts_at": a["starts_at"]})
+    assert "resource_overlap" in {c["constraint_code"] for c in r["conflicts"]}
+    assert pl.post(f"versions/{v}/submit", ok=422)["code"] == "conflicts"
+    c = r["conflicts"][0]
+    assert plan["resp"].post(f"conflicts/{c['id']}/waive", {"reason": "x"}, ok=422)["code"] == "not_waivable"
+    r = pl.patch(f"occurrences/{b['id']}", {"starts_at": b["starts_at"], "ends_at": b["ends_at"]})
+    assert r["conflicts"] == []
+    pl.patch(f"occurrences/{b['id']}", {"starts_at": "2026-11-02T08:00:00"}, ok=422)
+    pl.patch(f"occurrences/{b['id']}", {"version": "x"}, ok=422)
+    # annuler une séance rend le besoin incomplet ; la dérogation motivée est réservée à l'approbateur
+    r = pl.patch(f"occurrences/{b['id']}", {"status": "cancelled"})
+    assert {c["constraint_code"] for c in r["conflicts"]} == {"demand_unplaced"}
+    c = r["conflicts"][0]["id"]
+    pl.post(f"conflicts/{c}/waive", {"reason": "x"}, ok=403)
+    plan["resp"].post(f"conflicts/{c}/waive", {"reason": ""}, ok=422)
+    plan["resp"].post(f"conflicts/{c}/waive", {"reason": "Séance remplacée par un devoir"}, ok=200)
+    assert [x for x in pl.post(f"versions/{v}/conflicts", ok=200) if x["resolved_at"] is None] == []
+    pl.patch(f"occurrences/{b['id']}", {"is_locked": True})
+    assert pl.patch(f"occurrences/{b['id']}", {"status": "planned"}, ok=409)["code"] == "locked"
+
+
+def test_circuit_d_approbation_et_publication(world, plan):
+    pl, v = plan["pl"], plan["v"][0]
+    pl.post(f"versions/{v}/publish", ok=403)
+    plan["dir"].post(f"versions/{v}/publish", ok=422)  # pas encore approuvée
+    pl.post(f"versions/{v}/submit", ok=200)
+    s2 = next(s for s in world["admin"].get(f"versions/{v}")["steps"] if s["step_order"] == 2)["id"]
+    assert plan["dir"].post(f"approval-steps/{s2}/decide", {"decision": "approved"}, ok=409)["code"] == "order"
+    s1 = plan["resp"].get("approval-steps")[0]["id"]
+    plan["dir"].post(f"approval-steps/{s1}/decide", {"decision": "approved"}, ok=403)
+    pl.post(f"approval-steps/{s1}/decide", {"decision": "approved"}, ok=403)
+    assert plan["resp"].post(f"approval-steps/{s1}/decide", {"decision": "rejected"}, ok=422)["code"] == "reason"
+    assert plan["resp"].post(f"approval-steps/{s1}/decide", {"decision": "rejected", "comment": "Trop de trous"}, ok=200)["target_state"] == "rejected"
+    pl.post(f"versions/{v}/reopen", ok=200)
+    pl.post(f"versions/{v}/submit", ok=200)
+    occ = pl.get(f"versions/{v}/occurrences", **{"from": "2026-11-02", "to": "2026-11-03"})[0]
+    assert pl.patch(f"occurrences/{occ['id']}", {"status": "cancelled"}, ok=409)["code"] == "state"
+    approve(plan, version=v)
+    # la période du jeu fictif a commencé : on décale l'horloge de la base en publiant au nom de la date de début
+    from control import provisioning
+    from control.models import TenantDatabase
+    with provisioning.admin_connection(TenantDatabase.objects.get(tenant_id=world["marie-albert"]["id"]).database_name) as cx:
+        k, r, a = cx.execute("SELECT kept_count, released_count, added_count FROM publish_version(%s, %s, '2026-11-01')", (v, "00000000-0000-0000-0000-000000000001")).fetchone()
+    assert (k, r) == (0, 0) and a > 2500
+    assert world["admin"].get(f"versions/{v}")["state"] == "published"
+    assert "publiée" in sql_error(world, "UPDATE course_occurrences SET starts_at = starts_at + interval '1 hour' WHERE version_id = %s", (v,))
+
+
+def sql_error(world, q, p):
+    import psycopg
+    with pytest.raises(psycopg.Error) as e:
+        sql(world, q, p)
+    return str(e.value)
+
+
+def test_publication_par_l_api_et_proposition_perimee(world, plan):
+    pl = plan["pl"]
+    pl.post(f"versions/{plan['v'][2]}/submit", ok=200)
+    approve(plan, version=plan["v"][2])
+    assert plan["dir"].post(f"versions/{plan['v'][2]}/publish", ok=409)["code"] == "stale"
+    new = pl.post(f"versions/{plan['v'][0]}/fork")["id"]
+    pl.post(f"versions/{new}/submit", ok=200)
+    approve(plan, version=new)
+    r = plan["dir"].post(f"versions/{new}/publish", ok=200)
+    assert r["added"] == r["released"] == 0 and r["kept"] > 2500
+    assert world["admin"].get(f"versions/{plan['v'][0]}")["state"] == "superseded"
+    plan["pub"] = new
+
+
+def test_controles_sql_apres_publication(world, plan):
+    checks = (
+        "SELECT count(*) FROM teaching_demands d WHERE d.status = 'ready' AND (SELECT COALESCE(sum(extract(epoch FROM o.ends_at - o.starts_at) / 60), 0) FROM session_identities s JOIN course_occurrences o ON o.session_id = s.id WHERE s.demand_id = d.id AND o.version_id = %(v)s) < d.required_minutes",
+        "SELECT count(*) FROM active_resource_reservations a JOIN active_resource_reservations b ON a.resource_id = b.resource_id AND a.id < b.id AND a.occupied_range && b.occupied_range WHERE a.status = 'active' AND b.status = 'active'",
+        "SELECT count(*) FROM course_occurrences o JOIN calendar_exceptions x ON tstzrange(x.starts_at, x.ends_at) && tstzrange(o.starts_at, o.ends_at) WHERE o.version_id = %(v)s",
+        "SELECT count(*) FROM version_resources(%(v)s) w LEFT JOIN active_resource_reservations a ON a.session_id = w.session_id AND a.resource_id = w.resource_id AND a.occupied_range = w.occupied_range AND a.status = 'active' WHERE a.id IS NULL",
+    )
+    for q in checks:
+        assert sql(world, q, {"v": plan["pub"]}) == [(0,)], q
+
+
+def test_planning_visible_selon_le_profil(world, plan):
+    ad = world["admin"]
+    win = {"from": "2026-11-30", "to": "2026-12-05"}
+    everything = ad.get("timetable", **win)
+    assert len(everything) > 50 and {o["version_id"] for o in everything} == {plan["pub"]}
+    # enseignant
+    t = next(x for x in ad.get("teachers")["results"] if x["last_name"] == "Ndongo")
+    te = join(world, world["host"], "ndongo@test.fr", "enseignant")
+    assert te.get("timetable", **win) == []
+    ad.patch(f"teachers/{t['id']}", {"global_user_id": te.get("me")["id"]})
+    mine = te.get("timetable", **win)
+    assert mine and all(t["id"] in [x["id"] for x in o["teachers"]] for o in mine)
+    other = next(x for x in ad.get("teachers")["results"] if x["last_name"] == "Mvondo")["id"]
+    assert te.get("timetable", teacher=other, **win) == []
+    te.get("teachers", ok=403)
+    te.get(f"versions/{plan['pub']}/occurrences", ok=403)
+    # apprenant
+    g = ad.get("atomic-groups", code="GL2-1")["results"][0]["id"]
+    st = join(world, world["host"], "etu@test.fr", "apprenant")
+    assert st.get("timetable", **win) == []
+    ad.post("student-access", {"global_user_id": st.get("me")["id"], "atomic_group": g, "valid_from": "2026-10-01"})
+    got = st.get("timetable", **win)
+    assert got and all(g in [x["id"] for x in o["groups"]] for o in got)
+    g2 = ad.get("atomic-groups", code="RT2-1")["results"][0]["id"]
+    assert all(g in [x["id"] for x in o["groups"]] for o in st.get("timetable", group=g2, **win))
+    st.get("demands", ok=403)
+    csv = ad.get("timetable.csv", **win).decode("utf-8-sig")
+    assert csv.startswith("Date;Début;Fin") and len(csv.splitlines()) == len(everything) + 1
+    ad.get("timetable", **{"from": "pas-une-date"}, ok=422)
+    world["te"], world["st"], world["t"] = te, st, t
+
+
+def test_disponibilites_par_l_enseignant(world, plan):
+    te = world["te"]
+    body = {"valid_from": "2026-10-01", "available": [{"weekday": 1, "start": "07:00", "end": "13:30"}, {"weekday": 2, "start": "07:00", "end": "18:15"}], "preferences": [{"weekday": 2, "start": "07:00", "end": "11:15", "weight": 5}]}
+    r = te.call("put", "me/availability", body, 200)
+    assert len(r["available"]) == 2 and r["preferences"][0]["weight"] == 5
+    te.call("put", "me/availability", {**body, "available": [*body["available"], {"weekday": 1, "start": "13:00", "end": "14:00"}]}, 400)
+    te.call("put", "me/availability", {**body, "available": [{"weekday": 1, "start": "10:00", "end": "09:00"}]}, 400)
+    assert len(te.get("me/availability")["available"]) == 2
+    world["st"].get("me/availability", ok=403)
+
+
+def test_absence(world, plan):
+    ad, te, t = world["admin"], world["te"], world["t"]
+    occ = next(o for o in te.get("timetable", **{"from": "2027-01-11", "to": "2027-01-31"}))
+    body = {"teacher": t["id"], "from": occ["starts_at"], "to": occ["ends_at"], "reason": "Maladie"}
+    other = next(x for x in ad.get("teachers")["results"] if x["last_name"] == "Mvondo")["id"]
+    te.post("resource-blocks", {**body, "teacher": other}, ok=403)
+    te.post("resource-blocks", {**body, "to": occ["starts_at"]}, ok=422)
+    b = te.post("resource-blocks", body)
+    assert b["state"] == "declared" and [x["session_id"] for x in b["impacted"]] == [occ["session_id"]]
+    te.post(f"resource-blocks/{b['id']}/activate", ok=403)
+    assert ad.post(f"resource-blocks/{b['id']}/activate", ok=409)["code"] == "impacted"
+    # demande d'annulation, approuvée, publiée, puis absence effective
+    c = te.post("change-requests", {"kind": "cancel", "session": occ["session_id"], "reason": "Maladie"})
+    plan["pl"].post(f"change-requests/{c['id']}/draft", ok=409)
+    approve(plan, change=c["id"])
+    # une absence non encore traitée n'empêche pas un changement sans rapport : simple avertissement
+    f = plan["pl"].post(f"versions/{plan['pub']}/fork")["id"]
+    assert {(x["constraint_code"], x["severity"]) for x in plan["pl"].post(f"versions/{f}/conflicts", ok=200)} == {("resource_blocked", "warning")}
+    plan["pl"].post(f"versions/{f}/submit", ok=200)
+    d = plan["pl"].post(f"change-requests/{c['id']}/draft")
+    assert {x["constraint_code"] for x in d["conflicts"]} == {"demand_unplaced"}
+    for x in d["conflicts"]:
+        plan["resp"].post(f"conflicts/{x['id']}/waive", {"reason": "Rattrapage prévu"}, ok=200)
+    plan["pl"].post(f"change-requests/{c['id']}/apply", {"version": d["version"]}, ok=409)
+    plan["pl"].post(f"versions/{d['version']}/submit", ok=200)
+    approve(plan, version=d["version"])
+    r = plan["dir"].post(f"versions/{d['version']}/publish", ok=200)
+    assert r["added"] == 0 and r["released"] == len(occ["teachers"]) + len(occ["rooms"]) + len(occ["groups"])
+    assert plan["pl"].post(f"change-requests/{c['id']}/apply", {"version": d["version"]}, ok=200)["status"] == "applied"
+    assert ad.post(f"resource-blocks/{b['id']}/activate", ok=200)["state"] == "active"
+    plan["pub"], world["cancelled"], world["block"] = d["version"], occ, b
+    # la dérogation suit la campagne : la version suivante n'a pas à la redemander
+    f = plan["pl"].post(f"versions/{plan['pub']}/fork")["id"]
+    assert plan["pl"].post(f"versions/{f}/conflicts", ok=200) == []
+
+
+def test_rattrapage(world, plan):
+    ad, te, occ = world["admin"], world["te"], world["cancelled"]
+    room = occ["rooms"][0]["id"]
+    sat = "2027-01-16T08:00:00+01:00"
+    end = (datetime.fromisoformat(sat) + (datetime.fromisoformat(occ["ends_at"]) - datetime.fromisoformat(occ["starts_at"]))).isoformat()
+    body = {"kind": "makeup", "demand": occ["demand_id"], "session": occ["session_id"], "reason": "Rattrapage", "proposed": {"starts_at": sat, "ends_at": end, "room": room, "teacher": world["t"]["id"]}}
+    te.post("change-requests", {**body, "proposed": {"starts_at": sat}}, ok=422)
+    world["st"].post("change-requests", body, ok=403)
+    c = te.post("change-requests", body)
+    approve(plan, change=c["id"])
+    d = plan["pl"].post(f"change-requests/{c['id']}/draft")
+    assert d["conflicts"] == []
+    plan["pl"].post(f"versions/{d['version']}/submit", ok=200)
+    approve(plan, version=d["version"])
+    r = plan["dir"].post(f"versions/{d['version']}/publish", ok=200)
+    assert r["released"] == 0 and r["added"] == 1 + 1 + len(occ["groups"])
+    assert sat[:10] in {o["starts_at"][:10] for o in te.get("timetable", **{"from": "2027-01-16", "to": "2027-01-16"})}
+    plan["pub"] = d["version"]
+
+
+def test_publication_refusee_sur_absence_declaree(world, plan):
+    ad, te, t = world["admin"], world["te"], world["t"]
+    occ = te.get("timetable", **{"from": "2027-01-25", "to": "2027-02-05"})[0]
+    new = plan["pl"].post(f"versions/{plan['pub']}/fork")["id"]
+    plan["pl"].post(f"versions/{new}/submit", ok=200)
+    approve(plan, version=new)
+    b = te.post("resource-blocks", {"teacher": t["id"], "from": "2027-02-05T07:00:00+01:00", "to": "2027-02-05T18:00:00+01:00", "reason": "Congrès"})
+    plan["dir"].post(f"versions/{new}/publish", ok=200)  # rien de nouveau sur cette plage
+    d = plan["pl"].post(f"versions/{new}/fork")["id"]
+    o = next(x for x in plan["pl"].get(f"versions/{d}/occurrences", teacher=t["id"], **{"from": occ["starts_at"][:10], "to": occ["starts_at"][:10]}))
+    r = plan["pl"].patch(f"occurrences/{o['id']}", {"starts_at": "2027-02-05T07:00:00+01:00"})
+    assert "resource_blocked" in {c["constraint_code"] for c in r["conflicts"]}
+    assert plan["pl"].post(f"versions/{d}/submit", ok=422)["code"] == "conflicts"
+    te.post(f"resource-blocks/{b['id']}/cancel", ok=200)
+    plan["pub"] = new
+
+
+def test_constat_et_passe_intouchable(world, plan):
+    te = world["te"]
+    past = te.get("timetable", **{"from": "2026-11-02", "to": "2026-11-15"})[0]
+    future = te.get("timetable", **{"from": "2027-02-01", "to": "2027-02-28"})[0]
+    assert datetime.fromisoformat(past["starts_at"]) < datetime.now(timezone.utc) < datetime.fromisoformat(future["starts_at"]) + timedelta(days=3650)
+    if datetime.fromisoformat(future["starts_at"]) > datetime.now(timezone.utc):
+        assert te.post(f"sessions/{future['session_id']}/execution", {"status": "delivered"}, ok=422)["code"] == "future"
+    world["st"].post(f"sessions/{past['session_id']}/execution", {"status": "delivered"}, ok=403)
+    te.post(f"sessions/{past['session_id']}/execution", {"status": "delivered"}, ok=200)
+    d = plan["pl"].post(f"versions/{plan['pub']}/fork")["id"]
+    o = next(x for x in plan["pl"].get(f"versions/{d}/occurrences", teacher=world["t"]["id"], **{"from": past["starts_at"][:10], "to": past["starts_at"][:10]}) if x["session_id"] == past["session_id"])
+    plan["pl"].patch(f"occurrences/{o['id']}", {"status": "cancelled"})
+    for c in plan["pl"].get(f"versions/{d}/conflicts"):
+        if c["resolved_at"] is None:
+            plan["resp"].post(f"conflicts/{c['id']}/waive", {"reason": "x"}, ok=200)
+    plan["pl"].post(f"versions/{d}/submit", ok=200)
+    approve(plan, version=d)
+    assert "passée" in plan["dir"].post(f"versions/{d}/publish", ok=422)["message"]
+    assert world["admin"].get(f"versions/{plan['pub']}")["state"] == "published"
+
+
+def test_calcul_defaillant_ne_reste_pas_en_cours(world, plan, monkeypatch):
+    from tenant import tasks
+    monkeypatch.setattr(tasks, "proposals", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boum")))
+    r = world["admin"].post(f"campaigns/{plan['camp']}/runs", {"idempotency_key": "r2"}, ok=202)
+    r = world["admin"].get(f"runs/{r['id']}")
+    assert r["status"] == "error" and r["versions"] == [] and "boum" not in str(r)
+    world["admin"].post(f"campaigns/{plan['camp']}/runs", {"idempotency_key": "r3", "time_limit": 99999}, ok=400)
+    world["te"].post(f"campaigns/{plan['camp']}/runs", {"idempotency_key": "r4"}, ok=403)
+
+
+def test_resultat_fautif_jamais_enregistre(world, plan, monkeypatch):
+    from tenant import tasks
+    monkeypatch.setattr(tasks, "verify", lambda *a: ["violation"])
+    r = world["admin"].post(f"campaigns/{plan['camp']}/runs", {"idempotency_key": "r5", "time_limit": 5, "profiles": ["equilibre"]}, ok=202)
+    r = world["admin"].get(f"runs/{r['id']}")
+    assert r["status"] == "error" and r["versions"] == []
+
+
+def test_documentation_openapi(world):
+    a = Api(world["host"])
+    a.c.credentials()
+    r = a.c.get("/api/v1/schema", HTTP_HOST=world["host"], HTTP_ACCEPT="application/vnd.oai.openapi+json")
+    assert r.status_code == 200 and len(re.findall(rb"/api/v1/", r.content)) > 80
+
+
+def test_toutes_les_routes_exigent_une_connexion(world):
+    """Aucune route oubliée : sans jeton, tout répond 401, sauf la liste blanche."""
+    from eduplan_api import urls_tenant
+    open_routes = {"auth/login", "auth/refresh", "auth/accept", "branding", "schema"}
+    u = "00000000-0000-0000-0000-000000000000"
+    a, n = Api(world["host"]), 0
+    for p in urls_tenant.api:
+        route = str(p.pattern)
+        if route in open_routes:
+            continue
+        path = re.sub(r"<[a-z]+:(\w+)>", lambda m: "x" if m[1] == "action" else u, route)
+        for method in ("get", "post", "patch", "delete"):
+            a.call(method, path)
+            assert a.last.status_code in (401, 405), (method, path, a.last.status_code)
+            n += a.last.status_code == 401
+    assert n > 200

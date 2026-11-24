@@ -123,11 +123,15 @@ class Instance:
     travel: dict[tuple[str, str], int] = field(default_factory=dict)
     locks: list[Lock] = field(default_factory=list)
     busy: list[Busy] = field(default_factory=list)
-    group_max_daily: int = 480
+    group_max_daily: int = 480  # défaut
+    group_daily: dict[str, int] = field(default_factory=dict)  # plafond propre à un groupe
     meta: dict[str, Any] = field(default_factory=dict)
 
     def size(self, d: Demand) -> int:
         return sum(self.groups[g] for g in d.groups)
+
+    def daily_cap(self, group: str) -> int:
+        return self.group_daily.get(group, self.group_max_daily)
 
     def travel_minutes(self, a: str, b: str) -> int:
         return 0 if a == b else self.travel.get((a, b), 0)
@@ -176,6 +180,25 @@ class Diagnostic:
     message: str
 
 
+def dump(inst: Instance) -> dict[str, Any]:
+    """Forme JSON relue par from_json : l'entrée d'un calcul est figée et rejouable."""
+    def win(w: Window) -> list:
+        return [w.day, hhmm(w.start), hhmm(w.end)]
+
+    return {
+        "name": inst.name,
+        "calendar": {"step": inst.calendar.step, "windows": [win(w) for w in inst.calendar.windows], "weeks": inst.calendar.weeks, "cycle_weeks": inst.calendar.cycle_weeks},
+        "groups": inst.groups,
+        "teachers": [{"id": t.id, "name": t.name, "available": None if t.available is None else [win(w) for w in t.available], "preferences": [[*win(w), x] for w, x in t.preferences], "max_daily": t.max_daily, "max_weekly": t.max_weekly} for t in inst.teachers.values()],
+        "rooms": [{"id": r.id, "name": r.name, "capacity": r.capacity, "type": r.type, "equipment": r.equipment, "zone": r.zone} for r in inst.rooms.values()],
+        "demands": [{"id": d.id, "label": d.label, "modality": d.modality, "minutes": d.minutes, "min_session": d.min_session, "max_session": d.max_session, "groups": d.groups, "teachers": d.teachers, "room_types": d.room_types, "equipment": d.equipment, "needs_room": d.needs_room} for d in inst.demands.values()],
+        "travel": [[a, b, m] for (a, b), m in inst.travel.items()],
+        "locks": [{"demand": x.demand, "day": x.day, "start": hhmm(x.start), "duration": x.duration, "room": x.room, "parity": x.parity} for x in inst.locks],
+        "busy": [{"kind": b.kind, "id": b.id, "window": win(b.window), "parity": b.parity} for b in inst.busy],
+        "group_max_daily": inst.group_max_daily, "group_daily": inst.group_daily, "meta": inst.meta,
+    }
+
+
 def _win(x: list) -> Window:
     return Window(int(x[0]), minutes(x[1]), minutes(x[2]))
 
@@ -195,6 +218,7 @@ def from_json(data: dict[str, Any]) -> Instance:
         locks=[Lock(x["demand"], x["day"], minutes(x["start"]), x["duration"], x.get("room"), x.get("parity", "AB")) for x in data.get("locks", [])],
         busy=[Busy(x["kind"], x["id"], _win(x["window"]), x.get("parity", "AB")) for x in data.get("busy", [])],
         group_max_daily=data.get("group_max_daily", 480),
+        group_daily=data.get("group_daily", {}),
         meta=data.get("meta", {}),
     )
     check_references(inst)

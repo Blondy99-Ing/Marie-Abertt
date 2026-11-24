@@ -1,12 +1,13 @@
 [project]
-name = "eduplan-solver"
-version = "0.1.0"
-description = "Prototype du solveur d'emplois du temps EduPlan (CP-SAT)"
+name = "eduplan-backend"
+version = "0.2.0"
+description = "API EduPlan (Django) et solveur d'emplois du temps (CP-SAT)"
 requires-python = ">=3.12"
-dependencies = ["ortools==9.12.4544", "psycopg[binary]==3.2.6"]
-
-[project.optional-dependencies]
-dev = ["pytest==8.3.5"]
+dependencies = [
+  "ortools==9.12.4544", "psycopg[binary]==3.2.6",
+  "Django==5.2.7", "djangorestframework==3.16.1", "drf-spectacular==0.28.0", "PyJWT==2.10.1",
+  "celery==5.5.3", "redis==5.2.1", "gunicorn==23.0.0", "openpyxl==3.1.5",
+]
 
 [project.scripts]
 eduplan-solver = "eduplan_solver.cli:main"
@@ -20,4 +21,5 @@ packages = ["eduplan_solver"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = [".", "tests"]
 addopts = "-p no:cacheprovider"

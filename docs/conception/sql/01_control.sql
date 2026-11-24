@@ -1,4 +1,4 @@
--- EduPlan 4.0 : base control. Fichier généré par source/build_sql.py ; modifier schema.dsl.
+-- EduPlan 4.1 : base control. Fichier généré par source/build_sql.py ; modifier schema.dsl.
 
 BEGIN;
 
@@ -46,6 +46,7 @@ CREATE TABLE users (
   email_normalized varchar(254) NOT NULL,
   password_hash text,
   is_active boolean NOT NULL DEFAULT true,
+  is_platform_admin boolean NOT NULL DEFAULT false,
   mfa_state varchar(16) NOT NULL DEFAULT 'disabled' CHECK (mfa_state IN ('disabled', 'enabled', 'required')),
   last_login_at timestamptz,
   CHECK (email_normalized = lower(email_normalized)),
@@ -69,6 +70,8 @@ CREATE TABLE tenant_invitations (
   email_normalized varchar(254) NOT NULL,
   token_hash char(64) NOT NULL,
   role_code varchar(80) NOT NULL,
+  scope_node_id uuid,
+  invited_by uuid,
   expires_at timestamptz NOT NULL,
   accepted_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -170,6 +173,7 @@ ALTER TABLE tenant_branding ADD FOREIGN KEY (tenant_id) REFERENCES tenants(id) O
 ALTER TABLE tenant_memberships ADD FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT;
 ALTER TABLE tenant_memberships ADD FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT;
 ALTER TABLE tenant_invitations ADD FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT;
+ALTER TABLE tenant_invitations ADD FOREIGN KEY (invited_by) REFERENCES users(id) ON DELETE RESTRICT;
 ALTER TABLE tenant_databases ADD FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT;
 ALTER TABLE tenant_databases ADD FOREIGN KEY (cluster_id) REFERENCES database_clusters(id) ON DELETE RESTRICT;
 ALTER TABLE tenant_module_entitlements ADD FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT;
@@ -186,6 +190,7 @@ ALTER TABLE control_audit_events ADD FOREIGN KEY (actor_user_id) REFERENCES user
 CREATE INDEX ON tenant_domains (tenant_id);
 CREATE INDEX ON tenant_memberships (user_id);
 CREATE INDEX ON tenant_invitations (tenant_id);
+CREATE INDEX ON tenant_invitations (invited_by);
 CREATE INDEX ON tenant_databases (tenant_id);
 CREATE INDEX ON tenant_module_entitlements (module_code);
 CREATE INDEX ON provisioning_jobs (state, tenant_id);

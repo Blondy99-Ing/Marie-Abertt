@@ -1,4 +1,4 @@
-"""Crée un PostgreSQL jetable, charge le schéma EduPlan 4.0, joue les tests et supprime tout.
+"""Crée un PostgreSQL jetable, charge le schéma EduPlan 4.1, joue les tests et supprime tout.
 
 Usage : python run_tests.py [--bench]     (PGBIN = dossier des binaires PostgreSQL, si besoin)
 """
@@ -79,7 +79,8 @@ DO $$ DECLARE p text; m text; BEGIN
     INSERT INTO curriculum_units(id, curriculum_semester_id, code, title) VALUES (u('ue'||p), u('S3'||p), 'UE1', 'UE1');
     INSERT INTO curriculum_courses(id, unit_id, course_id) VALUES (u('cc'||p), u('ue'||p), u('algo'));
     FOREACH m IN ARRAY ARRAY['CM','TD','TP'] LOOP
-      INSERT INTO course_requirements(id, curriculum_course_id, modality_id, required_minutes, room_type_id) VALUES (u('rq'||p||m), u('cc'||p), u(m), 1200, CASE m WHEN 'TP' THEN u('lab') END);
+      INSERT INTO course_requirements(id, curriculum_course_id, modality_id, required_minutes) VALUES (u('rq'||p||m), u('cc'||p), u(m), 1200);
+      IF m = 'TP' THEN INSERT INTO requirement_room_types VALUES (u('rq'||p||m), u('lab')); END IF;
     END LOOP;
     INSERT INTO cohorts(id, owner_node_id, academic_year_id, program_version_id, level_id, code, label) VALUES (u('co'||p), u('root'), u('y'), u('pv'||p), u('L2'), 'L2', 'L2 '||p);
     INSERT INTO curriculum_term_offerings(id, cohort_id, curriculum_semester_id, academic_term_id, program_version_id, level_id, academic_year_id) VALUES (u('of'||p), u('co'||p), u('S3'||p), u('t'), u('pv'||p), u('L2'), u('y'));
@@ -131,7 +132,7 @@ T = [
     ("T04b", "Phase hors de sa période", NO, "INSERT INTO planning_phases(period_id,name,starts_on,ends_on) VALUES (u('pi'),'X','2027-01-20','2027-01-30');"),
     ("T05a", "Besoin sans enseignant conservé et visible au diagnostic", OK, "PERFORM chk((SELECT count(*) FROM teaching_demands d WHERE NOT EXISTS (SELECT 1 FROM teaching_assignments a WHERE a.demand_id=d.id))=5,'diagnostic');"),
     ("T05b", "Publier une séance sans enseignant", NO, V1 + f"PERFORM occ('v1','s','dCM',{MON},ARRAY['L2'],NULL,'A');" + PUB),
-    ("T06", "TP exigeant laboratoire et vidéoprojecteur : une seule salle compatible", OK, "PERFORM chk((SELECT array_agg(r.code) FROM rooms r JOIN course_requirements q ON q.id=u('rqGLTP') WHERE r.room_type_id=q.room_type_id AND r.capacity>=30 AND NOT EXISTS (SELECT 1 FROM requirement_equipment e WHERE e.course_requirement_id=q.id AND NOT EXISTS (SELECT 1 FROM room_equipment x WHERE x.room_id=r.id AND x.equipment_id=e.equipment_id AND x.quantity>=e.min_quantity)))=ARRAY['LAB']::varchar[],'salles');"),
+    ("T06", "TP exigeant laboratoire et vidéoprojecteur : une seule salle compatible", OK, "PERFORM chk((SELECT array_agg(r.code) FROM rooms r JOIN course_requirements q ON q.id=u('rqGLTP') WHERE EXISTS (SELECT 1 FROM requirement_room_types t WHERE t.course_requirement_id=q.id AND t.room_type_id=r.room_type_id) AND r.capacity>=30 AND NOT EXISTS (SELECT 1 FROM requirement_equipment e WHERE e.course_requirement_id=q.id AND NOT EXISTS (SELECT 1 FROM room_equipment x WHERE x.room_id=r.id AND x.equipment_id=e.equipment_id AND x.quantity>=e.min_quantity)))=ARRAY['LAB']::varchar[],'salles');"),
     ("T07a", "Absence déclarée : publication d'un cours de cet enseignant", NO, BLK % ("t1", "absence", "declared") + V1 + CM + PUB),
     ("T07b", "Maintenance effective : publication dans cette salle", NO, BLK % ("A", "maintenance", "active") + V1 + CM + PUB),
     ("T07c", "Absence déclarée sur une séance déjà publiée : enregistrée", OK, V1 + CM + PUB + BLK % ("t1", "absence", "declared")),
@@ -192,6 +193,9 @@ T = [
     ("H23", "Placer dans une version la séance d'une autre campagne", NO, V1 + "PERFORM ver('w1',NULL,'cb'); " + f"PERFORM occ('w1','x','dTD2',{MON},ARRAY['RT'],'t3','A'); INSERT INTO course_occurrences(version_id,session_id,starts_at,ends_at) VALUES (u('v1'),u('x'),now(),now()+interval '1 hour');"),
     ("H24", "Effacer le journal d'audit", NO, "INSERT INTO tenant_audit_events(action,subject_type) VALUES ('x','x'); DELETE FROM tenant_audit_events;"),
     ("H25", "Seconde ligne de paramètres du tenant", NO, "INSERT INTO tenant_settings(tenant_id,root_node_id,timezone) VALUES (u('autre'),u('n1'),'UTC');"),
+    ("H31", "Plafond quotidien de promotion nul", NO, "UPDATE cohorts SET max_daily_minutes=0;"),
+    ("H32", "Ajouter un type de salle à une maquette publiée", NO, "UPDATE program_versions SET status='published' WHERE id=u('pvGL'); INSERT INTO requirement_room_types VALUES (u('rqGLCM'),u('std'));"),
+    ("H33", "Plusieurs types de salle acceptés", OK, "INSERT INTO requirement_room_types VALUES (u('rqGLTD'),u('std')),(u('rqGLTD'),u('lab'));"),
     ("H30", "Changer la composition d'un groupe publié", NO, V1 + CM + PUB + "INSERT INTO teaching_group_members VALUES (u('L2'),u('r1'));"),
     ("H26", "Périmètre de campagne à deux cibles", NO, "INSERT INTO planning_scopes(campaign_id,program_id,cohort_id) VALUES (u('ca'),u('GL'),u('coGL'));"),
 ]

@@ -1,4 +1,4 @@
--- EduPlan 4.0 : règles que de simples contraintes ne peuvent pas exprimer (base tenant).
+-- EduPlan 4.1 : règles que de simples contraintes ne peuvent pas exprimer (base tenant).
 
 -- R1. Une ressource réservable est créée avec l'enseignant, la salle ou le groupe élémentaire.
 CREATE FUNCTION trg_create_resource() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -79,7 +79,7 @@ BEGIN
 END $$;
 CREATE TRIGGER program_versions_state BEFORE UPDATE OR DELETE ON program_versions FOR EACH ROW EXECUTE FUNCTION trg_program_version_state();
 DO $$ DECLARE t text; BEGIN
-  FOREACH t IN ARRAY ARRAY['curriculum_semesters','curriculum_units','curriculum_courses','course_requirements','requirement_equipment'] LOOP
+  FOREACH t IN ARRAY ARRAY['curriculum_semesters','curriculum_units','curriculum_courses','course_requirements','requirement_equipment','requirement_room_types'] LOOP
     EXECUTE format('CREATE TRIGGER %I BEFORE INSERT OR UPDATE OR DELETE ON %I FOR EACH ROW EXECUTE FUNCTION trg_program_frozen()', t||'_frozen', t);
   END LOOP; END $$;
 

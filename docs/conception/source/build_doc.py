@@ -81,17 +81,18 @@ G, O, GS, OS = "#eaf7f0", "#fff6e6", "#15803d", "#b45309"
 
 # ── Partie 0 ─────────────────────────────────────────────────────────
 h1("1. Lire ce document")
-p(f"Ce document est la <b>référence unique</b> d'EduPlan. Il réunit le cahier fonctionnel et le cahier technique, et <b>remplace</b> les versions V1 à V3.2. Le dictionnaire des données (partie B) est généré depuis le schéma SQL livré avec lui : {TOT} tables, dont {NT['control']} dans la base centrale et {NT['tenant']} dans chaque base cliente.")
+p(f"Ce document est la <b>référence unique</b> d'EduPlan. Il réunit le cahier fonctionnel et le cahier technique, et <b>remplace</b> les versions V1 à V4.0. Le dictionnaire des données (partie B) est généré depuis le schéma SQL livré avec lui : {TOT} tables, dont {NT['control']} dans la base centrale et {NT['tenant']} dans chaque base cliente.")
 table(["Affirmation", "Niveau de preuve"], [
     ["Le schéma se crée sans erreur", f"Exécuté sur PostgreSQL {e(RES['version'])}"],
     ["Contraintes, anti-collision, publication, droits SQL", f"{NOK} tests sur {NR} conformes (partie C)"],
     ["Volumétrie de la publication", "Mesurée sur un jeu fictif, sur un poste de développement"],
-    ["Solveur CP-SAT, capacité, trajets, héritage des calendriers", "<b>Spécifiés, non prouvés</b> : prototype à réaliser"],
+    ["Solveur CP-SAT", "Prototype testé sur jeux fictifs (branche <code>backend</code>) ; aucune donnée réelle"],
+    ["Héritage des calendriers", "<b>Spécifié, non prouvé</b>"],
     ["Objectifs chiffrés (§9)", "<b>Proposés</b>, à valider avec le pilote"],
     ["Conformité juridique", "<b>À faire valider</b> par un juriste local"],
 ], [55, 45])
 h2("1.1 Ce qui change par rapport à la V3.2")
-table(["Problème relevé", "Correction en 4.0"], [
+table(["Problème relevé", "Correction"], [
     ["Anti-collision contournable : deux ressources pour un même enseignant, statut mal orthographié", "Unicité et CHECK sur <code>schedulable_resources</code> ; ressource créée automatiquement ; statuts fermés"],
     ["Trois tables d'indisponibilité non reliées", "Une seule table <code>resource_blocks</code>, reliée au registre officiel"],
     ["Republication complète coûteuse", "Publication différentielle : seules les réservations modifiées changent"],
@@ -107,6 +108,9 @@ table(["Problème relevé", "Correction en 4.0"], [
     ["Règle de récurrence partagée entre versions", "Récurrence intégrée à la série, donc figée avec sa version"],
     ["Conflit sans version ni besoin ; approbation sans auteur ; refus sans motif", "Colonnes et CHECK ajoutés"],
     ["Champs utilisés par les écrans mais absents", "Coordonnées et grade de l'enseignant, noms de campagne, de bâtiment et de salle, auteur et lignes d'import"],
+    ["4.1 — un seul type de salle par exigence", "<code>requirement_room_types</code> et <code>demand_room_types</code>"],
+    ["4.1 — plafond quotidien des groupes non stocké", "<code>cohorts.max_daily_minutes</code>"],
+    ["4.1 — Super Admin non identifiable, invitation sans périmètre", "<code>users.is_platform_admin</code>, <code>tenant_invitations.scope_node_id</code>"],
     ["Colonnes en double, <code>grouping_mode</code> contradictoire", "Supprimés"],
     ["Cahier fonctionnel en deux couches, cas d'utilisation en double", "Seize cas d'utilisation et une seule recette"],
 ], [46, 54], "sm")
@@ -344,7 +348,7 @@ table(["Élément", "Contrat"], [
     ["Reproductibilité", "Entrées figées, empreinte, version du modèle, limite de temps, clé d'idempotence"],
     ["Périodes longues", "Résoudre une semaine type par cycle, puis développer ; périodes libres par phases"],
 ], [20, 80])
-p("<b>Prototype à réaliser en premier</b>, sur des données pseudonymisées de Marie-Albert. Il tranche la granularité des créneaux, le découpage des séances et les limites de temps.")
+p("<b>Prototype réalisé</b> : 80 groupes et 1 080 séances par cycle placés en 2 min 26 sur jeu fictif, sans violation ; 120 groupes incomplets en 7 minutes. Pas de 15 minutes, séances de 1 h à 2 h. Reste à mesurer sur des données pseudonymisées de Marie-Albert.")
 h1("17. API")
 table(["Action", "Route", "Contrôles"], [
     ["Créer un client", "POST /control/v1/tenants", "Super Admin, clé d'idempotence"],
@@ -391,7 +395,7 @@ for pre, title in (("T", "20.1 Scénarios métier"), ("H", "20.2 Tentatives de c
     h2(title)
     table(["N°", "Scénario", "Attendu", "Obtenu"], [[r["code"], e(r["title"]), {"accepte": "Accepté", "refuse": "Refusé"}[r["expect"]], ("✔ " if r["ok"] else "✘ ") + {"accepte": "Accepté", "refuse": "Refusé"}.get(r["got"], r["got"])] for r in RES["results"] if r["code"][0] == pre], [9, 63, 14, 14])
 h2("20.4 Recette restant à faire")
-ul("Solveur : faisabilité, explications, trajets entre deux campus, capacité, équipements, charge.",
+ul("Solveur : données réelles du pilote, explications jugées par un planificateur.",
    "Héritage des calendriers sur deux sites, avec exceptions.",
    "Isolation applicative : URL, jeton, cache, tâches ; deux clients réels.",
    "Provisionnement interrompu puis repris ; migration de 30 bases avec échec au milieu.",
@@ -426,7 +430,7 @@ table(["Question", "Défaut proposé", "Conséquence"], [
 ], [36, 34, 30])
 h1("23. Plan de réalisation")
 table(["Étape", "Livrable", "Sortie"], [
-    ["0. Solveur", "Prototype CP-SAT sur données pseudonymisées", "Mesures et limites documentées"],
+    ["0. Solveur", "Prototype CP-SAT (fait sur jeux fictifs) puis données pseudonymisées", "Mesures et limites documentées"],
     ["1. Schéma", "Migrations Django fidèles au schéma de référence", f"{NR} tests verts sur le schéma migré"],
     ["2. Socle", "Client, domaine, base, racine, invitations, droits", "Deux clients isolés"],
     ["3. Configuration", "Arbre, calendriers, maquettes, ressources, imports", "Deux structures différentes sans code propre"],
@@ -458,7 +462,7 @@ table(["Terme", "Définition"], [
 ], [26, 74])
 
 CSS = """
-@page{size:A4;margin:17mm 15mm 16mm;@bottom-left{content:'EduPlan — Cahier des charges consolidé 4.0';font:8pt 'Segoe UI',sans-serif;color:#55627e}@bottom-right{content:counter(page) ' / ' counter(pages);font:8pt 'Segoe UI',sans-serif;color:#55627e}}
+@page{size:A4;margin:17mm 15mm 16mm;@bottom-left{content:'EduPlan — Cahier des charges consolidé 4.1';font:8pt 'Segoe UI',sans-serif;color:#55627e}@bottom-right{content:counter(page) ' / ' counter(pages);font:8pt 'Segoe UI',sans-serif;color:#55627e}}
 @page:first{@bottom-left{content:''}@bottom-right{content:''}}
 *{box-sizing:border-box}body{font:9.6pt/1.45 'Segoe UI',Arial,sans-serif;color:#0f1b3d;margin:0}
 .cover{height:255mm;display:flex;flex-direction:column;justify-content:center;page-break-after:always}
@@ -478,10 +482,10 @@ figure{margin:3mm 0 5mm;break-inside:avoid}figcaption{font-size:8.5pt;color:#556
 """
 toch = "".join(f'<a class="l{l}" href="#{i}">{e(t)}</a>' for l, t, i in toc if l == 1 or t[0].isdigit())
 cover = f"""<div class="cover"><b class="brand">EduPlan</b><h1>Cahier des charges consolidé</h1><p>Fonctionnel et technique. Plateforme SaaS de gestion académique et de planification des emplois du temps.</p>
-<table><tbody><tr><td>Version</td><td><b>4.0</b>, 24 novembre 2026</td></tr><tr><td>Remplace</td><td>V1 à V3.2</td></tr><tr><td>Statut</td><td>Proposé à validation</td></tr><tr><td>Partenaire pilote</td><td>Groupe Marie-Albert</td></tr><tr><td>Schéma</td><td>{TOT} tables, {NOK} tests sur {NR} conformes, PostgreSQL {e(RES['version'])}</td></tr></tbody></table></div>"""
-doc = f'<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>EduPlan — Cahier des charges consolidé 4.0</title><style>{CSS}</style></head><body>{cover}<div class="toc"><h1 style="margin-top:0">Sommaire</h1>{toch}</div>{"".join(out)}</body></html>'
+<table><tbody><tr><td>Version</td><td><b>4.1</b>, 24 novembre 2026</td></tr><tr><td>Remplace</td><td>V1 à V4.0</td></tr><tr><td>Statut</td><td>Proposé à validation</td></tr><tr><td>Partenaire pilote</td><td>Groupe Marie-Albert</td></tr><tr><td>Schéma</td><td>{TOT} tables, {NOK} tests sur {NR} conformes, PostgreSQL {e(RES['version'])}</td></tr></tbody></table></div>"""
+doc = f'<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>EduPlan — Cahier des charges consolidé 4.1</title><style>{CSS}</style></head><body>{cover}<div class="toc"><h1 style="margin-top:0">Sommaire</h1>{toch}</div>{"".join(out)}</body></html>'
 H = os.path.join(HERE, "document.html")
-P = os.path.abspath(os.path.join(HERE, "..", "EduPlan_Cahier_des_charges_consolide_V4.0.pdf"))
+P = os.path.abspath(os.path.join(HERE, "..", "EduPlan_Cahier_des_charges_consolide_V4.1.pdf"))
 open(H, "w", encoding="utf-8").write(doc)
 edge = os.environ.get("EDGE", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 prof = tempfile.mkdtemp(prefix="eduplan_edge_")

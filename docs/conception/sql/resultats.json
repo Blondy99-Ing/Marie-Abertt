@@ -2,9 +2,9 @@
  "version": "18.0",
  "tables": {
   "control": "13",
-  "tenant": "80"
+  "tenant": "82"
  },
- "fk": "128",
+ "fk": "130",
  "results": [
   {
    "code": "T01",
@@ -607,6 +607,30 @@
    "ok": true
   },
   {
+   "code": "H31",
+   "title": "Plafond quotidien de promotion nul",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"cohorts\" violates check constraint \"cohorts_max_daily_minutes_check\"",
+   "ok": true
+  },
+  {
+   "code": "H32",
+   "title": "Ajouter un type de salle à une maquette publiée",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Maquette publiée : créez une nouvelle version",
+   "ok": true
+  },
+  {
+   "code": "H33",
+   "title": "Plusieurs types de salle acceptés",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
    "code": "C01",
    "title": "Deux comptes avec le même courriel",
    "expect": "refuse",
@@ -674,19 +698,19 @@
  "bench": {
   "PUB1": {
    "value": "96000",
-   "timing": 9330.803
+   "timing": 10391.224
   },
   "FORK": {
    "value": "true",
-   "timing": 4838.36
+   "timing": 7825.773
   },
   "PUB2": {
    "value": "96000/0/3",
-   "timing": 2862.995
+   "timing": 1976.65
   },
   "CONF": {
    "value": "2",
-   "timing": 0.739
+   "timing": 1.743
   }
  }
 }

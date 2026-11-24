@@ -1,73 +1,90 @@
-# EduPlan, backend : prototype du solveur
+# EduPlan, backend
 
-Prototype CP-SAT (OR-Tools) branché sur le schéma 4.0 de [`docs/conception`](../docs/conception). Il répond à l'étape 0 du plan de réalisation. Ce n'est pas encore l'API Django.
+API Django et solveur CP-SAT, sur le schéma 4.1 de [`docs/conception`](../docs/conception).
 
 ## Démarrer
 
 Prérequis : Docker. Depuis la racine du dépôt :
 
 ```bash
-docker compose up -d --wait db
-docker compose run --rm solver pipeline --time 20
+docker compose up -d --build --wait api worker
+python backend/tools/demo.py
 ```
 
-`pipeline` charge un jeu fictif (Marie-Albert, 4 promotions), le relit depuis PostgreSQL, calcule trois propositions, les enregistre en versions, fait approuver et publier la première, puis contrôle le résultat en SQL. Il ne s'exécute que sur une base vide : `docker compose down -v` efface la base de développement.
+La démonstration crée un client, quatre comptes, charge un jeu fictif, calcule trois propositions, fait approuver et publier la première. Elle demande une base neuve (`docker compose down -v` efface la base de développement).
+
+| Adresse | Usage |
+|---|---|
+| `http://marie-albert.localhost:8000/api/v1/` | API d'un client ; description OpenAPI sur `/api/v1/schema` |
+| `http://control.localhost:8000/control/v1/` | API du Super Admin |
+| `http://127.0.0.1:8000/healthz` | Santé |
+
+Comptes de démonstration : `admin@`, `planificateur@`, `responsable@`, `direction@eduplan.local`. Le mot de passe par défaut est dans `tools/demo.py` et ne sert qu'au développement.
 
 ```bash
-docker compose run --rm solver diagnose demo-brute                     # les blocages de l'écran Diagnostic
-docker compose run --rm solver solve demo --time 30 --group GL2-1       # semaine type d'un groupe
-docker compose run --rm solver solve demo --profile all                 # trois propositions
-docker compose run --rm solver bench --time 120 --cases demo synth:40   # mesures
-docker compose run --rm tests                                           # tests
+docker compose run --rm tests                                      # 293 tests, environ 4 min
+docker compose exec api python manage.py create_platform_admin vous@exemple.org
+docker compose run --rm solver solve demo --time 30 --group GL2-1   # solveur seul
 ```
 
-La base écoute sur `127.0.0.1:5434` (`POSTGRES_PORT`). Le mot de passe par défaut ne sert qu'au développement.
+Avant tout déploiement : définir `POSTGRES_PASSWORD` et `EDUPLAN_SECRET_KEY`, remplacer `control/secrets.py` par un vrai coffre, mettre un proxy TLS devant l'API.
 
-## Fonctionnement
+## Organisation
 
-| Fichier | Rôle |
+| Dossier | Rôle |
 |---|---|
-| `model.py` | Entrée et sortie, contrôle des références |
-| `split.py` | Découpe un volume en séances hebdomadaires et A/B |
-| `diagnose.py` | Blocages et tensions avant calcul |
-| `solver.py` | Modèle CP-SAT |
-| `verify.py` | Contrôle indépendant : relit les règles sans le modèle |
-| `pipeline.py` | Lecture et écriture dans la base cliente |
-| `datasets.py` | Jeux fictifs |
+| `eduplan_api/` | Réglages, routes, Celery |
+| `control/` | Clients, hôtes, jetons, provisionnement |
+| `tenant/` | API d'un client : référentiels, droits, planification, absences, imports, lecture |
+| `eduplan_solver/` | Solveur, sans dépendance à Django |
+| `tools/gen_models.py` | Génère les modèles Django depuis `schema.dsl` |
 
-1. **Amorce** : les salles sont comptées par famille, puis attribuées. Sans elle, 40 groupes ne placent que 238 séances sur 540.
-2. **Volume** : le modèle complet maximise les minutes placées. Un besoin impossible reste non placé, avec une explication.
-3. **Confort** : trous, préférences, fins de journée, taille des salles, selon trois profils, sans perdre de volume.
+### Isolation
 
-L'enseignant est fixé par l'affectation. Le solveur choisit créneau, salle et parité A/B.
+- L'hôte désigne un client candidat. Il faut ensuite un jeton émis **pour ce client**, une adhésion active et un droit local.
+- Chaque client a sa base et son compte SQL, qui ne peut ouvrir ni une autre base cliente, ni la base centrale, ni écrire le registre officiel.
+- Retirer un membre coupe aussitôt ses jetons.
 
-## Mesures
+### Modèles et schéma
 
-Jeux fictifs, 4 threads, conteneur limité à 3,5 ou 4 Go, machine de développement à 8 processeurs partagée. Indicatif.
+La base est l'autorité. Les modèles Django ne sont pas gérés (`managed = False`) et sont générés. Un test vérifie que les colonnes migrées, les modèles et la référence SQL coïncident. Le SQL des migrations est une copie figée : une évolution s'écrit dans une nouvelle migration.
 
-| Cas | Groupes | Salles | Séances placées par cycle | Volume placé en | Mémoire | Violations |
-|---|---|---|---|---|---|---|
-| Démonstration | 6 | 9 | 83 sur 83 | 1 s | 0,3 Go | 0 |
-| Synthétique | 20 | 16 | 270 sur 270 | 9 s | 0,5 Go | 0 |
-| Synthétique | 40 | 33 | 540 sur 540 | 61 s | 1,0 Go | 0 |
-| Synthétique, 2 campus | 80 | 66 | 1 080 sur 1 080 | 146 s | 1,9 Go | 0 |
-| Synthétique, 3 campus | 120 | 99 | 1 497 sur 1 620 | incomplet en 430 s | 2,8 Go | 0 |
+### Erreurs
 
-Le cas à 120 groupes a tourné pendant une autre construction Docker : à remesurer. Démonstration et 8 groupes mesurés avant l'ajout de l'amorce, sans effet attendu à cette taille. Les besoins synthétiques restent dans un seul campus, donc les trajets y pèsent peu.
+Réponse `{code, message, details}` : `401` connexion, `403` droit, `404` inconnu, `409` conflit ou version périmée, `422` règle métier.
+
+## Circuit
+
+1. `POST campaigns/{id}/freeze`, `GET diagnostic`, `POST runs` : le calcul tourne dans le worker, depuis une entrée figée. Si le contrôle indépendant trouve une violation, rien n'est enregistré.
+2. `PATCH occurrences/{id}` ajuste un brouillon et renvoie les conflits.
+3. `POST versions/{id}/submit`, `approval-steps/{id}/decide`, `versions/{id}/publish`.
+4. Après publication : `resource-blocks`, `change-requests`, `sessions/{id}/execution`.
+
+## Mesures du solveur
+
+Jeux fictifs, 4 threads, machine de développement partagée. Indicatif, voir l'historique pour le détail.
+
+| Groupes | Salles | Séances placées par cycle | Volume placé en | Violations |
+|---|---|---|---|---|
+| 6 (démonstration) | 9 | 83 sur 83 | 1 s | 0 |
+| 20 | 16 | 270 sur 270 | 9 s | 0 |
+| 40 | 33 | 540 sur 540 | 61 s | 0 |
+| 80, 2 campus | 66 | 1 080 sur 1 080 | 146 s | 0 |
+| 120, 3 campus | 99 | 1 497 sur 1 620 | incomplet en 430 s | 0 |
+
+## Points à trancher
+
+1. **Première publication en cours de semestre.** RG-20 interdit d'ajouter une séance passée : un établissement qui démarre au milieu d'une période ne peut pas publier une campagne qui la couvre entièrement. Il faut une date d'effet par campagne, à partir de laquelle calculer et compter le volume restant.
+2. **Dérogation de volume.** Une séance annulée sans rattrapage bloque la soumission tant que l'approbateur n'a pas accordé de dérogation motivée. Elle vaut ensuite pour les versions suivantes, à manque identique.
+3. **Étapes d'approbation** : deux pour une version, une pour un changement, dans `APPROVAL_ROLES`. Le réglage par client n'a pas de table.
 
 ## Limites
 
-- **Aucune donnée réelle** de Marie-Albert. C'est la prochaine mesure utile.
-- Le confort n'est jamais prouvé optimal dans le temps donné ; le volume l'est jusqu'à 80 groupes.
-- Les trous comptent aussi les pauses obligatoires : comparer des propositions entre elles, pas la valeur absolue.
-- Les explications sont des pistes, pas un noyau minimal d'infaisabilité.
-- Lecture de la base : un seul calendrier (racine), donc ni héritage par site ni exceptions d'ouverture. Les indisponibilités datées et les séances verrouillées d'une version existante ne sont pas encore relues.
-- Une absence ponctuelle n'est pas optimisée : la base refuse la publication, il faut un rattrapage.
-- Équilibre de charge et stabilité par rapport à la version officielle : non modélisés.
-
-## Constats pour la conception
-
-1. **Type de salle unique** : le schéma 4.0 n'accepte qu'un type par exigence. Un TD autorisé en salle de TD ou de CM demande une table de types alternatifs.
-2. **Deux plafonds groupe** : la charge quotidienne d'un groupe (8 h ici) n'a pas de colonne.
-3. **Propositions concurrentes** : publier l'une périme les autres, comme prévu par RG-19. L'écran doit l'annoncer.
-4. **Découpage** : 14 semaines utiles, pas de 15 min et séances de 1 h à 2 h couvrent tous les volumes de démonstration avec l'alternance A/B.
+- Aucune donnée réelle ; le front n'est pas encore relié.
+- Courriels non branchés : le jeton d'invitation est rendu une fois à son auteur. Les événements sortants sont écrits mais pas diffusés.
+- Double authentification, export PDF, imports autres qu'enseignants et salles : à faire.
+- Solveur : un seul calendrier (racine) ; ni absences datées, ni séances verrouillées d'une version existante, ni stabilité.
+- Les conflits recalculés couvrent collisions, indisponibilités, capacité et volume ; pas les trajets, équipements, plafonds ni le calendrier après un déplacement manuel.
+- Les référentiels sans nœud responsable (salles, enseignants, matières, besoins) ne se modifient qu'avec un droit sur tout le client.
+- Description OpenAPI complète pour les référentiels, sommaire pour les actions.
+- Coffre de secrets par fichiers : développement seulement.

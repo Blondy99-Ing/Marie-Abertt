@@ -37,6 +37,7 @@ id uuid pk : Identité globale
 email_normalized varchar(254) : Courriel en minuscules
 password_hash text? : Vide si connexion externe
 is_active boolean =true : Activation
+is_platform_admin boolean =false : Super Admin EduPlan
 mfa_state varchar(16) =disabled {disabled,enabled,required} : Double authentification
 last_login_at timestamptz? : Dernière connexion
 ! CHECK (email_normalized = lower(email_normalized)) : forme canonique
@@ -54,6 +55,8 @@ tenant_id uuid ->tenants : Client
 email_normalized varchar(254) : Destinataire
 token_hash char(64) : Empreinte du jeton, jamais le jeton
 role_code varchar(80) : Rôle local à attribuer à l'acceptation
+scope_node_id uuid? : Sous-arbre du rôle (identifiant local) ; vide pour tout le client
+invited_by uuid? ->users : Auteur ; vide pour l'invitation initiale
 expires_at timestamptz : Expiration
 accepted_at timestamptz? : Acceptation
 u token_hash : un jeton n'ouvre qu'une invitation
@@ -303,8 +306,11 @@ id uuid pk : Exigence
 curriculum_course_id uuid ->curriculum_courses cascade : Matière de maquette
 modality_id uuid ->teaching_modalities : Modalité
 required_minutes integer {>0} : Volume par groupe
-room_type_id uuid? ->room_types : Type de salle
 u curriculum_course_id, modality_id : un quota par modalité
+# requirement_room_types : Types de salle acceptés par une exigence ; aucun = tous.
+course_requirement_id uuid ->course_requirements cascade : Exigence
+room_type_id uuid ->room_types : Type accepté
+! PRIMARY KEY (course_requirement_id, room_type_id) : sans doublon
 # requirement_equipment : Équipements exigés.
 course_requirement_id uuid ->course_requirements cascade : Exigence
 equipment_id uuid ->equipment_types : Équipement
@@ -319,6 +325,7 @@ level_id uuid ->academic_levels : Niveau
 code varchar(60) : Code
 label varchar(150) : Nom
 estimated_size integer =0 {>=0} : Effectif prévu
+max_daily_minutes integer =480 {between 60 and 1440} : Plafond quotidien de cours
 ! UNIQUE (id, program_version_id, level_id) : cible de FK composite
 ! UNIQUE (id, academic_year_id) : cible de FK composite
 u academic_year_id, program_version_id, level_id, lower(code) : promotion identifiée
@@ -368,11 +375,14 @@ modality_id uuid ->teaching_modalities : Modalité
 required_minutes integer {>0} : Volume à placer sur la période
 min_session_minutes integer {>0} : Durée minimale d'une séance
 max_session_minutes integer : Durée maximale d'une séance
-room_type_id uuid? ->room_types : Type de salle, si différent de la maquette
 status varchar(16) =pending {pending,ready,blocked,completed} : État
 ! CHECK (min_session_minutes <= max_session_minutes AND max_session_minutes <= required_minutes) : bornes cohérentes
 ! FOREIGN KEY (phase_id, planning_period_id) REFERENCES planning_phases(id, period_id) : la phase appartient à la période
 i planning_period_id, status : diagnostic
+# demand_room_types : Types de salle propres à un besoin ; remplacent ceux de la maquette.
+demand_id uuid ->teaching_demands cascade : Besoin
+room_type_id uuid ->room_types : Type accepté
+! PRIMARY KEY (demand_id, room_type_id) : sans doublon
 # demand_coverages : Ouvertures et exigences couvertes ; plusieurs pour un cours mutualisé.
 demand_id uuid ->teaching_demands cascade : Besoin
 offering_id uuid ->curriculum_term_offerings : Ouverture

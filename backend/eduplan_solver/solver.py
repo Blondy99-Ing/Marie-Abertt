@@ -163,7 +163,7 @@ class Model:
             for g in d.groups:
                 by["group", g].append(v)
         for (kind, rid), vs in by.items():
-            cap = self.inst.teachers[rid].max_daily if kind == "teacher" else self.inst.group_max_daily
+            cap = self.inst.teachers[rid].max_daily if kind == "teacher" else self.inst.daily_cap(rid)
             for p in self.parities:
                 for x in self.cal.days:
                     if sum(v.duration for v in vs) > cap:
