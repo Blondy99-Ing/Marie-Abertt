@@ -4,7 +4,23 @@ Prototype **statique et cliquable** d'EduPlan, reconstruit écran par écran à 
 Il déroule tout le parcours : création et configuration de l'établissement, ressources pédagogiques, planification des
 emplois du temps, puis exploitation quotidienne.
 
-Aucun serveur n'est nécessaire : `npm run build` produit un site statique (dossier `out/`, ~6 Mo).
+`npm run build` produit un site statique (dossier `out/`, ~6 Mo), servi par `scripts/serve.mjs`, qui relaie aussi `/api/v1/` vers le backend.
+
+## Deux modes, selon l'adresse
+
+| Adresse | Mode |
+|---|---|
+| http://localhost:3200 | **Démonstration** : tout est simulé dans le navigateur, sans serveur |
+| http://marie-albert.localhost:3200 | **Connecté** : données et droits de l'API, connexion requise |
+
+Au chargement, l'application demande `/api/v1/branding`. Hôte connu : connecté. Hôte inconnu : démonstration. API muette (panne) : message d'indisponibilité, jamais de données fictives.
+
+Le mandataire garde l'hôte d'origine, qui désigne le client ; il ne relaie pas `/control/`. `API_ORIGIN` change l'adresse du backend (vide : démonstration seule). Les comptes de démonstration sont dans `backend/tools/demo.py`, branche `backend`.
+
+Écrans reliés : connexion, invitation (`/invitation/#jeton`), accueil, campagne (date d'effet, création), diagnostic (affecter, disponibilités, calcul), propositions (déplacer, salle, verrou, annulation, conflits, soumission), validation et publication, suivi (planning officiel, constats, absences, CSV).
+Les douze autres restent simulés, et un bandeau le dit en mode connecté.
+
+Limites : jetons en `sessionStorage` (onglet) plutôt qu'en cookie ; textes d'interface seulement en français ; demandes de modification, affichage par enseignant ou par salle et déplacement à la souris non reliés ; pas de tests automatisés d'interface. Sans en-tête d'adresse relayé, la limite de tentatives de connexion par adresse s'applique à tous les utilisateurs du mandataire.
 
 ## Démarrer avec Docker
 

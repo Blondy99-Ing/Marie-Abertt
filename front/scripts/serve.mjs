@@ -1,6 +1,7 @@
-// Sert l'export statique (dossier out/) sans aucune dépendance.
+// Sert l'export statique (dossier out/) sans aucune dépendance, et relaie /api/ vers le backend.
+// API_ORIGIN (ex. http://host.docker.internal:8000) ; sans lui, l'application reste en mode démonstration.
 // Usage : node scripts/serve.mjs [port]   (port par défaut : 3100)
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,8 +52,31 @@ async function resolveFile(urlPath) {
   return seg ? exists(join(root, seg)) : null;
 }
 
+const api = process.env.API_ORIGIN ? new URL(process.env.API_ORIGIN) : null;
+
+/** L'hôte d'origine est conservé : c'est lui qui désigne le client côté API. */
+function proxy(req, res) {
+  const headers = { ...req.headers };
+  for (const h of ["connection", "keep-alive", "upgrade", "transfer-encoding", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"]) delete headers[h];
+  const up = httpRequest({ hostname: api.hostname, port: api.port || 80, path: req.url, method: req.method, headers, timeout: 130_000 }, (r) => {
+    const out = { ...r.headers };
+    delete out.connection;
+    delete out["transfer-encoding"];
+    res.writeHead(r.statusCode ?? 502, out);
+    r.pipe(res);
+  });
+  up.on("timeout", () => up.destroy(new Error("délai dépassé")));
+  up.on("error", () => {
+    if (res.headersSent) return res.destroy();
+    res.writeHead(502, { "content-type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ code: "unavailable", message: "Le serveur EduPlan ne répond pas.", details: null }));
+  });
+  req.pipe(up);
+}
+
 createServer(async (req, res) => {
-  const file = await resolveFile(req.url ?? "/");
+  if (api && (req.url ?? "").startsWith("/api/v1/")) return proxy(req, res);
+  const file = await resolveFile(req.url ?? "/").catch(() => null); // adresse mal formée
   if (!file) {
     console.log(`404 ${req.url}`);
     const notFound = join(root, "404.html");
@@ -60,7 +84,9 @@ createServer(async (req, res) => {
     res.end(await readFile(notFound).catch(() => "404"));
     return;
   }
-  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
+  // fichiers à empreinte : cache long ; pages : toujours revalidées, sinon une mise à jour reste invisible
+  const cache = (req.url ?? "").startsWith("/_next/static/") ? "public, max-age=31536000, immutable" : "no-cache";
+  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "cache-control": cache });
   res.end(await readFile(file));
 }).listen(port, () => {
   console.log(`EduPlan (export statique) : http://localhost:${port}`);

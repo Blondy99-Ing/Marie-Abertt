@@ -4,6 +4,10 @@ services:
   front:
     build: ./front
     image: eduplan-front
+    environment:
+      # vide = mode démonstration, sans serveur
+      API_ORIGIN: ${API_ORIGIN-http://host.docker.internal:8000}
+    extra_hosts: ["host.docker.internal:host-gateway"]
     ports:
       - "127.0.0.1:${FRONT_PORT:-3200}:3100"
     mem_limit: 256m

@@ -14,7 +14,9 @@ import {
   Images,
   Info,
   ListChecks,
+  LoaderCircle,
   Lock,
+  LogOut,
   Menu as MenuIcon,
   RotateCcw,
   Search,
@@ -30,11 +32,36 @@ import { PHASES, SCREENS, findScreen, normalizePath, screenIndex, type Screen } 
 import { dismissToast, exportSimulation, hydrateFromStorage, importSimulation, resetDemo, setLastPath, showToast, useStore } from "@/lib/store";
 import { useDoneCount, MILESTONES } from "@/lib/progress";
 import { downloadText } from "@/lib/format";
+import { initSession, logout, useSession } from "@/lib/session";
+import { AcceptInvitation, Login, Notice } from "@/components/live/login";
 import { typeCount } from "@/lib/org";
 import { Avatar, Button, Modal, Tabs } from "@/components/ui";
 import { NAV_BOTTOM, NAV_DISABLED, NAV_GROUPS, NAV_TOP, isActive, type NavItem } from "./nav";
 
+/** Écrans reliés à l'API. Les autres affichent des données fictives, et le disent. */
+const LIVE = ["/", "/planification/campagne", "/planification/diagnostic", "/planification/propositions", "/planification/publication", "/exploitation/suivi", "/maquettes"];
+
 export function AppShell({ children }: { children: ReactNode }) {
+  const session = useSession();
+  const path = normalizePath(usePathname() || "/");
+  useEffect(() => {
+    void initSession();
+  }, []);
+  if (session.status === "loading")
+    return (
+      <p role="status" className="grid min-h-dvh place-items-center text-sm text-muted">
+        <span className="flex items-center gap-2">
+          <LoaderCircle aria-hidden className="size-4 animate-spin" /> Chargement…
+        </span>
+      </p>
+    );
+  if (session.status === "suspended") return <Notice title="Espace suspendu" text="Cet espace est temporairement fermé. Contactez votre administrateur." />;
+  if (session.status === "down") return <Notice title="Serveur indisponible" text="Le serveur EduPlan ne répond pas. Vos données ne sont pas affectées." />;
+  if (session.status === "anonymous") return path.replace(/\/$/, "") === "/invitation" ? <AcceptInvitation /> : <Login />;
+  return <Shell connected={session.status === "ready"}>{children}</Shell>;
+}
+
+function Shell({ children, connected }: { children: ReactNode; connected: boolean }) {
   const pathname = normalizePath(usePathname() || "/");
   const [navOpen, setNavOpen] = useState(false);
   const [mockupOpen, setMockupOpen] = useState(false);
@@ -93,6 +120,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         />
         {/* Remonté après la relecture de la simulation : les formulaires repartent des données enregistrées. */}
         <main key={`simulation-${rev}`} id="contenu" className="flex-1 px-4 pb-6 pt-5 md:px-8">
+          {connected && !LIVE.includes(pathname.replace(/(.)\/$/, "$1")) && (
+            <p role="note" className="mb-5 flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+              Écran de démonstration, pas encore relié : les données affichées sont fictives et rien n&apos;est enregistré sur le serveur.
+            </p>
+          )}
           {children}
         </main>
       </div>
@@ -108,6 +141,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function Sidebar({ pathname, open, onClose }: { pathname: string; open: boolean; onClose: () => void }) {
   const org = useStore((s) => s.org);
+  const session = useSession();
   const [collapsed, setCollapsed] = useState<string[]>([]);
 
   return (
@@ -187,14 +221,14 @@ function Sidebar({ pathname, open, onClose }: { pathname: string; open: boolean;
         </div>
       </nav>
 
-      <SidebarProgress />
+      {session.status === "demo" && <SidebarProgress />}
       <div className="mx-3 mb-4 rounded-xl border border-navy-800 bg-navy-900 px-4 py-3">
         <p className="flex items-center gap-2 text-sm font-semibold text-white">
           <span aria-hidden className="size-2 rounded-full bg-emerald-400" />
-          Groupe Marie-Albert
+          {session.me ? session.me.tenant_name : "Groupe Marie-Albert"}
         </p>
         <p className="mt-1 text-xs text-navy-200">
-          {typeCount(org, "Campus")} campus · {typeCount(org, "Département")} départements · {typeCount(org, "Filière")} filières
+          {session.me ? "Espace connecté" : `${typeCount(org, "Campus")} campus · ${typeCount(org, "Département")} départements · ${typeCount(org, "Filière")} filières`}
         </p>
       </div>
     </aside>
@@ -252,6 +286,7 @@ function Topbar({
   onMockup: () => void;
   onSearch: () => void;
 }) {
+  const session = useSession();
   const i = screenIndex(pathname);
   const prev = i > 0 ? SCREENS[i - 1] : undefined;
   const next = i >= 0 && i < SCREENS.length - 1 ? SCREENS[i + 1] : i === -1 && pathname === "/" ? SCREENS[0] : undefined;
@@ -274,7 +309,7 @@ function Topbar({
       </button>
 
       <div className="ml-auto flex items-center gap-2">
-        {screen && (
+        {screen && !session.me && (
           <div className="hidden items-center gap-1 rounded-lg border border-line p-1 md:flex" aria-label="Parcours">
             {prev ? (
               <Link href={prev.href} title={`Précédent : ${prev.title}`} aria-label={`Écran précédent : ${prev.title}`} className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-brand-50 hover:text-ink">
@@ -301,16 +336,29 @@ function Topbar({
           </div>
         )}
 
-        {screen && (
+        {screen && !session.me && (
           <Button variant="soft" size="sm" icon={Images} onClick={onMockup} className="min-h-10">
             <span className="hidden sm:inline">{screen.mockups.length > 0 ? "Voir la maquette" : "Maquette"}</span>
             {screen.mockups.length > 1 && <span className="rounded-full bg-brand-600 px-1.5 text-[11px] text-white">{screen.mockups.length}</span>}
           </Button>
         )}
 
-        <SimulationMenu />
+        {session.me ? <AccountMenu email={session.me.email} /> : <SimulationMenu />}
       </div>
     </header>
+  );
+}
+
+function AccountMenu({ email }: { email: string }) {
+  return (
+    <div className="flex items-center gap-2 border-l border-line pl-2 sm:pl-3">
+      <span className="hidden max-w-48 truncate text-sm font-semibold text-ink md:block" title={email}>
+        {email}
+      </span>
+      <Button size="sm" icon={LogOut} onClick={logout} aria-label="Se déconnecter">
+        <span className="hidden sm:inline">Déconnexion</span>
+      </Button>
+    </div>
   );
 }
 
