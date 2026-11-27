@@ -1,6 +1,7 @@
 """Invitations, adhésions, droits. Personne n'accorde plus que ce qu'il détient."""
 import hashlib
 
+from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
@@ -8,7 +9,7 @@ from django.utils import timezone
 from rest_framework import permissions, serializers
 from rest_framework.response import Response
 
-from control import auth, provisioning
+from control import auth, keycloak_admin, provisioning
 from control.errors import Problem
 from control.models import Tenant, TenantInvitation, TenantMembership, User
 from control.tenancy import current
@@ -85,8 +86,10 @@ class AcceptInvitation(TenantView):
                 UserRoleAssignment.objects.create(global_user_id=user.id, role=role, scope_node=node, granted_by=inv.invited_by_id or user.id)
             inv.accepted_at = timezone.now()
             inv.save()
+        # même identité côté Keycloak : la personne se connecte ensuite par l'un ou l'autre selon le mode
+        identity = keycloak_admin.safely("invitation", keycloak_admin.ensure_member, current().slug, user.email_normalized, password)
         aud = auth.audience(request)
-        return Response(auth.tokens(user, aud), status=201)
+        return Response({**auth.tokens(user, aud), "identity_synced": identity, "auth_mode": settings.AUTH_MODE}, status=201)
 
 
 class Members(TenantView):

@@ -15,6 +15,9 @@ x-env: &api-env
   EDUPLAN_KEYCLOAK_AUDIENCE: ${EDUPLAN_KEYCLOAK_AUDIENCE:-eduplan-api}
   EDUPLAN_KEYCLOAK_WEB_CLIENT_ID: ${EDUPLAN_KEYCLOAK_WEB_CLIENT_ID:-eduplan-web}
   EDUPLAN_KEYCLOAK_REQUIRE_ORGANIZATION: ${EDUPLAN_KEYCLOAK_REQUIRE_ORGANIZATION:-1}
+  # développement : remplacer par un secret fort, identique à celui donné à keycloak-bootstrap
+  EDUPLAN_KEYCLOAK_CONTROL_CLIENT_SECRET: ${EDUPLAN_KEYCLOAK_CONTROL_CLIENT_SECRET:-dev-only-control-secret}
+  EDUPLAN_WEB_URL_TEMPLATE: ${EDUPLAN_WEB_URL_TEMPLATE:-http://{host}:3200}
 
 services:
   db:
@@ -64,7 +67,8 @@ services:
       KEYCLOAK_REALM: eduplan
       EDUPLAN_ORGANIZATION_ALIAS: ${EDUPLAN_ORGANIZATION:-marie-albert}
       EDUPLAN_ORGANIZATIONS: ${EDUPLAN_ORGANIZATIONS:-}
-      EDUPLAN_WEB_URLS: ${EDUPLAN_WEB_URLS:-http://marie-albert.localhost:3200,http://atelier.localhost:3200,http://localhost:3000}
+      EDUPLAN_WEB_URLS: ${EDUPLAN_WEB_URLS:-http://control.localhost:3200,http://marie-albert.localhost:3200,http://atelier.localhost:3200,http://localhost:3000}
+      EDUPLAN_KEYCLOAK_CONTROL_CLIENT_SECRET: ${EDUPLAN_KEYCLOAK_CONTROL_CLIENT_SECRET:-dev-only-control-secret}
       EDUPLAN_ORGANIZATION_NAME: ${EDUPLAN_ORGANIZATION_NAME:-Groupe Marie-Albert}
     volumes: [./infrastructure/keycloak:/config:ro]
     depends_on: {keycloak: {condition: service_started}}

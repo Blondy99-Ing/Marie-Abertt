@@ -46,7 +46,8 @@ export async function finishSignIn(m: UserManager): Promise<string> {
   return back && back.startsWith("/") && !back.startsWith("//") ? back : "/";
 }
 
-export function startSignIn(m: UserManager) {
+/** `other` : après un refus, Keycloak redemande les identifiants au lieu de reprendre la même session. */
+export function startSignIn(m: UserManager, other = false) {
   const back = isCallback() ? "/" : window.location.pathname + window.location.search;
-  return m.signinRedirect({ state: { back } });
+  return m.signinRedirect({ state: { back }, ...(other ? { prompt: "login" } : {}) });
 }

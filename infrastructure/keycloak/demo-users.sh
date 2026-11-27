@@ -8,6 +8,17 @@ KCADM=/opt/keycloak/bin/kcadm.sh
 R="$KEYCLOAK_REALM"
 "$KCADM" config credentials --server "$KEYCLOAK_URL" --realm master --user "$KEYCLOAK_ADMIN" --password "$KEYCLOAK_ADMIN_PASSWORD" >/dev/null
 
+# Super Admin de la plateforme (console) : rôle platform_admin, sans organisation
+email="super@eduplan.local"
+uid=$("$KCADM" get users -r "$R" -q "email=$email" -q exact=true --fields id --format csv --noquotes | head -1)
+if [ -z "$uid" ]; then
+  "$KCADM" create users -r "$R" -s "username=$email" -s "email=$email" -s emailVerified=true -s enabled=true -s firstName=Super -s "lastName=Admin" >/dev/null
+  uid=$("$KCADM" get users -r "$R" -q "email=$email" -q exact=true --fields id --format csv --noquotes | head -1)
+fi
+"$KCADM" set-password -r "$R" --userid "$uid" --new-password "$EDUPLAN_DEMO_PASSWORD"
+"$KCADM" add-roles -r "$R" --uusername "$email" --rolename platform_admin
+echo "$email : prêt (console)"
+
 for role in admin planificateur responsable direction; do
   email="$role@eduplan.local"
   uid=$("$KCADM" get users -r "$R" -q "email=$email" -q exact=true --fields id --format csv --noquotes | head -1)

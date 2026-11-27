@@ -38,12 +38,12 @@ function Problem({ text }: { text: string }) {
 }
 
 export function Login() {
-  const { mode, problem } = useSession();
+  const { mode, problem, console: platform } = useSession();
   const [busy, setBusy] = useState(false);
   const [local, setLocal] = useState(false);
   if (mode === "local") return <PasswordLogin />;
   return (
-    <Frame title="Connexion" text="Utilisez le compte fourni par votre établissement.">
+    <Frame title="Connexion" text={platform ? "Réservé aux administrateurs de la plateforme." : "Utilisez le compte fourni par votre établissement."}>
       <div className="mt-5 space-y-4">
         {problem && <Problem text={problem} />}
         <Button
@@ -56,7 +56,7 @@ export function Login() {
             await loginWithKeycloak();
           }}
         >
-          {busy ? "Redirection…" : "Se connecter"}
+          {busy ? "Redirection…" : problem ? "Se connecter avec un autre compte" : "Se connecter"}
         </Button>
         <p className="flex items-center justify-center gap-1.5 text-xs text-muted">
           <ShieldCheck aria-hidden className="size-4 text-emerald-600" /> Connexion sécurisée par Keycloak

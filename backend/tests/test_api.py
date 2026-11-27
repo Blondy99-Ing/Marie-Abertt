@@ -30,6 +30,38 @@ def test_provisionnement_idempotent(world):
         p.post("tenants", {"name": "x", "slug": bad, "admin_email": "a@b.cd", "idempotency_key": "k3"}, ok=400)
 
 
+def test_console_etablissements(platform, monkeypatch):
+    """Console Super Admin : création avec invitation rendue une fois, Keycloak tenu à jour à chaque étape."""
+    from control import keycloak_admin
+    calls = []
+    monkeypatch.setattr(keycloak_admin, "enabled", lambda: True)
+    monkeypatch.setattr(keycloak_admin, "sync_tenant", lambda slug, name, hosts: calls.append(("sync", slug, tuple(hosts))))
+    monkeypatch.setattr(keycloak_admin, "set_organization_enabled", lambda slug, on: calls.append(("enabled", slug, on)))
+    monkeypatch.setattr(keycloak_admin, "ensure_member", lambda slug, email, pw: calls.append(("member", slug, email)))
+    assert platform.get("me")["platform_admin"] is True
+    assert platform.get("auth/config")["organization"] is None
+    body = {"name": "Lycée Console", "slug": "console-test", "admin_email": "Dir@Console.test", "idempotency_key": "console"}
+    t = platform.post("tenants", body, ok=202)
+    assert t["status"] == "ready" and t["admin_invitation"]["email"] == "dir@console.test" and t["invitations"][0]["accepted_at"] is None
+    assert ("sync", "console-test", ("console-test.localhost",)) in calls
+    assert "admin_invitation" not in platform.post("tenants", body, ok=200)  # le jeton ne se relit pas
+    r = Api("console-test.localhost").post("auth/accept", {"token": t["admin_invitation"]["token"], "password": PW})
+    assert r["identity_synced"] is True and ("member", "console-test", "dir@console.test") in calls
+    assert platform.get(f"tenants/{t['id']}")["members"] == 1
+    assert platform.post(f"tenants/{t['id']}/suspend", {}, ok=200)["status"] == "suspended" and ("enabled", "console-test", False) in calls
+    assert platform.post(f"tenants/{t['id']}/resume", {}, ok=200)["status"] == "ready" and ("enabled", "console-test", True) in calls
+    assert platform.post(f"tenants/{t['id']}/sync-identity", {}, ok=200)["identity_synced"] is True
+
+    def down(*a):
+        raise keycloak_admin.KeycloakError("panne")
+    monkeypatch.setattr(keycloak_admin, "set_organization_enabled", down)
+    # Keycloak en panne : EduPlan suspend quand même, et le signale
+    assert platform.post(f"tenants/{t['id']}/suspend", {}, ok=200)["identity_synced"] is False
+    assert platform.post(f"tenants/{t['id']}/sync-identity", {}, ok=502)["code"] == "identity"
+    monkeypatch.setattr(keycloak_admin, "enabled", lambda: False)
+    assert platform.post(f"tenants/{t['id']}/sync-identity", {}, ok=409)["code"] == "identity_disabled"
+
+
 def test_reprise_apres_panne(platform, monkeypatch):
     from control import provisioning
     from control.models import ProvisioningJob, TenantDatabase
@@ -647,7 +679,8 @@ def test_calcul_defaillant_ne_reste_pas_en_cours(world, plan, monkeypatch):
 def test_resultat_fautif_jamais_enregistre(world, plan, monkeypatch):
     from tenant import tasks
     monkeypatch.setattr(tasks, "verify", lambda *a: ["violation"])
-    r = world["admin"].post(f"campaigns/{plan['camp']}/runs", {"idempotency_key": "r5", "time_limit": 5, "profiles": ["equilibre"]}, ok=202)
+    # assez de temps pour trouver une solution même sur une machine chargée : c'est la vérification qui doit la rejeter
+    r = world["admin"].post(f"campaigns/{plan['camp']}/runs", {"idempotency_key": "r5", "time_limit": 30, "profiles": ["equilibre"]}, ok=202)
     r = world["admin"].get(f"runs/{r['id']}")
     assert r["status"] == "error" and r["versions"] == []
 

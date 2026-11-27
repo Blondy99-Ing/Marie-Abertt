@@ -28,6 +28,12 @@ export interface External {
 }
 let external: External | null = null;
 
+/** api/v1 pour un établissement, control/v1 pour la console de la plateforme. */
+let base = "api/v1";
+export function setBase(b: "api/v1" | "control/v1") {
+  base = b;
+}
+
 export function setExternal(e: External | null) {
   external = e;
 }
@@ -64,7 +70,7 @@ async function send(path: string, method: string, body: unknown, auth: boolean):
   const bearer = auth ? (external ? await external.token() : tokens?.access) : null;
   if (bearer) headers.Authorization = `Bearer ${bearer}`;
   try {
-    return await fetch(`/api/v1/${path}`, { method, headers, body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body) });
+    return await fetch(`/${base}/${path}`, { method, headers, body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body) });
   } catch {
     throw new ApiError(0, "network", "Connexion au serveur impossible.");
   }

@@ -8,7 +8,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { UserManager } from "oidc-client-ts";
-import { ApiError, api, loadTokens, setTokens, setExternal, whenLost } from "./api";
+import { ApiError, api, loadTokens, setBase, setTokens, setExternal, whenLost } from "./api";
 import { finishSignIn, isCallback, keycloak, startSignIn, type AuthConfig } from "./auth";
 
 export interface Me {
@@ -29,9 +29,11 @@ export interface Session {
   mode: AuthConfig["mode"];
   /** refus de la dernière tentative (compte non provisionné, organisation…) */
   problem: string | null;
+  /** hôte de contrôle : console de la plateforme au lieu d'un établissement */
+  console: boolean;
 }
 
-const START: Session = { status: "loading", brand: "EduPlan", me: null, mode: "local", problem: null };
+const START: Session = { status: "loading", brand: "EduPlan", me: null, mode: "local", problem: null, console: false };
 let oidc: UserManager | null = null;
 let state = START;
 const listeners = new Set<() => void>();
@@ -53,7 +55,22 @@ export function useSession(): Session {
 }
 
 async function enter() {
-  set({ me: await api<Me>("me"), status: "ready", problem: null });
+  // la console renvoie seulement id et courriel : ni établissement ni droits locaux
+  const me = await api<Partial<Me> & Pick<Me, "id" | "email">>("me");
+  const neutral: Me = { tenant: "", tenant_name: "Console", timezone: "Africa/Douala", teacher: null, permissions: {}, ...me };
+  set({ me: state.console ? neutral : (me as Me), status: "ready", problem: null });
+}
+
+/** L'hôte est-il celui de la console ? L'API de contrôle n'y répond qu'à cet endroit. */
+async function controlHost(): Promise<boolean> {
+  setBase("control/v1");
+  try {
+    await api("auth/config", "GET", undefined, false);
+    return true;
+  } catch {
+    setBase("api/v1");
+    return false;
+  }
 }
 
 /** Branche le jeton Keycloak sur les appels à l'API. */
@@ -84,7 +101,9 @@ export async function initSession() {
     const err = e as ApiError;
     if (err.code === "suspended") return set({ status: "suspended" });
     // API configurée mais muette : on le dit, plutôt que d'afficher des données fictives
-    return set({ status: err.code === "unavailable" ? "down" : "demo" });
+    if (err.code === "unavailable") return set({ status: "down" });
+    if (!(await controlHost())) return set({ status: "demo" });
+    set({ console: true, brand: "Console EduPlan" });
   }
   let cfg: AuthConfig = { mode: "local", issuer: null, client_id: null, organization: null };
   try {
@@ -126,7 +145,7 @@ export async function initSession() {
 }
 
 export async function loginWithKeycloak() {
-  if (oidc) await startSignIn(oidc);
+  if (oidc) await startSignIn(oidc, Boolean(state.problem));
 }
 
 export async function login(email: string, password: string) {
@@ -135,7 +154,10 @@ export async function login(email: string, password: string) {
 }
 
 export async function accept(token: string, password: string) {
-  setTokens(await api<{ access: string; refresh: string }>("auth/accept", "POST", { token, password }, false));
+  const r = await api<{ access: string; refresh: string; auth_mode?: AuthConfig["mode"] }>("auth/accept", "POST", { token, password }, false);
+  // mode keycloak : le compte vient d'être créé dans Keycloak avec ce mot de passe, on s'y connecte
+  if (r.auth_mode === "keycloak" && oidc) return loginWithKeycloak();
+  setTokens(r);
   await enter();
 }
 

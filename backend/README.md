@@ -88,6 +88,7 @@ Jeux fictifs, 4 threads, machine de développement partagée. Indicatif, voir l'
 ## Limites
 
 - Aucune donnée réelle ; douze écrans du front ne sont pas encore reliés.
+- Console : pas de domaine personnalisé par établissement, ni de fermeture définitive, ni de courriel d'invitation.
 - Courriels non branchés : le jeton d'invitation est rendu une fois à son auteur. Les événements sortants sont écrits mais pas diffusés.
 - Double authentification, export PDF, imports autres qu'enseignants et salles : à faire.
 - Solveur : un seul calendrier (racine) ; ni absences datées, ni séances verrouillées à partir de la date d'effet, ni stabilité : un recalcul peut déplacer tout ce qui suit.

@@ -31,6 +31,11 @@ KEYCLOAK_AUDIENCE = os.environ.get("EDUPLAN_KEYCLOAK_AUDIENCE", "eduplan-api")
 KEYCLOAK_WEB_CLIENT_ID = os.environ.get("EDUPLAN_KEYCLOAK_WEB_CLIENT_ID", "eduplan-web")
 KEYCLOAK_REQUIRE_ORGANIZATION = os.environ.get("EDUPLAN_KEYCLOAK_REQUIRE_ORGANIZATION", "1") == "1"
 KEYCLOAK_REQUIRE_VERIFIED_EMAIL = os.environ.get("EDUPLAN_KEYCLOAK_REQUIRE_VERIFIED_EMAIL", "1") == "1"
+# compte de service de la console : organisations, adresses et comptes invités
+KEYCLOAK_CONTROL_CLIENT_ID = os.environ.get("EDUPLAN_KEYCLOAK_CONTROL_CLIENT_ID", "eduplan-control")
+KEYCLOAK_CONTROL_CLIENT_SECRET = os.environ.get("EDUPLAN_KEYCLOAK_CONTROL_CLIENT_SECRET", "")
+# adresse du front d'un établissement, pour les retours de connexion autorisés
+KEYCLOAK_WEB_URL_TEMPLATE = os.environ.get("EDUPLAN_WEB_URL_TEMPLATE", "https://{host}")
 
 # Compte propriétaire : crée les bases et applique les migrations. Jamais utilisé pour servir un client.
 DB = {"ENGINE": "django.db.backends.postgresql", "HOST": os.environ.get("POSTGRES_HOST", "db"), "PORT": os.environ.get("POSTGRES_PORT", "5432"),

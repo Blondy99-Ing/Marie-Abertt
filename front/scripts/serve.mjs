@@ -75,7 +75,7 @@ function proxy(req, res) {
 }
 
 createServer(async (req, res) => {
-  if (api && (req.url ?? "").startsWith("/api/v1/")) return proxy(req, res);
+  if (api && /^\/(api|control)\/v1\//.test(req.url ?? "")) return proxy(req, res); // control : servi par l'API sur l'hôte de contrôle seulement
   const file = await resolveFile(req.url ?? "/").catch(() => null); // adresse mal formée
   if (!file) {
     console.log(`404 ${req.url}`);

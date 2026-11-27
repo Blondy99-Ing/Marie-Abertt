@@ -34,6 +34,7 @@ import { useDoneCount, MILESTONES } from "@/lib/progress";
 import { downloadText } from "@/lib/format";
 import { initSession, logout, useSession } from "@/lib/session";
 import { AcceptInvitation, Login, Notice } from "@/components/live/login";
+import { ConsoleApp } from "@/components/console/console";
 import { typeCount } from "@/lib/org";
 import { Avatar, Button, Modal, Tabs } from "@/components/ui";
 import { NAV_BOTTOM, NAV_DISABLED, NAV_GROUPS, NAV_TOP, isActive, type NavItem } from "./nav";
@@ -58,6 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (session.status === "suspended") return <Notice title="Espace suspendu" text="Cet espace est temporairement fermé. Contactez votre administrateur." />;
   if (session.status === "down") return <Notice title="Serveur indisponible" text="Le serveur EduPlan ne répond pas. Vos données ne sont pas affectées." />;
   if (session.status === "anonymous") return path.replace(/\/$/, "") === "/invitation" ? <AcceptInvitation /> : <Login />;
+  if (session.console) return <ConsoleApp />;
   return <Shell connected={session.status === "ready"}>{children}</Shell>;
 }
 

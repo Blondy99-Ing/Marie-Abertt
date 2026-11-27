@@ -26,6 +26,18 @@ Puis http://marie-albert.localhost:3200 ou http://atelier.localhost:3200, bouton
 
 `bootstrap.sh` est rejoué à chaque démarrage : organisations (`EDUPLAN_ORGANIZATIONS`), adresses autorisées du client web (`EDUPLAN_WEB_URLS`, une par établissement) et langue. L'import du realm, lui, n'a lieu qu'une fois.
 
+## Console de la plateforme (établissements)
+
+http://control.localhost:3200, compte `super@eduplan.local` (rôle Keycloak `platform_admin`, et Super Admin dans EduPlan).
+
+- **Créer** un établissement : base de données dédiée, adresse `<identifiant>.<domaine>`, organisation Keycloak et adresse de retour autorisée, en une opération rejouable. Le lien d'invitation de l'administrateur s'affiche une seule fois.
+- **Suivre** la création étape par étape, et la **reprendre** si elle a été interrompue (l'étape `identity` échoue tant que Keycloak est injoignable).
+- **Inviter** un administrateur : lien à transmettre soi-même (pas de courriel pour l'instant). En l'acceptant, la personne choisit son mot de passe ; son compte Keycloak est créé avec ce mot de passe, adresse vérifiée, membre de l'organisation.
+- **Suspendre / rétablir** : EduPlan ferme l'espace et Keycloak désactive l'organisation. Si Keycloak ne répond pas, la suspension EduPlan s'applique quand même et la console le signale.
+- **Resynchroniser Keycloak** : recrée organisation et adresse si besoin (établissements créés avant Keycloak).
+
+Le compte de service `eduplan-control` (client confidentiel) fait ces opérations. `bootstrap.sh` le crée avec `EDUPLAN_KEYCLOAK_CONTROL_CLIENT_SECRET`, lui donne les rôles `realm-management` nécessaires et le scope `kc-admin-api` : depuis Keycloak 26.8, l'API d'administration refuse un jeton qui ne le porte pas, même avec les bons rôles. Le même secret doit être donné à l'API. `EDUPLAN_WEB_URL_TEMPLATE` (`https://{host}` en production) fixe l'adresse autorisée de chaque établissement.
+
 ## Comment le front s'en sert
 
 - Le front lit `GET /api/v1/auth/config` (mode, émetteur, client, organisation de l'adresse) : un seul export statique sert tous les établissements, sans variable de construction.
@@ -58,3 +70,4 @@ Le mode `local` reste disponible comme retour arrière contrôlé tant que la mi
 - Les invitations EduPlan (`/invitation`) créent encore un mot de passe local : en mode `keycloak`, il faut aussi créer le compte dans Keycloak avec la même adresse vérifiée.
 - Aucune synchronisation des comptes : l'adhésion et les droits restent dans EduPlan, l'identité dans Keycloak, reliées par l'adresse vérifiée.
 - `start-dev` et HTTP : développement seulement.
+- La fermeture définitive d'un établissement n'est pas dans la console : elle suit une procédure humaine (export, conservation légale).

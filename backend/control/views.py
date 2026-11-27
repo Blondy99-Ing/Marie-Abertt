@@ -7,9 +7,9 @@ from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
-from . import auth, provisioning
+from . import auth, keycloak_admin, provisioning
 from .errors import Problem
-from .models import ControlAuditEvent, ProvisioningJob, Tenant, TenantBranding, TenantDomain, TenantInvitation
+from .models import ControlAuditEvent, ProvisioningJob, Tenant, TenantBranding, TenantDomain, TenantInvitation, TenantMembership
 
 
 class LoginThrottle(SimpleRateThrottle):
@@ -97,8 +97,11 @@ class NewTenant(serializers.Serializer):
 
 def view_of(t: Tenant) -> dict:
     j = ProvisioningJob.objects.filter(tenant=t).order_by("-created_at").first()
-    return {"id": t.id, "name": t.name, "slug": t.slug, "status": t.status, "timezone": t.timezone, "hosts": list(TenantDomain.objects.filter(tenant=t).values_list("hostname", flat=True)),
-            "job": j and {"id": j.id, "state": j.state, "step": j.step, "attempts": j.attempts, "failure": j.failure_detail}}
+    return {"id": t.id, "name": t.name, "slug": t.slug, "status": t.status, "timezone": t.timezone, "created_at": t.created_at, "hosts": list(TenantDomain.objects.filter(tenant=t).values_list("hostname", flat=True)),
+            "job": j and {"id": j.id, "state": j.state, "step": j.step, "attempts": j.attempts, "failure": j.failure_detail},
+            "members": TenantMembership.objects.filter(tenant=t, status="active").count(),
+            "invitations": [{"email": i.email_normalized, "role": i.role_code, "expires_at": i.expires_at, "accepted_at": i.accepted_at}
+                            for i in TenantInvitation.objects.filter(tenant=t).order_by("-created_at")[:20]]}
 
 
 def audit(request, action, tenant=None, **details):
@@ -117,14 +120,17 @@ class Tenants(APIView):
         s.is_valid(raise_exception=True)
         d = s.validated_data
         with transaction.atomic():
-            t, job, created = provisioning.request_tenant(name=d["name"], slug=d["slug"], timezone_name=d["timezone"], admin_email=d["admin_email"], key=d["idempotency_key"])
+            t, job, created, token = provisioning.request_tenant(name=d["name"], slug=d["slug"], timezone_name=d["timezone"], admin_email=d["admin_email"], key=d["idempotency_key"])
             if created:
                 audit(request, "tenant.create", t, slug=t.slug)
                 transaction.on_commit(lambda: provision.delay(str(job.id)))
             elif t.slug != d["slug"]:
                 raise Problem(409, "idempotency", "Cette clé a déjà servi pour un autre client.")
         t.refresh_from_db()
-        return Response(view_of(t), status=202 if created else 200)
+        out = view_of(t)
+        if token:
+            out["admin_invitation"] = {"email": d["admin_email"].strip().lower(), "token": token, "expires_in_days": settings.INVITATION_TTL.days}
+        return Response(out, status=202 if created else 200)
 
 
 class TenantDetail(APIView):
@@ -155,7 +161,7 @@ class TenantRetry(APIView):
 
 
 class TenantAction(APIView):
-    """suspend, resume, invite-admin. La fermeture définitive n'est pas exposée : elle suit une procédure humaine."""
+    """suspend, resume, invite-admin, sync-identity. La fermeture définitive n'est pas exposée : elle suit une procédure humaine."""
     permission_classes = [auth.IsPlatformAdmin]
 
     def post(self, request, pk, action):
@@ -164,11 +170,31 @@ class TenantAction(APIView):
             s = serializers.EmailField().run_validation(request.data.get("email"))
             token = provisioning.invite(t, s, "admin", None, request.user.id)
             audit(request, "tenant.invite_admin", t)
-            return Response({"token": token, "expires_in_days": 7}, status=201)
+            return Response({"email": s.strip().lower(), "token": token, "expires_in_days": settings.INVITATION_TTL.days}, status=201)
+        if action == "sync-identity":
+            # établissement créé avant Keycloak, ou réglage perdu : organisation et adresse recréées si besoin
+            if not keycloak_admin.enabled():
+                raise Problem(409, "identity_disabled", "Keycloak n'est pas configuré sur ce serveur.")
+            try:
+                keycloak_admin.sync_tenant(t.slug, t.name, list(TenantDomain.objects.filter(tenant=t).values_list("hostname", flat=True)))
+                keycloak_admin.set_organization_enabled(t.slug, t.status == "ready")
+            except keycloak_admin.KeycloakError as e:
+                raise Problem(502, "identity", "Keycloak n'a pas accepté la synchronisation. Réessayez plus tard.") from e
+            audit(request, "tenant.sync_identity", t)
+            return Response({**view_of(t), "identity_synced": True})
         move = {"suspend": ("ready", "suspended"), "resume": ("suspended", "ready")}.get(action)
         if move is None:
             raise Problem(404, "not_found", "Action inconnue.")
         if not Tenant.objects.filter(id=pk, status=move[0]).update(status=move[1]):
             raise Problem(409, "state", "Action impossible dans cet état.")
         audit(request, f"tenant.{action}", t)
-        return Response(view_of(_get(pk)))
+        # EduPlan refuse déjà l'espace suspendu ; Keycloak suit, sans bloquer s'il est indisponible
+        synced = keycloak_admin.safely(action, keycloak_admin.set_organization_enabled, t.slug, action == "resume")
+        return Response({**view_of(_get(pk)), "identity_synced": synced})
+
+
+class ControlMe(APIView):
+    permission_classes = [auth.IsPlatformAdmin]
+
+    def get(self, request):
+        return Response({"id": request.user.id, "email": request.user.email, "platform_admin": True})
