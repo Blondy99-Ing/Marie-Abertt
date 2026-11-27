@@ -1,4 +1,4 @@
--- EduPlan 4.1 : règles que de simples contraintes ne peuvent pas exprimer (base tenant).
+-- EduPlan 4.2 : règles que de simples contraintes ne peuvent pas exprimer (base tenant).
 
 -- R1. Une ressource réservable est créée avec l'enseignant, la salle ou le groupe élémentaire.
 CREATE FUNCTION trg_create_resource() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -265,6 +265,16 @@ BEGIN
   RETURN COALESCE(NEW, OLD);
 END $$;
 CREATE TRIGGER group_members_frozen BEFORE INSERT OR UPDATE OR DELETE ON teaching_group_members FOR EACH ROW EXECUTE FUNCTION trg_group_members();
+
+-- R14. Date d'effet d'une campagne : dans sa période.
+CREATE FUNCTION trg_campaign_effective() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.effective_from IS NOT NULL AND NOT EXISTS (SELECT 1 FROM planning_periods p WHERE p.id = NEW.period_id AND NEW.effective_from BETWEEN p.starts_on AND p.ends_on) THEN
+    RAISE EXCEPTION 'Date d''effet hors de la période' USING ERRCODE='P0001';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER campaign_effective BEFORE INSERT OR UPDATE ON planning_campaigns FOR EACH ROW EXECUTE FUNCTION trg_campaign_effective();
 
 -- F1. Dates d'une série (semaine simple, A/B ou n semaines), hors fermetures.
 CREATE FUNCTION expand_series(p_series uuid, p_closed tstzmultirange DEFAULT '{}') RETURNS TABLE(starts_at timestamptz, ends_at timestamptz)

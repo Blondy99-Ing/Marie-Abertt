@@ -3,7 +3,7 @@ import io
 import os
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -54,10 +54,33 @@ def test_schema_migre_identique_a_la_reference(world):
     cols = {(t, c) for t, c in sql(world, "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> 'django_migrations'")}
     mod = {(m._meta.db_table, f.column) for m in apps.get_app_config("tenant").get_models() for f in m._meta.concrete_fields if f.column}
     assert cols == mod
-    here = os.path.join(os.path.dirname(__file__), "..")
-    for app, f in (("control", "01_control"), ("tenant", "02_tenant")):
-        ref = open(f"/reference/sql/{f}.sql", encoding="utf-8").read().replace("\nBEGIN;\n", "\n", 1).rstrip().removesuffix("COMMIT;").rstrip()
-        assert open(os.path.join(here, app, "migrations", "0001_schema_4_1.sql"), encoding="utf-8").read().rstrip() == ref
+    # la base migrée pas à pas et la référence chargée d'un bloc ont le même catalogue
+    from control import provisioning
+    with provisioning.admin_connection("postgres") as cx:
+        for n in ("test_t_ref1", "test_t_ref2"):
+            cx.execute(f"CREATE DATABASE {n}")
+    for n, f, live in (("test_t_ref1", "02_tenant", None), ("test_t_ref2", "01_control", "test_eduplan_control")):
+        with provisioning.admin_connection(n) as cx:
+            cx.execute(open(f"/reference/sql/{f}.sql", encoding="utf-8").read())
+            ref = catalog(cx)
+        from control.models import TenantDatabase
+        with provisioning.admin_connection(live or TenantDatabase.objects.get(tenant_id=world["marie-albert"]["id"]).database_name) as cx:
+            got = catalog(cx)
+        for k in ref:
+            assert got[k] == ref[k], (k, got[k] ^ ref[k])
+
+
+def catalog(cx) -> dict:
+    mine = "relnamespace = 'public'::regnamespace AND relname <> 'django_migrations'"
+    q = {
+        "colonnes": f"SELECT relname, attname, format_type(atttypid, atttypmod), attnotnull, pg_get_expr(adbin, adrelid) FROM pg_class c JOIN pg_attribute a ON attrelid = c.oid AND attnum > 0 AND NOT attisdropped LEFT JOIN pg_attrdef d ON adrelid = c.oid AND adnum = attnum WHERE relkind = 'r' AND {mine}",
+        "contraintes": f"SELECT relname, pg_get_constraintdef(k.oid) FROM pg_constraint k JOIN pg_class c ON c.oid = conrelid WHERE {mine}",
+        "index": f"SELECT relname, regexp_replace(pg_get_indexdef(indexrelid), 'INDEX \\S+ ON', 'INDEX ON') FROM pg_index JOIN pg_class c ON c.oid = indrelid WHERE {mine}",
+        "triggers": f"SELECT relname, pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class c ON c.oid = tgrelid WHERE NOT tgisinternal AND {mine}",
+        "fonctions": "SELECT pg_get_functiondef(p.oid) FROM pg_proc p WHERE pronamespace = 'public'::regnamespace AND NOT EXISTS (SELECT 1 FROM pg_depend WHERE objid = p.oid AND deptype = 'e')",
+        "droits": f"SELECT relname, relacl::text LIKE '%%eduplan_app=arwd/%%' FROM pg_class c WHERE relkind = 'r' AND {mine}",
+    }
+    return {k: set(cx.execute(v).fetchall()) for k, v in q.items()}
 
 
 def test_modeles_generes_a_jour():
@@ -312,6 +335,12 @@ def plan(world):
     """Campagne calculée : trois propositions en brouillon."""
     ad = world["admin"]
     camp = ad.get("campaigns")["results"][0]["id"]
+    # la période fictive a commencé : sans date d'effet future, le calcul est refusé
+    assert ad.post(f"campaigns/{camp}/freeze", ok=200)["groups"] == 6
+    assert ad.post(f"campaigns/{camp}/runs", {"idempotency_key": "r0"}, ok=422)["code"] == "effective_date"
+    from tenant import planning
+    real, planning.today = planning.today, lambda: date(2026, 10, 30)
+    world["real_today"] = real
     assert ad.post(f"campaigns/{camp}/freeze", ok=200)["groups"] == 6
     d = ad.get(f"campaigns/{camp}/diagnostic")
     assert d["blocking"] == 0 and d["demands"] == 69 and d["weeks"] == 14
@@ -548,6 +577,37 @@ def test_constat_et_passe_intouchable(world, plan):
     approve(plan, version=d)
     assert "passée" in plan["dir"].post(f"versions/{d}/publish", ok=422)["message"]
     assert world["admin"].get(f"versions/{plan['pub']}")["state"] == "published"
+
+
+def test_date_d_effet(world, plan):
+    """Recalcul en cours de semestre : le passé officiel est repris, seul le volume restant est planifié."""
+    ad, pl, camp = world["admin"], plan["pl"], plan["camp"]
+    assert "hors de la période" in ad.patch(f"campaigns/{camp}", {"effective_from": "2028-01-01"}, ok=422)["message"]
+    from tenant import planning
+    planning.today = lambda: date(2026, 11, 30)
+    ad.patch(f"campaigns/{camp}", {"effective_from": "2026-11-30"})
+    assert ad.post(f"campaigns/{camp}/runs", {"idempotency_key": "e0"}, ok=422)["code"] == "effective_date"
+    ad.patch(f"campaigns/{camp}", {"effective_from": "2026-12-07"})
+    # une matière déjà entièrement assurée hors EduPlan n'est plus à planifier
+    done = ad.get("demands", limit=200)["results"]
+    x = next(d for d in done if d["required_minutes"] == 1800)
+    before = ad.get(f"campaigns/{camp}/diagnostic")
+    ad.patch(f"demands/{x['id']}", {"delivered_before_minutes": x["required_minutes"]})
+    after = ad.get(f"campaigns/{camp}/diagnostic")
+    assert after["demands"] == before["demands"] - 1 and after["weeks"] < 14 and after["effective_from"] == "2026-12-07"
+    ad.patch(f"demands/{x['id']}", {"delivered_before_minutes": x["required_minutes"] + 1}, ok=422)
+    ad.patch(f"demands/{x['id']}", {"delivered_before_minutes": 0})
+    r = ad.post(f"campaigns/{camp}/runs", {"idempotency_key": "e1", "time_limit": 40, "profiles": ["equilibre"]}, ok=202)
+    r = ad.get(f"runs/{r['id']}")
+    assert r["status"] in ("feasible", "optimal"), r
+    v = r["versions"][0]["id"]
+    cut = "2026-12-06"
+    old = {(o["session_id"], o["starts_at"]) for o in pl.get(f"versions/{plan['pub']}/occurrences", to=cut)}
+    new = pl.get(f"versions/{v}/occurrences")
+    assert {(o["session_id"], o["starts_at"]) for o in new if o["starts_at"] < "2026-12-06T23:00"} == old and len(old) > 200
+    assert all(o["is_locked"] for o in new if o["starts_at"] < "2026-12-06T23:00")
+    assert [c for c in pl.post(f"versions/{v}/conflicts", ok=200) if c["constraint_code"] == "demand_unplaced" and c["resolved_at"] is None] == []
+    planning.today = lambda: date(2026, 10, 30)
 
 
 def test_calcul_defaillant_ne_reste_pas_en_cours(world, plan, monkeypatch):

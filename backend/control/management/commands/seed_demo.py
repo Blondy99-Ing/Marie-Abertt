@@ -16,7 +16,9 @@ class Command(BaseCommand):
         p.add_argument("slug")
         p.add_argument("--shift", type=int, default=None, help="décalage en semaines ; par défaut, la période commence après aujourd'hui")
 
-    def handle(self, slug, shift=None, **_):
+        p.add_argument("--brute", action="store_true", help="avec les blocages de l'écran Diagnostic")
+
+    def handle(self, slug, shift=None, brute=False, **_):
         if shift is None:  # une séance passée ne se publie pas (RG-20)
             shift = max(0, (date.today() - date(2026, 11, 2)).days // 7 + 1)
         t = Tenant.objects.get(slug=slug, status="ready")
@@ -24,5 +26,5 @@ class Command(BaseCommand):
             cur.execute("SELECT EXISTS (SELECT 1 FROM teachers)")
             if cur.fetchone()[0]:
                 raise CommandError("Ce client contient déjà des données.")
-            seed(cur, uuid.UUID(int=0), base=False, shift_weeks=shift)
+            seed(cur, uuid.UUID(int=0), base=False, shift_weeks=shift, resolved=not brute)
         self.stdout.write("ok")

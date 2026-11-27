@@ -1,4 +1,4 @@
-"""Crée un PostgreSQL jetable, charge le schéma EduPlan 4.1, joue les tests et supprime tout.
+"""Crée un PostgreSQL jetable, charge le schéma EduPlan 4.2, joue les tests et supprime tout.
 
 Usage : python run_tests.py [--bench]     (PGBIN = dossier des binaires PostgreSQL, si besoin)
 """
@@ -196,6 +196,9 @@ T = [
     ("H31", "Plafond quotidien de promotion nul", NO, "UPDATE cohorts SET max_daily_minutes=0;"),
     ("H32", "Ajouter un type de salle à une maquette publiée", NO, "UPDATE program_versions SET status='published' WHERE id=u('pvGL'); INSERT INTO requirement_room_types VALUES (u('rqGLCM'),u('std'));"),
     ("H33", "Plusieurs types de salle acceptés", OK, "INSERT INTO requirement_room_types VALUES (u('rqGLTD'),u('std')),(u('rqGLTD'),u('lab'));"),
+    ("H34", "Date d'effet hors de la période de la campagne", NO, "UPDATE planning_campaigns SET effective_from='2028-01-01' WHERE id=u('ca');"),
+    ("H35", "Date d'effet dans la période", OK, "UPDATE planning_campaigns SET effective_from='2026-12-01' WHERE id=u('ca');"),
+    ("H36", "Volume déjà assuré supérieur au besoin", NO, "UPDATE teaching_demands SET delivered_before_minutes=9999 WHERE id=u('dCM');"),
     ("H30", "Changer la composition d'un groupe publié", NO, V1 + CM + PUB + "INSERT INTO teaching_group_members VALUES (u('L2'),u('r1'));"),
     ("H26", "Périmètre de campagne à deux cibles", NO, "INSERT INTO planning_scopes(campaign_id,program_id,cohort_id) VALUES (u('ca'),u('GL'),u('coGL'));"),
 ]

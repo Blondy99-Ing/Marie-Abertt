@@ -372,11 +372,13 @@ planning_period_id uuid ->planning_periods : Période
 phase_id uuid? : Phase facultative
 course_id uuid ->courses : Matière
 modality_id uuid ->teaching_modalities : Modalité
-required_minutes integer {>0} : Volume à placer sur la période
+required_minutes integer {>0} : Volume de la période
+delivered_before_minutes integer =0 {>=0} : Volume déjà assuré hors EduPlan, avant la date d'effet
 min_session_minutes integer {>0} : Durée minimale d'une séance
 max_session_minutes integer : Durée maximale d'une séance
 status varchar(16) =pending {pending,ready,blocked,completed} : État
 ! CHECK (min_session_minutes <= max_session_minutes AND max_session_minutes <= required_minutes) : bornes cohérentes
+! CHECK (delivered_before_minutes <= required_minutes) : jamais plus que le volume
 ! FOREIGN KEY (phase_id, planning_period_id) REFERENCES planning_phases(id, period_id) : la phase appartient à la période
 i planning_period_id, status : diagnostic
 # demand_room_types : Types de salle propres à un besoin ; remplacent ceux de la maquette.
@@ -598,6 +600,7 @@ kind varchar(16) {term,month,custom} : Nature
 period_id uuid ->planning_periods : Période
 owner_node_id uuid ->organization_nodes : Unité responsable
 status varchar(16) =draft {draft,running,review,closed} : État
+effective_from date? : Date d'effet : rien n'est planifié avant elle ; vide = début de la période
 created_by uuid : Auteur
 # planning_scopes : Ciblage saisi par l'utilisateur.
 id uuid pk : Ligne

@@ -1,6 +1,6 @@
 # EduPlan, backend
 
-API Django et solveur CP-SAT, sur le schéma 4.1 de [`docs/conception`](../docs/conception).
+API Django et solveur CP-SAT, sur le schéma 4.2 de [`docs/conception`](../docs/conception).
 
 ## Démarrer
 
@@ -11,7 +11,9 @@ docker compose up -d --build --wait api worker
 python backend/tools/demo.py
 ```
 
-La démonstration crée un client, quatre comptes, charge un jeu fictif, calcule trois propositions, fait approuver et publier la première. Elle demande une base neuve (`docker compose down -v` efface la base de développement).
+Interface : branche `front`, `docker compose up -d --build`, puis `http://marie-albert.localhost:3200`. `python backend/tools/demo.py --brute` crée en plus le client `atelier`, avec cinq blocages à corriger à l'écran.
+
+La démonstration crée un client, quatre comptes, charge un jeu fictif, calcule trois propositions, fait approuver et publier la première. Le client ne doit pas exister (`docker compose down -v` efface la base de développement).
 
 | Adresse | Usage |
 |---|---|
@@ -60,6 +62,10 @@ Réponse `{code, message, details}` : `401` connexion, `403` droit, `404` inconn
 3. `POST versions/{id}/submit`, `approval-steps/{id}/decide`, `versions/{id}/publish`.
 4. Après publication : `resource-blocks`, `change-requests`, `sessions/{id}/execution`.
 
+### Date d'effet
+
+`campaigns.effective_from` (RG-25) fixe le premier jour planifié ; elle doit être future et dans la période, obligatoire si la période a commencé. Le volume à placer est `required_minutes`, moins `delivered_before_minutes` (cours donnés avant EduPlan), moins les séances publiées avant cette date. Celles-ci sont recopiées à l'identique, verrouillées, avec les mêmes identités.
+
 ## Mesures du solveur
 
 Jeux fictifs, 4 threads, machine de développement partagée. Indicatif, voir l'historique pour le détail.
@@ -74,16 +80,15 @@ Jeux fictifs, 4 threads, machine de développement partagée. Indicatif, voir l'
 
 ## Points à trancher
 
-1. **Première publication en cours de semestre.** RG-20 interdit d'ajouter une séance passée : un établissement qui démarre au milieu d'une période ne peut pas publier une campagne qui la couvre entièrement. Il faut une date d'effet par campagne, à partir de laquelle calculer et compter le volume restant.
-2. **Dérogation de volume.** Une séance annulée sans rattrapage bloque la soumission tant que l'approbateur n'a pas accordé de dérogation motivée. Elle vaut ensuite pour les versions suivantes, à manque identique.
-3. **Étapes d'approbation** : deux pour une version, une pour un changement, dans `APPROVAL_ROLES`. Le réglage par client n'a pas de table.
+1. **Dérogation de volume.** Une séance annulée sans rattrapage bloque la soumission tant que l'approbateur n'a pas accordé de dérogation motivée. Elle vaut ensuite pour les versions suivantes, à manque identique.
+2. **Étapes d'approbation** : deux pour une version, une pour un changement, dans `APPROVAL_ROLES`. Le réglage par client n'a pas de table.
 
 ## Limites
 
-- Aucune donnée réelle ; le front n'est pas encore relié.
+- Aucune donnée réelle ; douze écrans du front ne sont pas encore reliés.
 - Courriels non branchés : le jeton d'invitation est rendu une fois à son auteur. Les événements sortants sont écrits mais pas diffusés.
 - Double authentification, export PDF, imports autres qu'enseignants et salles : à faire.
-- Solveur : un seul calendrier (racine) ; ni absences datées, ni séances verrouillées d'une version existante, ni stabilité.
+- Solveur : un seul calendrier (racine) ; ni absences datées, ni séances verrouillées à partir de la date d'effet, ni stabilité : un recalcul peut déplacer tout ce qui suit.
 - Les conflits recalculés couvrent collisions, indisponibilités, capacité et volume ; pas les trajets, équipements, plafonds ni le calendrier après un déplacement manuel.
 - Les référentiels sans nœud responsable (salles, enseignants, matières, besoins) ne se modifient qu'avec un droit sur tout le client.
 - Description OpenAPI complète pour les référentiels, sommaire pour les actions.

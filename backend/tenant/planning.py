@@ -1,9 +1,10 @@
 """Campagnes, diagnostic, calcul, versions, approbation, publication."""
+import json
 from dataclasses import asdict
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import connections
-from django.db.models import F
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import serializers
@@ -19,6 +20,18 @@ from .base import TenantView, audit, get, locked, on_commit
 from .models import ApprovalStep, ChangeRequest, CourseOccurrence, OccurrenceResource, PlanningCampaign, PlanningCampaignGroup, PlanningConflict, PlanningRun, PlanningScope, Role, SchedulableResource, TimetableVersion
 from .perms import rows
 from .timetable import filters, occurrences, uuid_of
+
+
+def today():
+    return timezone.now().astimezone(ZoneInfo(current().timezone)).date()
+
+
+def effective_date(c: PlanningCampaign):
+    """Premier jour planifiable ; refuse une date déjà atteinte, car le passé ne se publie pas (RG-20, RG-25)."""
+    eff = max(c.period.starts_on, c.effective_from or c.period.starts_on)
+    if eff <= today():
+        raise Problem(422, "effective_date", "La période a commencé : choisissez une date d'effet future pour cette campagne.", {"today": today().isoformat(), "period": [c.period.starts_on.isoformat(), c.period.ends_on.isoformat()]})
+    return eff
 
 
 def cursor():
@@ -64,7 +77,8 @@ class DiagnosticView(TenantView):
         self.access.require("planning.read", c.owner_node_id)
         inst = read(c)
         found = [asdict(d) for d in diagnose(inst)]
-        return Response({"demands": len(inst.demands), "groups": len(inst.groups), "weeks": inst.calendar.weeks, "blocking": sum(f["severity"] == "error" for f in found), "findings": found})
+        return Response({"demands": len(inst.demands), "groups": len(inst.groups), "weeks": inst.calendar.weeks, "effective_from": inst.meta["effective"], "started": inst.meta["effective"] <= today().isoformat(), "blocking": sum(f["severity"] == "error" for f in found), "findings": found,
+                         "labels": {d.id: {"label": d.label, "minutes": d.minutes} for d in inst.demands.values()}})
 
 
 class RunIn(serializers.Serializer):
@@ -98,9 +112,10 @@ class Runs(TenantView):
             raise Problem(409, "state", "Campagne close.")
         if PlanningRun.objects.filter(campaign=c, status__in=["queued", "running"]).exists():
             raise Problem(409, "running", "Un calcul est déjà en cours pour cette campagne.")
+        effective_date(c)
         inst = read(c)
         if not inst.demands:
-            raise Problem(422, "empty", "Aucun besoin prêt dans ce périmètre.")
+            raise Problem(422, "empty", "Aucun besoin à planifier dans ce périmètre.")
         with cursor() as cur:
             run = pipeline.create_run(cur, inst, c.id, d["time_limit"], request.user.id, d["idempotency_key"])
         PlanningCampaign.objects.filter(id=c.id).update(status="running")
@@ -151,10 +166,10 @@ def recheck(version_id) -> list[dict]:
             FROM course_occurrences o JOIN occurrence_resources r ON r.occurrence_id = o.id JOIN schedulable_resources x ON x.id = r.resource_id JOIN rooms m ON m.id = x.room_id
             CROSS JOIN LATERAL (SELECT sum(q.size_estimate) n FROM (SELECT DISTINCT a.id, a.size_estimate FROM occurrence_groups g JOIN teaching_group_members gm USING (teaching_group_id) JOIN atomic_groups a ON a.id = gm.atomic_group_id WHERE g.occurrence_id = o.id) q) z
             WHERE o.version_id = %(v)s AND o.status = 'planned' AND m.capacity < z.n
-          UNION ALL SELECT NULL::uuid, d.id, 'demand_unplaced', jsonb_build_object('required', d.required_minutes, 'placed', COALESCE(z.n, 0)), 'error'
+          UNION ALL SELECT NULL::uuid, d.id, 'demand_unplaced', jsonb_build_object('required', d.required_minutes - d.delivered_before_minutes, 'placed', COALESCE(z.n, 0)), 'error'
             FROM timetable_versions v JOIN planning_campaigns c ON c.id = v.campaign_id JOIN teaching_demands d ON d.planning_period_id = c.period_id AND d.status = 'ready'
             LEFT JOIN LATERAL (SELECT sum(extract(epoch FROM o.ends_at - o.starts_at) / 60)::int n FROM course_occurrences o JOIN session_identities s ON s.id = o.session_id WHERE o.version_id = v.id AND o.status = 'planned' AND s.demand_id = d.id) z ON true
-            WHERE v.id = %(v)s AND COALESCE(z.n, 0) < d.required_minutes
+            WHERE v.id = %(v)s AND COALESCE(z.n, 0) < d.required_minutes - d.delivered_before_minutes
               AND NOT EXISTS (SELECT 1 FROM teaching_demand_groups g JOIN teaching_group_members gm USING (teaching_group_id) WHERE g.demand_id = d.id AND gm.atomic_group_id NOT IN (SELECT atomic_group_id FROM planning_campaign_groups WHERE campaign_id = c.id)))
           INSERT INTO planning_conflicts(version_id, occurrence_id, demand_id, constraint_code, severity, source, details)
           SELECT %(v)s, f.occurrence_id, f.demand_id, f.code, f.severity, 'validation', f.details FROM f
@@ -166,7 +181,16 @@ def recheck(version_id) -> list[dict]:
 
 
 def conflicts(version_id) -> list[dict]:
-    return list(PlanningConflict.objects.filter(version_id=version_id).order_by("constraint_id", "id").values("id", "severity", "source", "occurrence_id", "demand_id", "details", "resolved_at", constraint_code=F("constraint_id"))[:1000])
+    out = rows("""
+      SELECT p.id, p.severity, p.source, p.occurrence_id, p.demand_id, p.constraint_code, p.details, p.resolved_at, o.starts_at,
+        c.name || ' (' || m.code || ')' AS subject, coalesce(nullif(concat_ws(' ', t.title, t.last_name), ''), q.code, a.code) AS resource
+      FROM planning_conflicts p LEFT JOIN course_occurrences o ON o.id = p.occurrence_id LEFT JOIN session_identities s ON s.id = o.session_id
+      LEFT JOIN teaching_demands d ON d.id = coalesce(p.demand_id, s.demand_id) LEFT JOIN courses c ON c.id = d.course_id LEFT JOIN teaching_modalities m ON m.id = d.modality_id
+      LEFT JOIN schedulable_resources x ON x.id::text = p.details ->> 'resource' LEFT JOIN teachers t ON t.id = x.teacher_id LEFT JOIN rooms q ON q.id = x.room_id LEFT JOIN atomic_groups a ON a.id = x.atomic_group_id
+      WHERE p.version_id = %(v)s ORDER BY p.severity, p.constraint_code, o.starts_at, p.id LIMIT 1000""", {"v": version_id})
+    for r in out:
+        r["details"] = json.loads(r["details"]) if isinstance(r["details"], str) else r["details"]
+    return out
 
 
 class VersionDetail(TenantView):
