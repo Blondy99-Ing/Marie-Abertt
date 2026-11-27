@@ -7,6 +7,7 @@ from tenant import imports, operations, planning, resources, timetable, users
 from .urls_public import urlpatterns as public
 
 api = [
+    path("auth/config", control.AuthConfig.as_view()),
     path("auth/login", control.Login.as_view()),
     path("auth/refresh", control.Refresh.as_view()),
     path("auth/accept", users.AcceptInvitation.as_view()),

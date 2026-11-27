@@ -1,0 +1,138 @@
+@import "tailwindcss";
+
+/* ───────────────────────────────────────────────────────────
+   EduPlan — tokens relevés sur les maquettes
+   Sidebar bleu nuit, bleu électrique pour l'action principale,
+   cartes blanches sur fond bleu très pâle, statuts colorés.
+   ─────────────────────────────────────────────────────────── */
+@theme {
+  --color-navy-950: #071534;
+  --color-navy-900: #0b1d47;
+  --color-navy-800: #142a5e;
+  --color-navy-700: #1e3a78;
+  --color-navy-200: #c3cde4;
+
+  --color-brand-50: #edf3ff;
+  --color-brand-100: #dae6ff;
+  --color-brand-200: #b9cffc;
+  --color-brand-600: #1d5ce0;
+  --color-brand-700: #1748b6;
+  --color-brand-800: #133b93;
+
+  --color-ink: #0f1b3d;
+  --color-muted: #55627e;
+  --color-line: #e2e8f3;
+  --color-surface: #f4f7fc;
+
+  --font-sans: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+
+  --shadow-card: 0 1px 2px rgb(15 27 61 / 0.05), 0 1px 1px rgb(15 27 61 / 0.03);
+  --shadow-pop: 0 18px 40px -12px rgb(15 27 61 / 0.28);
+}
+
+:root {
+  color-scheme: light;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--color-brand-100);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Fenêtres modales natives (<dialog>) */
+dialog {
+  color: inherit;
+}
+dialog::backdrop {
+  background: rgb(7 21 52 / 0.45);
+  backdrop-filter: blur(2px);
+}
+dialog[open] {
+  animation: pop-in 160ms ease-out;
+}
+dialog.drawer[open] {
+  animation: slide-in 200ms ease-out;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes toast-in {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.animate-toast {
+  animation: toast-in 200ms ease-out;
+}
+
+/* Hachures « indisponible » de la grille de disponibilités */
+.hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgb(239 68 68 / 0.16) 0 6px,
+    rgb(239 68 68 / 0.06) 6px 12px
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  dialog[open],
+  dialog.drawer[open],
+  .animate-toast {
+    animation: none;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: white;
+  }
+  /* La sidebar masquée libère sa colonne. */
+  .lg\:pl-\[264px\] {
+    padding-left: 0 !important;
+  }
+}

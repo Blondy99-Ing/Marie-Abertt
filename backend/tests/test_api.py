@@ -158,6 +158,23 @@ def test_connexion(world):
     a.post("auth/refresh", {"refresh": world["admin"].access}, ok=401)
 
 
+def test_configuration_authentification_et_claims_keycloak(world, monkeypatch):
+    from django.conf import settings
+    from rest_framework.exceptions import AuthenticationFailed
+    from control import auth
+
+    cfg = Api(world["host"]).get("auth/config")
+    assert cfg["mode"] == "local" and cfg["organization"] == "marie-albert"
+    monkeypatch.setattr(settings, "KEYCLOAK_REQUIRE_ORGANIZATION", True)
+    monkeypatch.setattr(settings, "KEYCLOAK_REQUIRE_VERIFIED_EMAIL", True)
+    claims = {"email": "admin@marie-albert.test", "email_verified": True, "organization": {"marie-albert": {}}}
+    assert auth.keycloak_user(claims, str(world["marie-albert"]["id"])).email_normalized == "admin@marie-albert.test"
+    with pytest.raises(AuthenticationFailed, match="organisation"):
+        auth.keycloak_user({**claims, "organization": {"voisin": {}}}, str(world["marie-albert"]["id"]))
+    with pytest.raises(AuthenticationFailed, match="non vérifiée"):
+        auth.keycloak_user({**claims, "email_verified": False}, str(world["marie-albert"]["id"]))
+
+
 def test_limite_de_tentatives(world, monkeypatch):
     from control.views import LoginThrottle
     monkeypatch.setattr(LoginThrottle, "get_rate", lambda self: "3/min")
@@ -578,7 +595,7 @@ def test_documentation_openapi(world):
 def test_toutes_les_routes_exigent_une_connexion(world):
     """Aucune route oubliée : sans jeton, tout répond 401, sauf la liste blanche."""
     from eduplan_api import urls_tenant
-    open_routes = {"auth/login", "auth/refresh", "auth/accept", "branding", "schema"}
+    open_routes = {"auth/config", "auth/login", "auth/refresh", "auth/accept", "branding", "schema"}
     u = "00000000-0000-0000-0000-000000000000"
     a, n = Api(world["host"]), 0
     for p in urls_tenant.api:

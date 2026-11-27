@@ -20,6 +20,18 @@ ROOT_URLCONF = "eduplan_api.urls_public"
 WSGI_APPLICATION = "eduplan_api.wsgi.application"
 CORS_ORIGINS = [x for x in os.environ.get("EDUPLAN_CORS_ORIGINS", "").split(",") if x]
 
+AUTH_MODE = os.environ.get("EDUPLAN_AUTH_MODE", "local").lower()
+if AUTH_MODE not in {"local", "hybrid", "keycloak"}:
+    raise ImproperlyConfigured("EDUPLAN_AUTH_MODE doit être local, hybrid ou keycloak")
+KEYCLOAK_ISSUER = os.environ.get("EDUPLAN_KEYCLOAK_ISSUER", "http://keycloak:8080/realms/eduplan").rstrip("/")
+# L'issuer contenu dans un jeton émis au navigateur peut différer de l'URL réseau Docker utilisée pour lire les clés.
+KEYCLOAK_PUBLIC_ISSUER = os.environ.get("EDUPLAN_KEYCLOAK_PUBLIC_ISSUER", KEYCLOAK_ISSUER).rstrip("/")
+KEYCLOAK_JWKS_URL = os.environ.get("EDUPLAN_KEYCLOAK_JWKS_URL", f"{KEYCLOAK_ISSUER}/protocol/openid-connect/certs")
+KEYCLOAK_AUDIENCE = os.environ.get("EDUPLAN_KEYCLOAK_AUDIENCE", "eduplan-api")
+KEYCLOAK_WEB_CLIENT_ID = os.environ.get("EDUPLAN_KEYCLOAK_WEB_CLIENT_ID", "eduplan-web")
+KEYCLOAK_REQUIRE_ORGANIZATION = os.environ.get("EDUPLAN_KEYCLOAK_REQUIRE_ORGANIZATION", "1") == "1"
+KEYCLOAK_REQUIRE_VERIFIED_EMAIL = os.environ.get("EDUPLAN_KEYCLOAK_REQUIRE_VERIFIED_EMAIL", "1") == "1"
+
 # Compte propriétaire : crée les bases et applique les migrations. Jamais utilisé pour servir un client.
 DB = {"ENGINE": "django.db.backends.postgresql", "HOST": os.environ.get("POSTGRES_HOST", "db"), "PORT": os.environ.get("POSTGRES_PORT", "5432"),
       "USER": os.environ.get("POSTGRES_USER", "eduplan"), "PASSWORD": os.environ.get("POSTGRES_PASSWORD", "")}

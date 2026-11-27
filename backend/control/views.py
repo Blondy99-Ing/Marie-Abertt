@@ -1,5 +1,6 @@
 import re
 
+from django.conf import settings
 from django.db import transaction
 from rest_framework import permissions, serializers
 from rest_framework.response import Response
@@ -36,6 +37,8 @@ class Login(APIView):
     authentication_classes, permission_classes, throttle_classes = [], [permissions.AllowAny], [LoginThrottle, LoginIpThrottle]
 
     def post(self, request):
+        if settings.AUTH_MODE == "keycloak":
+            raise Problem(410, "external_auth", "La connexion est gérée par Keycloak.")
         s = Credentials(data=request.data)
         s.is_valid(raise_exception=True)
         aud = auth.audience(request)
@@ -46,8 +49,22 @@ class Refresh(APIView):
     authentication_classes, permission_classes = [], [permissions.AllowAny]
 
     def post(self, request):
+        if settings.AUTH_MODE == "keycloak":
+            raise Problem(410, "external_auth", "Le renouvellement est géré par Keycloak.")
         aud = auth.audience(request)
         return Response(auth.tokens(auth.user_from(str(request.data.get("refresh", "")), aud, "refresh"), aud))
+
+
+class AuthConfig(APIView):
+    authentication_classes, permission_classes = [], [permissions.AllowAny]
+
+    def get(self, request):
+        return Response({
+            "mode": settings.AUTH_MODE,
+            "issuer": settings.KEYCLOAK_PUBLIC_ISSUER if settings.AUTH_MODE in {"hybrid", "keycloak"} else None,
+            "client_id": settings.KEYCLOAK_WEB_CLIENT_ID if settings.AUTH_MODE in {"hybrid", "keycloak"} else None,
+            "organization": request.tenant.slug if request.tenant else None,
+        })
 
 
 class Branding(APIView):
