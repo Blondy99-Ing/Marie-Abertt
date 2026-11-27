@@ -5,7 +5,7 @@ description = "API EduPlan (Django) et solveur d'emplois du temps (CP-SAT)"
 requires-python = ">=3.12"
 dependencies = [
   "ortools==9.12.4544", "psycopg[binary]==3.2.6",
-  "Django==5.2.19", "djangorestframework==3.16.1", "drf-spectacular==0.28.0", "PyJWT==2.10.1",
+  "Django==5.2.19", "djangorestframework==3.16.1", "drf-spectacular==0.28.0", "PyJWT[crypto]==2.10.1",
   "celery==5.5.3", "redis==5.2.1", "gunicorn==23.0.0", "openpyxl==3.1.5",
 ]
 

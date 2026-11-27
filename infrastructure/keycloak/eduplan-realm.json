@@ -22,6 +22,9 @@
   "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 43200,
   "organizationsEnabled": true,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["fr", "en"],
+  "defaultLocale": "fr",
   "roles": {
     "realm": [
       {"name": "platform_admin"},
@@ -43,11 +46,11 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["http://localhost:3200/*", "http://localhost:3000/*"],
-      "webOrigins": ["http://localhost:3200", "http://localhost:3000"],
+      "redirectUris": ["http://marie-albert.localhost:3200/*", "http://atelier.localhost:3200/*", "http://localhost:3000/*"],
+      "webOrigins": ["+"],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:3200/*##http://localhost:3000/*"
+        "post.logout.redirect.uris": "+"
       },
       "protocolMappers": [
         {

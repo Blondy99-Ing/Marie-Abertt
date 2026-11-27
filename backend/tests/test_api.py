@@ -192,8 +192,15 @@ def test_configuration_authentification_et_claims_keycloak(world, monkeypatch):
     monkeypatch.setattr(settings, "KEYCLOAK_REQUIRE_VERIFIED_EMAIL", True)
     claims = {"email": "admin@marie-albert.test", "email_verified": True, "organization": {"marie-albert": {}}}
     assert auth.keycloak_user(claims, str(world["marie-albert"]["id"])).email_normalized == "admin@marie-albert.test"
+    for form in (["marie-albert"], [{"alias": "marie-albert"}], "marie-albert"):  # formes émises selon le mappeur
+        assert auth.keycloak_user({**claims, "organization": form}, str(world["marie-albert"]["id"])).email_normalized == "admin@marie-albert.test"
+    for other in ({"voisin": {}}, ["voisin"], [{"alias": "voisin"}], None):
+        with pytest.raises(AuthenticationFailed, match="organisation"):
+            auth.keycloak_user({**claims, "organization": other}, str(world["marie-albert"]["id"]))
+    # jeton délivré pour Marie-Albert, présenté à un autre établissement où l'utilisateur est aussi membre
     with pytest.raises(AuthenticationFailed, match="organisation"):
-        auth.keycloak_user({**claims, "organization": {"voisin": {}}}, str(world["marie-albert"]["id"]))
+        auth.keycloak_user({**claims, "email": "admin@voisin.test"}, str(world["voisin"]["id"]))
+    assert auth.keycloak_user({**claims, "email": "admin@voisin.test", "organization": ["voisin"]}, str(world["voisin"]["id"])).email_normalized == "admin@voisin.test"
     with pytest.raises(AuthenticationFailed, match="non vérifiée"):
         auth.keycloak_user({**claims, "email_verified": False}, str(world["marie-albert"]["id"]))
 

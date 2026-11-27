@@ -9,7 +9,6 @@ x-env: &api-env
   EDUPLAN_SECRET_KEY: ${EDUPLAN_SECRET_KEY:-dev-only-change-me-0123456789abcdefghijkl}
   EDUPLAN_CONTROL_HOSTS: control.localhost
   EDUPLAN_BASE_DOMAIN: localhost
-  EDUPLAN_CORS_ORIGINS: ${EDUPLAN_CORS_ORIGINS:-http://localhost:3200,http://localhost:3000}
   EDUPLAN_AUTH_MODE: ${EDUPLAN_AUTH_MODE:-hybrid}
   EDUPLAN_KEYCLOAK_ISSUER: ${EDUPLAN_KEYCLOAK_ISSUER:-http://keycloak:8080/realms/eduplan}
   EDUPLAN_KEYCLOAK_PUBLIC_ISSUER: ${EDUPLAN_KEYCLOAK_PUBLIC_ISSUER:-http://localhost:8080/realms/eduplan}
@@ -63,9 +62,11 @@ services:
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-change-me-locally}
       KEYCLOAK_REALM: eduplan
-      EDUPLAN_ORGANIZATION_ALIAS: ${NEXT_PUBLIC_EDUPLAN_ORGANIZATION:-marie-albert}
+      EDUPLAN_ORGANIZATION_ALIAS: ${EDUPLAN_ORGANIZATION:-marie-albert}
+      EDUPLAN_ORGANIZATIONS: ${EDUPLAN_ORGANIZATIONS:-}
+      EDUPLAN_WEB_URLS: ${EDUPLAN_WEB_URLS:-http://marie-albert.localhost:3200,http://atelier.localhost:3200,http://localhost:3000}
       EDUPLAN_ORGANIZATION_NAME: ${EDUPLAN_ORGANIZATION_NAME:-Groupe Marie-Albert}
-    volumes: [./infrastructure/keycloak/bootstrap.sh:/config/bootstrap.sh:ro]
+    volumes: [./infrastructure/keycloak:/config:ro]
     depends_on: {keycloak: {condition: service_started}}
     restart: "no"
   migrate:
@@ -91,16 +92,11 @@ services:
     depends_on: {migrate: {condition: service_completed_successfully}, redis: {condition: service_healthy}}
     mem_limit: 3g
   front:
-    build:
-      context: ./front
-      args:
-        NEXT_PUBLIC_AUTH_MODE: ${NEXT_PUBLIC_AUTH_MODE:-keycloak}
-        NEXT_PUBLIC_KEYCLOAK_URL: ${NEXT_PUBLIC_KEYCLOAK_URL:-http://localhost:8080}
-        NEXT_PUBLIC_KEYCLOAK_REALM: ${NEXT_PUBLIC_KEYCLOAK_REALM:-eduplan}
-        NEXT_PUBLIC_KEYCLOAK_CLIENT_ID: ${NEXT_PUBLIC_KEYCLOAK_CLIENT_ID:-eduplan-web}
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://marie-albert.localhost:8000/api/v1}
-        NEXT_PUBLIC_EDUPLAN_ORGANIZATION: ${NEXT_PUBLIC_EDUPLAN_ORGANIZATION:-marie-albert}
+    build: ./front
     image: eduplan-front
+    environment:
+      # le navigateur parle au front seul ; /api/v1 est relayé en gardant l'hôte, qui désigne l'établissement
+      API_ORIGIN: http://api:8000
     ports: ["127.0.0.1:${FRONT_PORT:-3200}:3100"]
     depends_on: {api: {condition: service_healthy}}
     mem_limit: 256m

@@ -24,7 +24,7 @@
   --color-line: #e2e8f3;
   --color-surface: #f4f7fc;
 
-  --font-sans: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter Variable", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
 
   --shadow-card: 0 1px 2px rgb(15 27 61 / 0.05), 0 1px 1px rgb(15 27 61 / 0.03);
   --shadow-pop: 0 18px 40px -12px rgb(15 27 61 / 0.28);

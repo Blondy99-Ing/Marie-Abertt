@@ -11,7 +11,7 @@ docker compose up -d --build --wait api worker
 python backend/tools/demo.py
 ```
 
-Interface : branche `front`, `docker compose up -d --build`, puis `http://marie-albert.localhost:3200`. `python backend/tools/demo.py --brute` crée en plus le client `atelier`, avec cinq blocages à corriger à l'écran.
+Interface et connexion : `docker compose up -d --build --wait` démarre aussi le front et Keycloak ; voir [`infrastructure/keycloak/README.md`](../infrastructure/keycloak/README.md), puis `http://marie-albert.localhost:3200`. `python backend/tools/demo.py --brute` crée en plus le client `atelier`, avec cinq blocages à corriger à l'écran.
 
 La démonstration crée un client, quatre comptes, charge un jeu fictif, calcule trois propositions, fait approuver et publier la première. Le client ne doit pas exister (`docker compose down -v` efface la base de développement).
 
@@ -42,6 +42,8 @@ Avant tout déploiement : définir `POSTGRES_PASSWORD` et `EDUPLAN_SECRET_KEY`, 
 | `tools/gen_models.py` | Génère les modèles Django depuis `schema.dsl` |
 
 ### Isolation
+
+- Identité : jeton EduPlan (mot de passe) ou Keycloak selon `EDUPLAN_AUTH_MODE` (`local`, `hybrid`, `keycloak`). Un jeton Keycloak doit porter l'organisation de l'établissement visité, une adresse vérifiée et une adhésion active dans EduPlan.
 
 - L'hôte désigne un client candidat. Il faut ensuite un jeton émis **pour ce client**, une adhésion active et un droit local.
 - Chaque client a sa base et son compte SQL, qui ne peut ouvrir ni une autre base cliente, ni la base centrale, ni écrire le registre officiel.

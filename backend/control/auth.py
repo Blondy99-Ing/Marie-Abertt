@@ -61,7 +61,8 @@ def _organization_aliases(claim) -> set[str]:
     if isinstance(claim, dict):
         return {str(k) for k in claim}
     if isinstance(claim, list):
-        return {str(x.get("alias") or x.get("name") or x) for x in claim}
+        # forme par défaut de Keycloak 26 : ["alias"] ; forme détaillée : [{"alias": …}]
+        return {str(x.get("alias") or x.get("name")) if isinstance(x, dict) else str(x) for x in claim}
     if isinstance(claim, str):
         return {claim}
     return set()
@@ -89,10 +90,20 @@ def keycloak_user(claims: dict, aud: str) -> User:
     return user
 
 
+_JWKS: jwt.PyJWKClient | None = None
+
+
+def jwks() -> jwt.PyJWKClient:
+    """Un client par processus : les clés restent en cache 5 min, et une clé inconnue (rotation) déclenche une relecture."""
+    global _JWKS
+    if _JWKS is None or _JWKS.uri != settings.KEYCLOAK_JWKS_URL:
+        _JWKS = jwt.PyJWKClient(settings.KEYCLOAK_JWKS_URL, cache_jwk_set=True, lifespan=300, timeout=5)
+    return _JWKS
+
+
 def user_from_keycloak(token: str, aud: str) -> User:
     try:
-        jwks = jwt.PyJWKClient(settings.KEYCLOAK_JWKS_URL, cache_jwk_set=True, lifespan=300)
-        key = jwks.get_signing_key_from_jwt(token).key
+        key = jwks().get_signing_key_from_jwt(token).key
         claims = jwt.decode(
             token,
             key,

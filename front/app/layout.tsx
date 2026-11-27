@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
+import "@fontsource-variable/inter";
 import { AppShell } from "@/components/shell/app-shell";
-import { AuthBoundary, AuthProvider } from "@/components/auth-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -16,11 +16,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="fr" data-scroll-behavior="smooth" className="h-full">
       <body className="min-h-full">
-        <AuthProvider>
-          <AuthBoundary>
-            <AppShell>{children}</AppShell>
-          </AuthBoundary>
-        </AuthProvider>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

@@ -1,20 +1,9 @@
 # 1. construction de l'export statique
 FROM node:22-alpine AS build
 WORKDIR /app
-ARG NEXT_PUBLIC_AUTH_MODE=keycloak
-ARG NEXT_PUBLIC_KEYCLOAK_URL=http://localhost:8080
-ARG NEXT_PUBLIC_KEYCLOAK_REALM=eduplan
-ARG NEXT_PUBLIC_KEYCLOAK_CLIENT_ID=eduplan-web
-ARG NEXT_PUBLIC_API_URL=http://marie-albert.localhost:8000/api/v1
-ARG NEXT_PUBLIC_EDUPLAN_ORGANIZATION=marie-albert
-ENV NEXT_PUBLIC_AUTH_MODE=$NEXT_PUBLIC_AUTH_MODE \
-    NEXT_PUBLIC_KEYCLOAK_URL=$NEXT_PUBLIC_KEYCLOAK_URL \
-    NEXT_PUBLIC_KEYCLOAK_REALM=$NEXT_PUBLIC_KEYCLOAK_REALM \
-    NEXT_PUBLIC_KEYCLOAK_CLIENT_ID=$NEXT_PUBLIC_KEYCLOAK_CLIENT_ID \
-    NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
-    NEXT_PUBLIC_EDUPLAN_ORGANIZATION=$NEXT_PUBLIC_EDUPLAN_ORGANIZATION
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+# réseau instable : plusieurs reprises plutôt qu'un échec au premier incident
+RUN npm ci --no-audit --no-fund --fetch-retries=6 --fetch-retry-mintimeout=15000 --fetch-retry-maxtimeout=120000
 COPY . .
 RUN npm run lint && npm run build
 

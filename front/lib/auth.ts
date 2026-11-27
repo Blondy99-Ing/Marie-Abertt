@@ -1,22 +1,33 @@
 "use client";
 
-import { UserManager, WebStorageStateStore, type User } from "oidc-client-ts";
+/*
+ * Connexion Keycloak (Authorization Code + PKCE). La configuration vient de l'API
+ * (/auth/config) : un seul export statique sert tous les établissements.
+ */
 
-export const AUTH_MODE = process.env.NEXT_PUBLIC_AUTH_MODE ?? "keycloak";
-export const ORGANIZATION = process.env.NEXT_PUBLIC_EDUPLAN_ORGANIZATION ?? "marie-albert";
+import { UserManager, WebStorageStateStore } from "oidc-client-ts";
 
-let manager: UserManager | undefined;
+export interface AuthConfig {
+  mode: "local" | "hybrid" | "keycloak";
+  issuer: string | null;
+  client_id: string | null;
+  organization: string | null;
+}
 
-export function authManager(): UserManager {
-  if (manager) return manager;
-  const root = `${process.env.NEXT_PUBLIC_KEYCLOAK_URL ?? "http://localhost:8080"}/realms/${process.env.NEXT_PUBLIC_KEYCLOAK_REALM ?? "eduplan"}`;
-  manager = new UserManager({
-    authority: root,
-    client_id: process.env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID ?? "eduplan-web",
+let manager: UserManager | null = null;
+let org: string | null = null;
+
+export function keycloak(cfg: AuthConfig): UserManager | null {
+  if (cfg.mode === "local" || !cfg.issuer || !cfg.client_id) return null;
+  org = cfg.organization;
+  manager ??= new UserManager({
+    authority: cfg.issuer,
+    client_id: cfg.client_id,
     redirect_uri: `${window.location.origin}/auth/callback/`,
     post_logout_redirect_uri: `${window.location.origin}/`,
     response_type: "code",
-    scope: "openid profile email organization",
+    // l'organisation demandée est celle de l'adresse : le jeton ne vaut que pour cet établissement
+    scope: `openid profile email${org ? ` organization:${org}` : ""}`,
     userStore: new WebStorageStateStore({ store: window.sessionStorage }),
     automaticSilentRenew: false,
     monitorSession: false,
@@ -24,20 +35,18 @@ export function authManager(): UserManager {
   return manager;
 }
 
-export function signIn(): Promise<void> {
-  return authManager().signinRedirect({ extraQueryParams: { organization: ORGANIZATION } });
+export function isCallback(): boolean {
+  return window.location.pathname.replace(/\/$/, "") === "/auth/callback";
 }
 
-export function signOut(): Promise<void> {
-  return authManager().signoutRedirect();
+/** Retour de Keycloak : échange le code, puis revient à la page demandée. */
+export async function finishSignIn(m: UserManager): Promise<string> {
+  const user = await m.signinRedirectCallback();
+  const back = (user.state as { back?: string } | undefined)?.back;
+  return back && back.startsWith("/") && !back.startsWith("//") ? back : "/";
 }
 
-export async function currentUser(): Promise<User | null> {
-  if (AUTH_MODE !== "keycloak") return null;
-  const user = await authManager().getUser();
-  if (user?.expired) {
-    await authManager().removeUser();
-    return null;
-  }
-  return user;
+export function startSignIn(m: UserManager) {
+  const back = isCallback() ? "/" : window.location.pathname + window.location.search;
+  return m.signinRedirect({ state: { back } });
 }
