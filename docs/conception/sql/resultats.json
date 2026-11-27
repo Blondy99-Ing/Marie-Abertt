@@ -631,6 +631,30 @@
    "ok": true
   },
   {
+   "code": "H34",
+   "title": "Date d'effet hors de la période de la campagne",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "P0001 Date d'effet hors de la période",
+   "ok": true
+  },
+  {
+   "code": "H35",
+   "title": "Date d'effet dans la période",
+   "expect": "accepte",
+   "got": "accepte",
+   "detail": "",
+   "ok": true
+  },
+  {
+   "code": "H36",
+   "title": "Volume déjà assuré supérieur au besoin",
+   "expect": "refuse",
+   "got": "refuse",
+   "detail": "23514 new row for relation \"teaching_demands\" violates check constraint \"teaching_demands_check1\"",
+   "ok": true
+  },
+  {
    "code": "C01",
    "title": "Deux comptes avec le même courriel",
    "expect": "refuse",
@@ -698,19 +722,19 @@
  "bench": {
   "PUB1": {
    "value": "96000",
-   "timing": 10391.224
+   "timing": 14568.919
   },
   "FORK": {
    "value": "true",
-   "timing": 7825.773
+   "timing": 5770.204
   },
   "PUB2": {
    "value": "96000/0/3",
-   "timing": 1976.65
+   "timing": 1295.299
   },
   "CONF": {
    "value": "2",
-   "timing": 1.743
+   "timing": 0.81
   }
  }
 }

@@ -40,7 +40,7 @@ class Me(TenantView):
         perms: dict = {}
         for r in self.access.permissions():
             perms.setdefault(r["permission_code"], []).append(r["scope_node_id"])
-        return Response({"id": request.user.id, "email": request.user.email, "tenant": current().slug, "teacher": t and t.id, "permissions": perms})
+        return Response({"id": request.user.id, "email": request.user.email, "tenant": current().slug, "tenant_name": current().name, "timezone": current().timezone, "teacher": t and t.id, "permissions": perms})
 
 
 class Invitations(TenantView):

@@ -1,4 +1,4 @@
--- EduPlan 4.1 : base control. Fichier généré par source/build_sql.py ; modifier schema.dsl.
+-- EduPlan 4.2 : base control. Fichier généré par source/build_sql.py ; modifier schema.dsl.
 
 BEGIN;
 

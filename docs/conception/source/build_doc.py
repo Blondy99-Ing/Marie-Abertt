@@ -81,7 +81,7 @@ G, O, GS, OS = "#eaf7f0", "#fff6e6", "#15803d", "#b45309"
 
 # ── Partie 0 ─────────────────────────────────────────────────────────
 h1("1. Lire ce document")
-p(f"Ce document est la <b>référence unique</b> d'EduPlan. Il réunit le cahier fonctionnel et le cahier technique, et <b>remplace</b> les versions V1 à V4.0. Le dictionnaire des données (partie B) est généré depuis le schéma SQL livré avec lui : {TOT} tables, dont {NT['control']} dans la base centrale et {NT['tenant']} dans chaque base cliente.")
+p(f"Ce document est la <b>référence unique</b> d'EduPlan. Il réunit le cahier fonctionnel et le cahier technique, et <b>remplace</b> les versions V1 à V4.1. Le dictionnaire des données (partie B) est généré depuis le schéma SQL livré avec lui : {TOT} tables, dont {NT['control']} dans la base centrale et {NT['tenant']} dans chaque base cliente.")
 table(["Affirmation", "Niveau de preuve"], [
     ["Le schéma se crée sans erreur", f"Exécuté sur PostgreSQL {e(RES['version'])}"],
     ["Contraintes, anti-collision, publication, droits SQL", f"{NOK} tests sur {NR} conformes (partie C)"],
@@ -111,6 +111,7 @@ table(["Problème relevé", "Correction"], [
     ["4.1 — un seul type de salle par exigence", "<code>requirement_room_types</code> et <code>demand_room_types</code>"],
     ["4.1 — plafond quotidien des groupes non stocké", "<code>cohorts.max_daily_minutes</code>"],
     ["4.1 — Super Admin non identifiable, invitation sans périmètre", "<code>users.is_platform_admin</code>, <code>tenant_invitations.scope_node_id</code>"],
+    ["4.2 — première publication impossible en cours de période", "<code>planning_campaigns.effective_from</code> et <code>teaching_demands.delivered_before_minutes</code>"],
     ["Colonnes en double, <code>grouping_mode</code> contradictoire", "Supprimés"],
     ["Cahier fonctionnel en deux couches, cas d'utilisation en double", "Seize cas d'utilisation et une seule recette"],
 ], [46, 54], "sm")
@@ -166,6 +167,7 @@ table(["N°", "Règle", "Garantie par"], [
     ["RG-21", "Un rattrapage peut exister sans séance d'origine ; il porte un besoin et suit les mêmes contrôles.", "SQL"],
     ["RG-22", "Un refus est motivé ; toute décision est signée et datée.", "SQL"],
     ["RG-23", "Un même fichier n'est appliqué qu'une fois ; chaque ligne rejetée est expliquée.", "SQL et service"],
+    ["RG-25", "Rien n'est planifié avant la date d'effet d'une campagne. Le volume restant déduit ce qui a été assuré hors EduPlan et les séances officielles antérieures, qui sont reprises telles quelles. Si la période a commencé, la date d'effet doit être future.", "SQL et service"],
     ["RG-24", "Un utilisateur ne peut pas accorder un droit hors de son propre périmètre.", "Service"],
 ], [9, 66, 25])
 h1("6. Parcours")
@@ -303,6 +305,7 @@ table(["Règle", "Ce qu'elle garantit", "Tests"], [
     ["R10", "Registre : horaire conforme, aucune indisponibilité, libération irréversible", "H05, H07, T07"],
     ["R11", "Une indisponibilité effective occupe le registre ; annulée, elle le libère", "T07"],
     ["R12", "Journaux en ajout seul", "H24"],
+    ["R14", "Date d'effet dans la période de la campagne", "H34, H35"],
     ["R13", "Composition d'un groupe figée tant qu'une version officielle l'utilise", "H30"],
     ["D1", "Le rôle applicatif n'écrit ni le registre officiel ni les publications", "H27 à H29"],
     ["F1", "<code>expand_series</code> : dates d'une série, A/B ou n semaines, hors fermetures", "T03, T15"],
@@ -414,6 +417,7 @@ table(["N°", "Décision", "Raison"], [
     ["D-08", "Récurrence portée par la série", "Figée avec la version"],
     ["D-09", "Accès apprenant par groupe élémentaire seulement", "Une seule table, un seul contrôle"],
     ["D-10", "Semaines fermées comptées dans l'alternance A/B", "L'alternance reste prévisible ; à confirmer avec le pilote"],
+    ["D-12", "Date d'effet par campagne", "Démarrer ou recalculer en cours de semestre sans toucher au passé"],
     ["D-11", "Composition d'un groupe publié figée", "Le registre reste exact"],
 ], [9, 50, 41])
 h1("22. Points à trancher avec le pilote")
@@ -462,7 +466,7 @@ table(["Terme", "Définition"], [
 ], [26, 74])
 
 CSS = """
-@page{size:A4;margin:17mm 15mm 16mm;@bottom-left{content:'EduPlan — Cahier des charges consolidé 4.1';font:8pt 'Segoe UI',sans-serif;color:#55627e}@bottom-right{content:counter(page) ' / ' counter(pages);font:8pt 'Segoe UI',sans-serif;color:#55627e}}
+@page{size:A4;margin:17mm 15mm 16mm;@bottom-left{content:'EduPlan — Cahier des charges consolidé 4.2';font:8pt 'Segoe UI',sans-serif;color:#55627e}@bottom-right{content:counter(page) ' / ' counter(pages);font:8pt 'Segoe UI',sans-serif;color:#55627e}}
 @page:first{@bottom-left{content:''}@bottom-right{content:''}}
 *{box-sizing:border-box}body{font:9.6pt/1.45 'Segoe UI',Arial,sans-serif;color:#0f1b3d;margin:0}
 .cover{height:255mm;display:flex;flex-direction:column;justify-content:center;page-break-after:always}
@@ -482,10 +486,10 @@ figure{margin:3mm 0 5mm;break-inside:avoid}figcaption{font-size:8.5pt;color:#556
 """
 toch = "".join(f'<a class="l{l}" href="#{i}">{e(t)}</a>' for l, t, i in toc if l == 1 or t[0].isdigit())
 cover = f"""<div class="cover"><b class="brand">EduPlan</b><h1>Cahier des charges consolidé</h1><p>Fonctionnel et technique. Plateforme SaaS de gestion académique et de planification des emplois du temps.</p>
-<table><tbody><tr><td>Version</td><td><b>4.1</b>, 24 novembre 2026</td></tr><tr><td>Remplace</td><td>V1 à V4.0</td></tr><tr><td>Statut</td><td>Proposé à validation</td></tr><tr><td>Partenaire pilote</td><td>Groupe Marie-Albert</td></tr><tr><td>Schéma</td><td>{TOT} tables, {NOK} tests sur {NR} conformes, PostgreSQL {e(RES['version'])}</td></tr></tbody></table></div>"""
-doc = f'<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>EduPlan — Cahier des charges consolidé 4.1</title><style>{CSS}</style></head><body>{cover}<div class="toc"><h1 style="margin-top:0">Sommaire</h1>{toch}</div>{"".join(out)}</body></html>'
+<table><tbody><tr><td>Version</td><td><b>4.2</b>, 24 novembre 2026</td></tr><tr><td>Remplace</td><td>V1 à V4.1</td></tr><tr><td>Statut</td><td>Proposé à validation</td></tr><tr><td>Partenaire pilote</td><td>Groupe Marie-Albert</td></tr><tr><td>Schéma</td><td>{TOT} tables, {NOK} tests sur {NR} conformes, PostgreSQL {e(RES['version'])}</td></tr></tbody></table></div>"""
+doc = f'<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>EduPlan — Cahier des charges consolidé 4.2</title><style>{CSS}</style></head><body>{cover}<div class="toc"><h1 style="margin-top:0">Sommaire</h1>{toch}</div>{"".join(out)}</body></html>'
 H = os.path.join(HERE, "document.html")
-P = os.path.abspath(os.path.join(HERE, "..", "EduPlan_Cahier_des_charges_consolide_V4.1.pdf"))
+P = os.path.abspath(os.path.join(HERE, "..", "EduPlan_Cahier_des_charges_consolide_V4.2.pdf"))
 open(H, "w", encoding="utf-8").write(doc)
 edge = os.environ.get("EDGE", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 prof = tempfile.mkdtemp(prefix="eduplan_edge_")

@@ -1,4 +1,4 @@
--- EduPlan 4.1 : base tenant. Fichier généré par source/build_sql.py ; modifier schema.dsl.
+-- EduPlan 4.2 : base tenant. Fichier généré par source/build_sql.py ; modifier schema.dsl.
 
 BEGIN;
 
@@ -341,10 +341,12 @@ CREATE TABLE teaching_demands (
   course_id uuid NOT NULL,
   modality_id uuid NOT NULL,
   required_minutes integer NOT NULL CHECK (required_minutes >0),
+  delivered_before_minutes integer NOT NULL DEFAULT 0 CHECK (delivered_before_minutes >=0),
   min_session_minutes integer NOT NULL CHECK (min_session_minutes >0),
   max_session_minutes integer NOT NULL,
   status varchar(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'ready', 'blocked', 'completed')),
   CHECK (min_session_minutes <= max_session_minutes AND max_session_minutes <= required_minutes),
+  CHECK (delivered_before_minutes <= required_minutes),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -636,6 +638,7 @@ CREATE TABLE planning_campaigns (
   period_id uuid NOT NULL,
   owner_node_id uuid NOT NULL,
   status varchar(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'running', 'review', 'closed')),
+  effective_from date,
   created_by uuid NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -1180,7 +1183,7 @@ CREATE INDEX ON approval_steps (role_id);
 CREATE INDEX ON publication_events (version_id);
 CREATE INDEX ON publication_events (previous_version_id);
 
--- EduPlan 4.1 : règles que de simples contraintes ne peuvent pas exprimer (base tenant).
+-- EduPlan 4.2 : règles que de simples contraintes ne peuvent pas exprimer (base tenant).
 
 -- R1. Une ressource réservable est créée avec l'enseignant, la salle ou le groupe élémentaire.
 CREATE FUNCTION trg_create_resource() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -1447,6 +1450,16 @@ BEGIN
   RETURN COALESCE(NEW, OLD);
 END $$;
 CREATE TRIGGER group_members_frozen BEFORE INSERT OR UPDATE OR DELETE ON teaching_group_members FOR EACH ROW EXECUTE FUNCTION trg_group_members();
+
+-- R14. Date d'effet d'une campagne : dans sa période.
+CREATE FUNCTION trg_campaign_effective() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.effective_from IS NOT NULL AND NOT EXISTS (SELECT 1 FROM planning_periods p WHERE p.id = NEW.period_id AND NEW.effective_from BETWEEN p.starts_on AND p.ends_on) THEN
+    RAISE EXCEPTION 'Date d''effet hors de la période' USING ERRCODE='P0001';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER campaign_effective BEFORE INSERT OR UPDATE ON planning_campaigns FOR EACH ROW EXECUTE FUNCTION trg_campaign_effective();
 
 -- F1. Dates d'une série (semaine simple, A/B ou n semaines), hors fermetures.
 CREATE FUNCTION expand_series(p_series uuid, p_closed tstzmultirange DEFAULT '{}') RETURNS TABLE(starts_at timestamptz, ends_at timestamptz)

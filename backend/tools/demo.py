@@ -1,7 +1,11 @@
 """Démonstration par HTTP, bibliothèque standard seulement : client, jeu fictif, calcul, approbation, publication.
 
-Usage : python backend/tools/demo.py   (la pile doit tourner, sur une base neuve)
+Usage : python backend/tools/demo.py            client « marie-albert », jusqu'à la publication
+        python backend/tools/demo.py --brute    client « atelier », avec des blocages à corriger à l'écran
+
+La pile doit tourner et le client ne pas exister.
 """
+import argparse
 import json
 import os
 import subprocess
@@ -10,6 +14,10 @@ import time
 import urllib.error
 import urllib.request
 
+args = argparse.ArgumentParser()
+args.add_argument("--brute", action="store_true")
+BRUTE = args.parse_args().brute
+SLUG, NAME = ("atelier", "Atelier EduPlan") if BRUTE else ("marie-albert", "Groupe Marie-Albert")
 BASE = os.environ.get("EDUPLAN_URL", "http://127.0.0.1:8000")
 PW = os.environ.get("EDUPLAN_DEMO_PASSWORD", "Demo-EduPlan-2026!")
 
@@ -28,10 +36,10 @@ def manage(*args):
     subprocess.run(["docker", "compose", "exec", "-T", "-e", f"EDUPLAN_ADMIN_PASSWORD={PW}", "api", "python", "manage.py", *args], check=True, stdout=subprocess.DEVNULL)
 
 
-C, H = "control.localhost", "marie-albert.localhost"
+C, H = "control.localhost", f"{SLUG}.localhost"
 manage("create_platform_admin", "super@eduplan.local")
 sup = call(C, "POST", "/control/v1/auth/login", {"email": "super@eduplan.local", "password": PW})["access"]
-t = call(C, "POST", "/control/v1/tenants", {"name": "Groupe Marie-Albert", "slug": "marie-albert", "admin_email": "admin@eduplan.local", "idempotency_key": "demo"}, sup)
+t = call(C, "POST", "/control/v1/tenants", {"name": NAME, "slug": SLUG, "admin_email": "admin@eduplan.local", "idempotency_key": f"demo-{SLUG}"}, sup)
 t0 = time.time()
 while t["status"] != "ready":
     if time.time() - t0 > 90:
@@ -45,10 +53,12 @@ for role in ("planificateur", "responsable", "direction"):
     i = call(H, "POST", "/api/v1/invitations", {"email": f"{role}@eduplan.local", "role": role}, tok["admin"])["token"]
     tok[role] = call(H, "POST", "/api/v1/auth/accept", {"token": i, "password": PW})["access"]
 print("2. Comptes : admin, planificateur, responsable, direction (@eduplan.local)")
-manage("seed_demo", "marie-albert")
+manage("seed_demo", SLUG, *(["--brute"] if BRUTE else []))
 camp = call(H, "GET", "/api/v1/campaigns", token=tok["planificateur"])["results"][0]["id"]
 d = call(H, "GET", f"/api/v1/campaigns/{camp}/diagnostic", token=tok["planificateur"])
 print(f"3. Diagnostic : {d['demands']} besoins, {d['blocking']} blocage")
+if BRUTE:
+    sys.exit(0)
 r = call(H, "POST", f"/api/v1/campaigns/{camp}/runs", {"idempotency_key": "demo", "time_limit": 60}, tok["planificateur"])
 t0 = time.time()
 while r["status"] in ("queued", "running"):

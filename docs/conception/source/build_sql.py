@@ -139,7 +139,7 @@ def main():
     stats = {}
     for db, tables in load().items():
         create, fk, cfk, excl, idx = ddl(tables)
-        parts = [f"-- EduPlan 4.1 : base {db}. Fichier généré par source/build_sql.py ; modifier schema.dsl.", "BEGIN;"]
+        parts = [f"-- EduPlan 4.2 : base {db}. Fichier généré par source/build_sql.py ; modifier schema.dsl.", "BEGIN;"]
         if db == "tenant":
             parts.append("CREATE EXTENSION IF NOT EXISTS btree_gist;")
         uniq = [i for i in idx if i.startswith("CREATE UNIQUE")]
