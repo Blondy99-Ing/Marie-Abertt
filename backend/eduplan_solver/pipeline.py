@@ -11,7 +11,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from . import datasets
-from .model import Busy, Calendar, Demand, Instance, Proposal, Room, Teacher, Window, check_references, dump, hhmm
+from .model import Busy, Calendar, Demand, Instance, Lock, Proposal, Room, Teacher, Window, check_references, dump, hhmm
 
 NS = uuid.UUID("5f0c6f0e-8a55-4d0e-9a3e-6f1d1c7c4a40")
 ACTOR = uuid.uuid5(NS, "planificateur")
@@ -158,7 +158,7 @@ def teaching_weeks(cur: psycopg.Cursor, start: date, end: date, tz: str, origin:
     return best
 
 
-def read_instance(cur: psycopg.Cursor, campaign: uuid.UUID, step: int = 15) -> Instance:
+def read_instance(cur: psycopg.Cursor, campaign: uuid.UUID, step: int = 15, base: uuid.UUID | None = None, fresh: bool = False) -> Instance:
     """Construit l'entrée du solveur depuis la base. Prototype : un seul calendrier, celui de la racine."""
     cur.execute("SELECT p.id, p.starts_on, p.ends_on, c.effective_from FROM planning_campaigns c JOIN planning_periods p ON p.id = c.period_id WHERE c.id = %s", (campaign,))
     period, start, end, effective = cur.fetchone()
@@ -233,7 +233,29 @@ def read_instance(cur: psycopg.Cursor, campaign: uuid.UUID, step: int = 15) -> I
         GROUP BY 1, 2, 3, 4, 5, 6""", {"tz": tz, "a": start, "x": effective, "e": end, "c": campaign})
     names = {"teacher": teachers, "room": rooms, "atomic_group": groups}
     busy = [Busy("group" if k == "atomic_group" else k, i, Window(d, mn(a), mn(b)), "AB"[p]) for k, i, d, a, b, p in cur.fetchall() if i in names[k]]
-    inst = Instance("Base cliente", cal, groups, teachers, rooms, demands, travel, [], busy, 480, daily, {"start": start.isoformat(), "end": end.isoformat(), "effective": effective.isoformat(), "timezone": tz, "policy": str(policy)})
+    # version de base : par défaut la version publiée. Ses séances verrouillées (série, ou une occurrence à venir) restent
+    # en place ; les autres servent de référence de stabilité. `fresh` : tout recalculer, sans référence.
+    locks, previous = [], []
+    if not fresh:
+        if base is None:
+            cur.execute("SELECT id FROM timetable_versions WHERE campaign_id = %s AND state = 'published'", (campaign,))
+            base = (cur.fetchone() or [None])[0]
+        if base is not None:
+            cur.execute("""
+                SELECT s.demand_id::text, s.weekday, s.local_start_time, s.duration_minutes, s.week_interval, s.anchor_date,
+                  s.is_locked OR EXISTS (SELECT 1 FROM course_occurrences o WHERE o.series_id = s.id AND o.is_locked AND o.status = 'planned'
+                                          AND o.starts_at >= %(x)s::timestamp AT TIME ZONE %(tz)s),
+                  (SELECT x.room_id::text FROM course_occurrences o JOIN occurrence_resources r ON r.occurrence_id = o.id
+                     JOIN schedulable_resources x ON x.id = r.resource_id AND x.kind = 'room' WHERE o.series_id = s.id ORDER BY o.starts_at LIMIT 1)
+                FROM session_series s WHERE s.version_id = %(v)s AND s.ends_on >= %(x)s""", {"v": base, "x": effective, "tz": tz})
+            for did, wd, t, dur, interval, anchor, is_locked, room in cur.fetchall():
+                if did not in demands:
+                    continue
+                parity = "AB" if interval == 1 else "AB"[((anchor - start).days // 7) % 2]
+                (locks if is_locked else previous).append(Lock(did, wd, mn(t), dur, room if room in rooms else None, parity))
+    inst = Instance("Base cliente", cal, groups, teachers, rooms, demands, travel, locks, busy, 480, daily,
+                    {"start": start.isoformat(), "end": end.isoformat(), "effective": effective.isoformat(), "timezone": tz, "policy": str(policy),
+                     "base_version": str(base) if base and not fresh else None}, previous)
     check_references(inst)
     return inst
 

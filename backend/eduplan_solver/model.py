@@ -126,6 +126,8 @@ class Instance:
     group_max_daily: int = 480  # défaut
     group_daily: dict[str, int] = field(default_factory=dict)  # plafond propre à un groupe
     meta: dict[str, Any] = field(default_factory=dict)
+    # placements de la version de base (non verrouillés) : le solveur s'en écarte le moins possible
+    previous: list[Lock] = field(default_factory=list)
 
     def size(self, d: Demand) -> int:
         return sum(self.groups[g] for g in d.groups)
@@ -194,6 +196,7 @@ def dump(inst: Instance) -> dict[str, Any]:
         "demands": [{"id": d.id, "label": d.label, "modality": d.modality, "minutes": d.minutes, "min_session": d.min_session, "max_session": d.max_session, "groups": d.groups, "teachers": d.teachers, "room_types": d.room_types, "equipment": d.equipment, "needs_room": d.needs_room} for d in inst.demands.values()],
         "travel": [[a, b, m] for (a, b), m in inst.travel.items()],
         "locks": [{"demand": x.demand, "day": x.day, "start": hhmm(x.start), "duration": x.duration, "room": x.room, "parity": x.parity} for x in inst.locks],
+        "previous": [{"demand": x.demand, "day": x.day, "start": hhmm(x.start), "duration": x.duration, "room": x.room, "parity": x.parity} for x in inst.previous],
         "busy": [{"kind": b.kind, "id": b.id, "window": win(b.window), "parity": b.parity} for b in inst.busy],
         "group_max_daily": inst.group_max_daily, "group_daily": inst.group_daily, "meta": inst.meta,
     }
@@ -220,6 +223,7 @@ def from_json(data: dict[str, Any]) -> Instance:
         group_max_daily=data.get("group_max_daily", 480),
         group_daily=data.get("group_daily", {}),
         meta=data.get("meta", {}),
+        previous=[Lock(x["demand"], x["day"], minutes(x["start"]), x["duration"], x.get("room"), x.get("parity", "AB")) for x in data.get("previous", [])],
     )
     check_references(inst)
     return inst

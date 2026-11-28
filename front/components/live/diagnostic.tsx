@@ -10,7 +10,7 @@ import { can, useSession } from "@/lib/session";
 import { showToast } from "@/lib/store";
 import { hours, longDate } from "@/lib/time";
 import { useAction, useApi, useCampaign } from "@/lib/use-api";
-import { CampaignBar, Failure, Loading } from "./common";
+import { CampaignBar, Failure, Loading, type Version } from "./common";
 
 interface Finding {
   code: string;
@@ -161,6 +161,11 @@ function RunPanel({ campaign, blocking, disabled, manage }: { campaign: string; 
   const runs = useApi<Run[]>(`campaigns/${campaign}/runs`);
   const [profiles, setProfiles] = useState<string[]>(PROFILES.map((p) => p[0]));
   const [limit, setLimit] = useState(60);
+  const versions = useApi<Version[]>(`versions?campaign=${campaign}`, true);
+  const published = versions.data?.find((v) => v.state === "published");
+  const drafts = (versions.data ?? []).filter((v) => v.state === "draft").sort((a, b) => b.version_no - a.version_no);
+  // "" : la version publiée (défaut côté serveur) ; "fresh" : sans référence ; sinon l'identifiant d'un brouillon
+  const [base, setBase] = useState("");
   const act = useAction();
   const last = runs.data?.[0];
   const active = last && (last.status === "queued" || last.status === "running");
@@ -188,6 +193,19 @@ function RunPanel({ campaign, blocking, disabled, manage }: { campaign: string; 
             <option value={600}>10 minutes</option>
           </Select>
         </Field>
+        {(published || drafts.length > 0) && (
+          <Field label="Partir de" htmlFor="base" hint={base === "fresh" ? "Tout est recalculé : les séances peuvent toutes changer de créneau." : "Les séances verrouillées restent en place ; les autres bougent le moins possible."}>
+            <Select id="base" value={base} onChange={(e) => setBase(e.target.value)}>
+              {published ? <option value="">Version publiée (v{published.version_no})</option> : <option value="">Aucune version publiée</option>}
+              {drafts.map((v) => (
+                <option key={v.id} value={v.id}>
+                  Brouillon v{v.version_no}
+                </option>
+              ))}
+              <option value="fresh">Rien : tout recalculer</option>
+            </Select>
+          </Field>
+        )}
         {blocking > 0 && <p className="text-[13px] text-amber-800">Les besoins bloqués ne seront pas placés. La version devra être complétée ou faire l&apos;objet d&apos;une dérogation.</p>}
         {manage && (
           <Button
@@ -197,7 +215,7 @@ function RunPanel({ campaign, blocking, disabled, manage }: { campaign: string; 
             disabled={disabled || act.busy || !!active || profiles.length === 0}
             onClick={() =>
               act.run(async () => {
-                await api(`campaigns/${campaign}/runs`, "POST", { idempotency_key: `ui-${Date.now()}-${Math.random().toString(36).slice(2)}`, time_limit: limit, profiles });
+                await api(`campaigns/${campaign}/runs`, "POST", { idempotency_key: `ui-${Date.now()}-${Math.random().toString(36).slice(2)}`, time_limit: limit, profiles, ...(base === "fresh" ? { fresh: true } : base ? { base_version: base } : {}) });
                 reload();
               })
             }

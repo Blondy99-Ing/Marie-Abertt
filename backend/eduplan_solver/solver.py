@@ -16,9 +16,11 @@ from .diagnose import legal_starts, merge, pieces_of
 from .model import Instance, Proposal, Session, Window
 
 PROFILES: dict[str, dict[str, int]] = {
-    "equilibre": {"gaps": 4, "preferences": 4, "rooms": 1, "late": 1},
-    "etudiants": {"gaps": 10, "preferences": 1, "rooms": 1, "late": 3},
-    "enseignants": {"gaps": 1, "preferences": 10, "rooms": 1, "late": 1},
+    # stabilité : une séance déplacée par rapport à la version de base coûte autant que 100 créneaux de trou (25 h) :
+    # une séance publiée ne bouge que par nécessité, jamais pour un simple gain de confort
+    "equilibre": {"gaps": 4, "preferences": 4, "rooms": 1, "late": 1, "stability": 400},
+    "etudiants": {"gaps": 10, "preferences": 1, "rooms": 1, "late": 3, "stability": 400},
+    "enseignants": {"gaps": 1, "preferences": 10, "rooms": 1, "late": 1, "stability": 400},
 }
 
 
@@ -243,11 +245,20 @@ class Model:
 
     def soft_terms(self) -> dict[str, object]:
         inst, m, cal = self.inst, self.m, self.cal
-        terms: dict[str, list] = {"gaps": [], "preferences": [], "rooms": [], "late": []}
+        terms: dict[str, list] = {"gaps": [], "preferences": [], "rooms": [], "late": [], "stability": []}
+        before = previous_slots(inst)
         for k, v in enumerate(self.vars):
             d = inst.demands[v.demand]
             if v.locked:
                 continue
+            # stabilité : 0 sur un créneau de la version de base (de même durée si possible), 1 ailleurs
+            if before.get(v.demand):
+                same = {s for s, dur in before[v.demand] if dur == v.duration} or {s for s, _ in before[v.demand]}
+                cost = {s: 0 if s in same else 1 for s in v.starts}
+                if len(set(cost.values())) > 1:
+                    x = m.new_bool_var(f"moved{k}")
+                    m.add_allowed_assignments([v.start, x], list(cost.items()))
+                    terms["stability"].append(x)
             # préférences et fin de journée : coût par départ
             cost_pref, cost_late = {}, {}
             for s in v.starts:
@@ -286,6 +297,23 @@ class Model:
                     m.add(gap + first + sum(load) >= last)
                     terms["gaps"].append(gap)
         return {k: sum(t) if t else 0 for k, t in terms.items()}
+
+
+def previous_slots(inst: Instance) -> dict[str, list[tuple[int, int]]]:
+    """Créneaux (indice, durée) de la version de base, par besoin."""
+    out: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for p in inst.previous:
+        if p.demand in inst.demands:
+            out[p.demand].append((inst.calendar.slot(p.day, p.start), p.duration))
+    return out
+
+
+def moved_sessions(inst: Instance, sessions: list[Session]) -> int:
+    """Séances non verrouillées qui ne retrouvent pas un créneau (jour, heure) de la version de base."""
+    seen: dict[str, set[tuple[int, int]]] = defaultdict(set)
+    for p in inst.previous:
+        seen[p.demand].add((p.day, p.start))
+    return sum(1 for x in sessions if not x.locked and seen.get(x.demand) and (x.day, x.start) not in seen[x.demand])
 
 
 def _extract(md: Model, s: cp_model.CpSolver) -> list[Session]:
@@ -416,6 +444,9 @@ def solve(inst: Instance, profile: str = "equilibre", time_limit: float = 60, wo
         want[k] += x
     unplaced = {k: want[k] - done[k] for k in want if want[k] > done[k]}
     status = "optimal" if first_status == cp_model.OPTIMAL and st2 == cp_model.OPTIMAL else "feasible"
+    if inst.previous:
+        soft["moved"] = moved_sessions(inst, sessions)
+        soft["base_sessions"] = len(inst.previous)
     prop = Proposal(profile, status, sessions, unplaced, soft, objective, round(time.perf_counter() - t0, 2))
     prop.placed_seconds, prop.placed_optimal = placed_at, first_status == cp_model.OPTIMAL
     prop.reasons = explain(inst, prop, md, proven=first_status == cp_model.OPTIMAL) if unplaced else {}

@@ -38,10 +38,10 @@ def cursor():
     return connections[current().alias].cursor()
 
 
-def read(campaign: PlanningCampaign):
+def read(campaign: PlanningCampaign, base=None, fresh: bool = False):
     try:
         with cursor() as cur:
-            return pipeline.read_instance(cur, campaign.id)
+            return pipeline.read_instance(cur, campaign.id, base=base, fresh=fresh)
     except ValueError as exc:
         raise Problem(422, "input", str(exc))
     except TypeError:
@@ -85,6 +85,9 @@ class RunIn(serializers.Serializer):
     idempotency_key = serializers.CharField(max_length=100)
     time_limit = serializers.IntegerField(min_value=5, max_value=settings.RUN_MAX_SECONDS, default=120)
     profiles = serializers.ListField(child=serializers.ChoiceField(list(PROFILES)), min_length=1, max_length=3, default=list(PROFILES))
+    # partir d'une version (ses séances verrouillées restent, le reste bouge le moins possible) ; par défaut la publiée
+    base_version = serializers.UUIDField(required=False, allow_null=True)
+    fresh = serializers.BooleanField(default=False)
 
 
 def run_view(r: PlanningRun) -> dict:
@@ -113,7 +116,9 @@ class Runs(TenantView):
         if PlanningRun.objects.filter(campaign=c, status__in=["queued", "running"]).exists():
             raise Problem(409, "running", "Un calcul est déjà en cours pour cette campagne.")
         effective_date(c)
-        inst = read(c)
+        if d.get("base_version") and not TimetableVersion.objects.filter(id=d["base_version"], campaign=c).exists():
+            raise Problem(422, "base_version", "Cette version n'appartient pas à la campagne.")
+        inst = read(c, d.get("base_version"), d["fresh"])
         if not inst.demands:
             raise Problem(422, "empty", "Aucun besoin à planifier dans ce périmètre.")
         with cursor() as cur:

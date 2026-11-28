@@ -152,6 +152,25 @@ def test_seance_verrouillee_respectee():
     assert not p.unplaced
 
 
+def test_recalcul_stable_garde_les_creneaux_precedents():
+    """Même entrée, référence sur un placement valide mais non optimal : le recalcul le garde."""
+    d = base(demands=[dem("X", ["g1"], "t1"), dem("Y", ["g2"], "t2")],
+             previous=[{"demand": "X", "day": 2, "start": "10:00", "duration": 120}, {"demand": "Y", "day": 2, "start": "08:00", "duration": 120}])
+    inst, p = run(d)
+    got = {x.demand: (x.day, x.start) for x in p.sessions}
+    assert got == {"X": (2, 600), "Y": (2, 480)} and p.soft["moved"] == 0
+
+
+def test_recalcul_ne_deplace_que_le_necessaire():
+    """Le créneau précédent de X est désormais occupé : seul X bouge."""
+    d = base(demands=[dem("X", ["g1"], "t1"), dem("Y", ["g2"], "t2")],
+             previous=[{"demand": "X", "day": 1, "start": "08:00", "duration": 120}, {"demand": "Y", "day": 2, "start": "08:00", "duration": 120}],
+             busy=[{"kind": "teacher", "id": "t1", "window": [1, "08:00", "10:00"]}])
+    _, p = run(d)
+    got = {x.demand: (x.day, x.start) for x in p.sessions}
+    assert got["Y"] == (2, 480) and got["X"] != (1, 480) and p.soft["moved"] == 1
+
+
 def test_verrous_contradictoires():
     inst = from_json(base(demands=[dem("X", ["g1"], "t1"), dem("Y", ["g1"], "t2")], locks=[{"demand": x, "day": 1, "start": "08:00", "duration": 120, "room": r} for x, r in (("X", "A"), ("Y", "B"))]))
     assert solve(inst, time_limit=5) is None

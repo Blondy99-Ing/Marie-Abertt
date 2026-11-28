@@ -59,6 +59,11 @@ export function LivePropositions() {
                 <StateBadge state={v.state} />
               </span>
               <span className="mt-1 block truncate text-[13px] text-muted">{v.label ?? "Version de travail"}</span>
+              {v.coverage?.soft?.moved !== undefined && (
+                <span className={cn("mt-0.5 block text-[12px] font-semibold", v.coverage.soft.moved ? "text-amber-700" : "text-emerald-700")}>
+                  {v.coverage.soft.moved ? `${v.coverage.soft.moved} séance${v.coverage.soft.moved > 1 ? "s" : ""} déplacée${v.coverage.soft.moved > 1 ? "s" : ""}` : "Aucune séance déplacée"}
+                </span>
+              )}
             </button>
           ))}
         </div>

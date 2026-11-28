@@ -76,6 +76,8 @@ export interface Version {
   based_on_version: string | null;
   objective_value: number | null;
   published_at: string | null;
+  /** indicateurs du calcul ; soft.moved : séances déplacées par rapport à la version de base */
+  coverage?: { soft?: { moved?: number; base_sessions?: number } } | null;
 }
 
 export interface Occurrence {
