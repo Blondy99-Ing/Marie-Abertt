@@ -1,0 +1,214 @@
+"use client";
+
+import { Archive, Building, ChevronRight, FolderTree, GitBranch, Palette, Plus, Save } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Kpi, Modal, PageHeader, Select, inputClass } from "@/components/ui";
+import { api } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { can, useSession } from "@/lib/session";
+import { showToast } from "@/lib/store";
+import { useAction, useApi } from "@/lib/use-api";
+import { Failure, Loading } from "./common";
+
+interface NodeType { id: string; code: string; label: string; category: string; is_active: boolean }
+interface Rule { id: string; parent_type: string; child_type: string; allowed: boolean }
+interface OrgNode { id: string; parent: string | null; node_type: string; code: string; name: string; description: string | null; is_root: boolean; row_version: number; archived_at: string | null }
+
+/** Types permis sous un parent : s'il existe des règles pour son type, seules celles autorisées. */
+function allowedTypes(types: NodeType[], rules: Rule[], parentType: string) {
+  const own = rules.filter((r) => r.parent_type === parentType);
+  return types.filter((t) => t.is_active && (own.length === 0 || own.some((r) => r.child_type === t.id && r.allowed)));
+}
+
+export function LiveOrganisation() {
+  const { me } = useSession();
+  const manage = can(me, "organization.manage");
+  const nodes = useApi<OrgNode[]>("nodes", true);
+  const types = useApi<NodeType[]>("node-types", true);
+  const rules = useApi<Rule[]>("type-rules", true);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [picked, setPicked] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const all = useMemo(() => nodes.data ?? [], [nodes.data]);
+  const root = all.find((n) => n.is_root);
+  const kids = useMemo(() => {
+    const m = new Map<string, OrgNode[]>();
+    for (const n of all) if (n.parent && (showArchived || !n.archived_at)) m.set(n.parent, [...(m.get(n.parent) ?? []), n].sort((a, b) => a.name.localeCompare(b.name)));
+    return m;
+  }, [all, showArchived]);
+  const typeOf = (n: OrgNode) => types.data?.find((t) => t.id === n.node_type)?.label ?? "?";
+  const current = all.find((n) => n.id === picked) ?? root ?? null;
+  const reload = () => (nodes.reload(), types.reload(), rules.reload());
+  const toggle = (id: string) => setOpen((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const tree = (n: OrgNode, depth: number): React.ReactNode => {
+    const c = kids.get(n.id) ?? [];
+    const expanded = depth === 0 || open.has(n.id);
+    return (
+      <li key={n.id}>
+        <div className={cn("flex items-center gap-1 rounded-md pr-2", current?.id === n.id && "bg-brand-50")} style={{ paddingLeft: depth * 16 }}>
+          {c.length > 0 && depth > 0 ? (
+            <button type="button" aria-expanded={expanded} aria-label={`${expanded ? "Replier" : "Déplier"} ${n.name}`} onClick={() => toggle(n.id)} className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted hover:bg-surface"><ChevronRight aria-hidden className={cn("size-4 transition-transform", expanded && "rotate-90")} /></button>
+          ) : <span className="w-7" />}
+          <button type="button" aria-pressed={current?.id === n.id} onClick={() => setPicked(n.id)} className={cn("flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-sm", n.archived_at ? "text-muted line-through" : "text-ink")}>
+            {n.is_root ? <Building aria-hidden className="size-4 flex-none text-brand-600" /> : <GitBranch aria-hidden className="size-4 flex-none text-brand-600" />}
+            <span className="truncate font-semibold">{n.name}</span>
+            <span className="hidden flex-none text-[12px] text-muted sm:inline">{typeOf(n)}</span>
+          </button>
+        </div>
+        {expanded && c.length > 0 && <ul>{c.map((x) => tree(x, depth + 1))}</ul>}
+      </li>
+    );
+  };
+  const active = all.filter((n) => !n.archived_at);
+  return (
+    <div className="mx-auto max-w-[1300px] space-y-5">
+      <PageHeader icon={FolderTree} title="Organisation" subtitle="Campus, départements, filières : la structure qui délimite les droits et les campagnes de planification." />
+      {(nodes.error || types.error) && <Failure error={(nodes.error ?? types.error)!} retry={reload} />}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+        <Kpi icon={FolderTree} tone="blue" value={String(Math.max(0, active.length - 1))} label="Entités sous l'établissement" />
+        <Kpi icon={GitBranch} tone="violet" value={String(new Set(active.map((n) => n.node_type)).size)} label="Types utilisés" />
+        <Kpi icon={Archive} tone="gray" value={String(all.length - active.length)} label="Archivées" />
+      </div>
+      {nodes.loading && !nodes.data ? <Loading /> : !root ? <EmptyState icon={FolderTree} title="Aucune organisation" text="La racine de l'établissement est introuvable." /> : (
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
+          <Card className="min-w-0">
+            <CardHeader icon={FolderTree} title="Arborescence" right={<label className="flex items-center gap-2 text-[13px] text-muted"><input type="checkbox" className="size-4" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />Archivées</label>} />
+            <ul className="p-3">{tree(root, 0)}</ul>
+          </Card>
+          {current && <NodePanel key={current.id + current.row_version} n={current} all={all} types={types.data ?? []} rules={rules.data ?? []} manage={manage} typeOf={typeOf} onChanged={reload} onCreated={(id, parent) => { setOpen((p) => new Set(p).add(parent)); setPicked(id); reload(); }} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function NodePanel({ n, all, types, rules, manage, typeOf, onChanged, onCreated }: { n: OrgNode; all: OrgNode[]; types: NodeType[]; rules: Rule[]; manage: boolean; typeOf: (n: OrgNode) => string; onChanged: () => void; onCreated: (id: string, parent: string) => void }) {
+  const act = useAction();
+  const [name, setName] = useState(n.name);
+  const [code, setCode] = useState(n.code);
+  const [description, setDescription] = useState(n.description ?? "");
+  const [child, setChild] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const childTypes = allowedTypes(types, rules, n.node_type);
+  const activeKids = all.filter((x) => x.parent === n.id && !x.archived_at);
+  const dirty = name.trim() !== n.name || code.trim() !== n.code || description.trim() !== (n.description ?? "");
+  const path: string[] = [];
+  for (let p = all.find((x) => x.id === n.parent); p; p = all.find((x) => x.id === p!.parent)) path.unshift(p.name);
+  return (
+    <Card>
+      <CardHeader icon={n.is_root ? Building : GitBranch} title={n.name} subtitle={[typeOf(n), ...path].join(" · ")} right={n.archived_at ? <Badge tone="gray">Archivée</Badge> : undefined} />
+      <div className="space-y-4 p-5">
+        <div className="grid grid-cols-[110px_1fr] gap-3">
+          <Field label="Code" htmlFor="nc" required><input id="nc" className={inputClass} maxLength={80} value={code} onChange={(e) => setCode(e.target.value)} disabled={!manage || !!n.archived_at} /></Field>
+          <Field label="Nom" htmlFor="nn" required><input id="nn" className={inputClass} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={!manage || !!n.archived_at} /></Field>
+        </div>
+        <Field label="Description" htmlFor="nd" optional><textarea id="nd" rows={2} className={inputClass} value={description} onChange={(e) => setDescription(e.target.value)} disabled={!manage || !!n.archived_at} /></Field>
+        {manage && !n.archived_at && (
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" icon={Save} disabled={act.busy || !dirty || !name.trim() || !code.trim()} onClick={() => act.run(async () => { await api(`nodes/${n.id}`, "PATCH", { name: name.trim(), code: code.trim(), description: description.trim() || null, row_version: n.row_version }); showToast("Entité enregistrée."); onChanged(); })}>Enregistrer</Button>
+            <Button size="sm" variant="soft" icon={Plus} disabled={childTypes.length === 0} onClick={() => setChild(true)}>Ajouter une sous-entité</Button>
+            {!n.is_root && <Button size="sm" icon={GitBranch} onClick={() => setMoving(true)}>Déplacer</Button>}
+            {!n.is_root && <Button size="sm" variant="danger" icon={Archive} disabled={act.busy || activeKids.length > 0} onClick={() => act.run(async () => { await api(`nodes/${n.id}/archive`, "POST", { row_version: n.row_version }); showToast("Entité archivée."); onChanged(); })}>Archiver</Button>}
+          </div>
+        )}
+        {manage && !n.is_root && activeKids.length > 0 && <p className="text-[12px] text-muted">Pour archiver, archivez d&apos;abord ses {activeKids.length} sous-entités.</p>}
+        {childTypes.length === 0 && manage && <p className="text-[12px] text-muted">Aucun type de sous-entité n&apos;est permis sous un « {typeOf(n)} ».</p>}
+        <section className="border-t border-line pt-4">
+          <h3 className="mb-2 text-sm font-bold text-ink">Sous-entités ({activeKids.length})</h3>
+          {activeKids.length === 0 ? <p className="text-sm text-muted">Aucune.</p> : <ul className="flex flex-wrap gap-1.5">{activeKids.map((k) => <li key={k.id}><Badge tone="blue">{k.name}</Badge></li>)}</ul>}
+        </section>
+      </div>
+      {child && <AddChild parent={n} types={childTypes} onClose={() => setChild(false)} onDone={(id) => { setChild(false); onCreated(id, n.id); }} />}
+      {moving && <Move n={n} all={all} types={types} rules={rules} onClose={() => setMoving(false)} onDone={() => { setMoving(false); onChanged(); }} />}
+    </Card>
+  );
+}
+
+function AddChild({ parent, types, onClose, onDone }: { parent: OrgNode; types: NodeType[]; onClose: () => void; onDone: (id: string) => void }) {
+  const act = useAction();
+  const [type, setType] = useState(types[0]?.id ?? "");
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  return (
+    <Modal open onClose={onClose} size="sm" title={`Ajouter sous ${parent.name}`}
+      footer={<><Button onClick={onClose}>Annuler</Button><Button variant="primary" disabled={act.busy || !type || !code.trim() || !name.trim()} onClick={() => act.run(async () => {
+        const r = await api<OrgNode>("nodes", "POST", { parent: parent.id, node_type: type, code: code.trim(), name: name.trim() });
+        showToast("Entité créée."); onDone(r.id);
+      })}>Créer</Button></>}>
+      <div className="space-y-4">
+        <Field label="Type" htmlFor="ct"><Select id="ct" value={type} onChange={(e) => setType(e.target.value)}>{types.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</Select></Field>
+        <Field label="Code" htmlFor="cc" required><input id="cc" className={inputClass} maxLength={80} value={code} onChange={(e) => setCode(e.target.value)} /></Field>
+        <Field label="Nom" htmlFor="cn" required><input id="cn" className={inputClass} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+      </div>
+    </Modal>
+  );
+}
+
+function Move({ n, all, types, rules, onClose, onDone }: { n: OrgNode; all: OrgNode[]; types: NodeType[]; rules: Rule[]; onClose: () => void; onDone: () => void }) {
+  const act = useAction();
+  // descendants exclus : on ne déplace pas une entité sous elle-même
+  const below = new Set<string>([n.id]);
+  for (let grew = true; grew;) { grew = false; for (const x of all) if (x.parent && below.has(x.parent) && !below.has(x.id)) { below.add(x.id); grew = true; } }
+  const targets = all.filter((x) => !x.archived_at && !below.has(x.id) && x.id !== n.parent && allowedTypes(types, rules, x.node_type).some((t) => t.id === n.node_type));
+  const [target, setTarget] = useState(targets[0]?.id ?? "");
+  return (
+    <Modal open onClose={onClose} size="sm" title={`Déplacer ${n.name}`}
+      footer={<><Button onClick={onClose}>Annuler</Button><Button variant="primary" disabled={act.busy || !target} onClick={() => act.run(async () => { await api(`nodes/${n.id}/move`, "POST", { parent: target, row_version: n.row_version }); showToast("Entité déplacée."); onDone(); })}>Déplacer</Button></>}>
+      {targets.length === 0 ? <p className="text-sm text-muted">Aucun autre parent n&apos;accepte ce type d&apos;entité.</p> : (
+        <Field label="Nouveau parent" htmlFor="mt" hint="Ses sous-entités suivent."><Select id="mt" value={target} onChange={(e) => setTarget(e.target.value)}>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></Field>
+      )}
+    </Modal>
+  );
+}
+
+interface Settings { slug: string; name: string; primary_color: string | null; accent_color: string | null; timezone: string; locale: string }
+
+export function LiveIdentite() {
+  const { me } = useSession();
+  const s = useApi<Settings>("settings");
+  return (
+    <div className="mx-auto max-w-4xl space-y-5">
+      <PageHeader icon={Palette} title="Identité de l'établissement" subtitle="Le nom et les couleurs affichés sur la page de connexion et dans l'application." />
+      {s.error && <Failure error={s.error} retry={s.reload} />}
+      {s.loading && !s.data && <Loading />}
+      {s.data && <IdentityForm key={JSON.stringify(s.data)} s={s.data} manage={can(me, "organization.manage")} onSaved={s.reload} />}
+    </div>
+  );
+}
+
+function IdentityForm({ s, manage, onSaved }: { s: Settings; manage: boolean; onSaved: () => void }) {
+  const act = useAction();
+  const [name, setName] = useState(s.name);
+  const [primary, setPrimary] = useState(s.primary_color ?? "#1d5ce5");
+  const [accent, setAccent] = useState(s.accent_color ?? "#0f1b3d");
+  const dirty = name.trim() !== s.name || primary !== (s.primary_color ?? "#1d5ce5") || accent !== (s.accent_color ?? "#0f1b3d");
+  return (
+    <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_320px]">
+      <Card className="space-y-4 p-5">
+        <Field label="Nom affiché" htmlFor="in" required><input id="in" className={inputClass} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={!manage} /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Couleur principale" htmlFor="ip"><input id="ip" type="color" className="h-11 w-full cursor-pointer rounded-lg border border-line bg-white p-1" value={primary} onChange={(e) => setPrimary(e.target.value)} disabled={!manage} /></Field>
+          <Field label="Couleur d'accent" htmlFor="ia"><input id="ia" type="color" className="h-11 w-full cursor-pointer rounded-lg border border-line bg-white p-1" value={accent} onChange={(e) => setAccent(e.target.value)} disabled={!manage} /></Field>
+        </div>
+        <dl className="grid grid-cols-[140px_1fr] gap-y-1.5 text-sm">
+          <dt className="text-muted">Adresse</dt><dd className="font-medium text-ink">{s.slug}.…</dd>
+          <dt className="text-muted">Fuseau horaire</dt><dd className="font-medium text-ink">{s.timezone}</dd>
+          <dt className="text-muted">Langue</dt><dd className="font-medium text-ink">{s.locale === "fr" ? "Français" : s.locale}</dd>
+        </dl>
+        <Callout tone="blue">Le fuseau et l&apos;adresse se changent avec l&apos;équipe EduPlan : ils touchent toutes les dates déjà planifiées.</Callout>
+        {manage && <Button variant="primary" icon={Save} disabled={act.busy || !dirty || !name.trim()} onClick={() => act.run(async () => { await api("settings", "PATCH", { name: name.trim(), primary_color: primary, accent_color: accent }); showToast("Identité enregistrée."); onSaved(); })}>Enregistrer</Button>}
+      </Card>
+      <Card className="overflow-hidden">
+        <p className="border-b border-line px-5 py-3 text-[13px] font-semibold text-muted">Aperçu</p>
+        <div className="space-y-3 p-5" style={{ background: `${accent}0d` }}>
+          <div className="flex items-center gap-3">
+            <span className="inline-flex size-10 items-center justify-center rounded-xl text-white" style={{ background: primary }}><Building aria-hidden className="size-5" /></span>
+            <p className="font-extrabold text-ink">{name || "—"}</p>
+          </div>
+          <button type="button" tabIndex={-1} aria-hidden className="h-10 w-full rounded-lg font-bold text-white" style={{ background: primary }}>Se connecter</button>
+          <p className="text-[12px]" style={{ color: accent }}>Couleur d&apos;accent</p>
+        </div>
+      </Card>
+    </div>
+  );
+}
