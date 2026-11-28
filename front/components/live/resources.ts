@@ -1,0 +1,141 @@
+"use client";
+
+/* Référentiels partagés par les écrans Enseignants, Matières et Affectations. */
+
+import { useMemo } from "react";
+import { useApi } from "@/lib/use-api";
+
+export interface Teacher {
+  id: string;
+  title: string | null;
+  first_name: string;
+  last_name: string;
+  grade: string | null;
+  email: string | null;
+  phone: string | null;
+  employee_code: string | null;
+  status: "pending" | "active" | "inactive";
+  global_user_id: string | null;
+}
+export interface Availability {
+  id: string;
+  teacher: string;
+  weekday: number;
+  time_start: string;
+  time_end: string;
+  effect: "available" | "unavailable";
+  valid_from: string;
+  valid_to: string | null;
+}
+export interface Workload {
+  id: string;
+  teacher: string;
+  max_weekly_minutes: number;
+  max_daily_minutes: number;
+  valid_from: string;
+  valid_to: string | null;
+}
+export interface Course {
+  id: string;
+  code: string;
+  name: string;
+  is_active: boolean;
+}
+export interface Modality {
+  id: string;
+  code: string;
+  name: string;
+}
+export interface TeachingGroup {
+  id: string;
+  code: string;
+  label: string;
+}
+export interface Demand {
+  id: string;
+  planning_period: string;
+  course: string;
+  modality: string;
+  required_minutes: number;
+  delivered_before_minutes: number;
+  min_session_minutes: number;
+  max_session_minutes: number;
+  status: "pending" | "ready" | "blocked" | "completed";
+  groups: string[];
+}
+export interface Assignment {
+  id: string;
+  demand: string;
+  teacher: string;
+  role: "lead" | "assistant";
+  assigned_minutes: number;
+  status: "proposed" | "confirmed" | "replaced";
+}
+export interface Period {
+  id: string;
+  name: string;
+  starts_on: string;
+  ends_on: string;
+}
+
+export const teacherName = (t: Pick<Teacher, "title" | "first_name" | "last_name">) => [t.title, t.last_name, t.first_name].filter(Boolean).join(" ");
+
+/** Demi-journées de la grille de disponibilités (mêmes bornes que le diagnostic). */
+export const HALVES = [
+  { key: "am", label: "Matin", start: "07:00", end: "13:30" },
+  { key: "pm", label: "Après-midi", start: "13:30", end: "18:15" },
+] as const;
+export const DAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
+
+const hm = (t: string) => t.slice(0, 5);
+
+/** Une demi-journée est disponible si une plage « disponible » la couvre entièrement. */
+export function covered(rows: Availability[], weekday: number, start: string, end: string) {
+  return rows.some((r) => r.effect === "available" && r.weekday === weekday && hm(r.time_start) <= start && hm(r.time_end) >= end);
+}
+
+/** Minutes affectées (hors remplacées), par enseignant. */
+export function loadByTeacher(assignments: Assignment[]) {
+  const m = new Map<string, number>();
+  for (const a of assignments) if (a.status !== "replaced") m.set(a.teacher, (m.get(a.teacher) ?? 0) + a.assigned_minutes);
+  return m;
+}
+
+/** Semaines d'une période (au moins une). */
+export function weeksOf(p: Period | undefined) {
+  if (!p) return 1;
+  return Math.max(1, Math.round((Date.parse(p.ends_on) - Date.parse(p.starts_on)) / (7 * 86400000)));
+}
+
+export function useReference() {
+  const teachers = useApi<Teacher[]>("teachers", true);
+  const courses = useApi<Course[]>("courses", true);
+  const modalities = useApi<Modality[]>("modalities", true);
+  const groups = useApi<TeachingGroup[]>("teaching-groups", true);
+  const demands = useApi<Demand[]>("demands", true);
+  const assignments = useApi<Assignment[]>("assignments", true);
+  const periods = useApi<Period[]>("periods", true);
+  const by = useMemo(
+    () => ({
+      teacher: new Map((teachers.data ?? []).map((x) => [x.id, x])),
+      course: new Map((courses.data ?? []).map((x) => [x.id, x])),
+      modality: new Map((modalities.data ?? []).map((x) => [x.id, x])),
+      group: new Map((groups.data ?? []).map((x) => [x.id, x])),
+    }),
+    [teachers.data, courses.data, modalities.data, groups.data],
+  );
+  const all = [teachers, courses, modalities, groups, demands, assignments, periods];
+  return {
+    teachers,
+    courses,
+    modalities,
+    groups,
+    demands,
+    assignments,
+    periods,
+    by,
+    loading: all.some((x) => x.loading && !x.data),
+    error: all.find((x) => x.error)?.error ?? null,
+    reload: () => all.forEach((x) => x.reload()),
+  };
+}

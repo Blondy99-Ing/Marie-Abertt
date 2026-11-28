@@ -87,7 +87,7 @@ Jeux fictifs, 4 threads, machine de développement partagée. Indicatif, voir l'
 
 ## Limites
 
-- Aucune donnée réelle ; douze écrans du front ne sont pas encore reliés.
+- Aucune donnée réelle ; huit écrans du front ne sont pas encore reliés (configuration, infrastructures, règles, présences).
 - Console : pas de domaine personnalisé par établissement, ni de fermeture définitive, ni de courriel d'invitation.
 - Courriels non branchés : le jeton d'invitation est rendu une fois à son auteur. Les événements sortants sont écrits mais pas diffusés.
 - Double authentification, export PDF, imports autres qu'enseignants et salles : à faire.

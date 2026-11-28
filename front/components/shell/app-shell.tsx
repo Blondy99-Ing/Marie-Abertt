@@ -40,7 +40,7 @@ import { Avatar, Button, Modal, Tabs } from "@/components/ui";
 import { NAV_BOTTOM, NAV_DISABLED, NAV_GROUPS, NAV_TOP, isActive, type NavItem } from "./nav";
 
 /** Écrans reliés à l'API. Les autres affichent des données fictives, et le disent. */
-const LIVE = ["/auth/callback", "/", "/planification/campagne", "/planification/diagnostic", "/planification/propositions", "/planification/publication", "/exploitation/suivi", "/maquettes"];
+const LIVE = ["/auth/callback", "/", "/planification/campagne", "/planification/diagnostic", "/planification/propositions", "/planification/publication", "/exploitation/suivi", "/ressources/enseignants", "/ressources/enseignants/nouveau", "/ressources/matieres", "/ressources/affectations", "/maquettes"];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const session = useSession();
