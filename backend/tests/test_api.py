@@ -62,6 +62,18 @@ def test_console_etablissements(platform, monkeypatch):
     assert platform.post(f"tenants/{t['id']}/sync-identity", {}, ok=409)["code"] == "identity_disabled"
 
 
+def test_identite_de_l_etablissement(world):
+    a = world["admin"]
+    s = a.get("settings")
+    assert s["slug"] == "marie-albert" and s["timezone"]
+    r = a.call("patch", "settings", {"name": "Groupe Marie-Albert Douala", "primary_color": "#1D5CE5", "accent_color": None}, 200)
+    assert r["name"] == "Groupe Marie-Albert Douala" and r["primary_color"] == "#1d5ce5"
+    assert Api(world["host"]).get("branding")["name"] == "Groupe Marie-Albert Douala"
+    a.call("patch", "settings", {"primary_color": "bleu"}, 400)
+    world["other"].get("settings")  # chaque établissement lit le sien
+    a.call("patch", "settings", {"name": "Groupe Marie-Albert"}, 200)
+
+
 def test_reprise_apres_panne(platform, monkeypatch):
     from control import provisioning
     from control.models import ProvisioningJob, TenantDatabase

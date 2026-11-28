@@ -16,7 +16,7 @@ from control.tenancy import current
 from control.views import LoginThrottle
 
 from .base import TenantView, audit, get
-from .models import OrganizationNode, Role, RolePermission, Teacher, UserRoleAssignment
+from .models import OrganizationNode, TenantSettings, Role, RolePermission, Teacher, UserRoleAssignment
 from .perms import rows
 
 
@@ -42,6 +42,46 @@ class Me(TenantView):
         for r in self.access.permissions():
             perms.setdefault(r["permission_code"], []).append(r["scope_node_id"])
         return Response({"id": request.user.id, "email": request.user.email, "tenant": current().slug, "tenant_name": current().name, "timezone": current().timezone, "teacher": t and t.id, "permissions": perms})
+
+
+class SettingsIn(serializers.Serializer):
+    name = serializers.CharField(max_length=200, required=False)
+    primary_color = serializers.RegexField(r"^#[0-9A-Fa-f]{6}$", required=False, allow_null=True)
+    accent_color = serializers.RegexField(r"^#[0-9A-Fa-f]{6}$", required=False, allow_null=True)
+
+
+class Settings(TenantView):
+    """Identité de l'établissement : nom affiché et couleurs ; fuseau et langue en lecture."""
+
+    def out(self):
+        from control.models import TenantBranding
+        t, b = current(), TenantBranding.objects.filter(tenant_id=current().id).first()
+        s = TenantSettings.objects.first()
+        return {"slug": t.slug, "name": b.display_name if b else t.name, "primary_color": b and b.primary_color, "accent_color": b and b.accent_color,
+                "timezone": s.timezone if s else t.timezone, "locale": s.locale if s else "fr"}
+
+    def get(self, request):
+        self.access.require_any("organization.read")
+        return Response(self.out())
+
+    def patch(self, request):
+        from control.models import Tenant, TenantBranding
+        self.access.require("organization.manage")
+        s = SettingsIn(data=request.data)
+        s.is_valid(raise_exception=True)
+        d = s.validated_data
+        b, _ = TenantBranding.objects.get_or_create(tenant_id=current().id, defaults={"display_name": current().name})
+        for k in ("primary_color", "accent_color"):
+            if k in d:
+                setattr(b, k, d[k].lower() if d[k] else None)
+        if d.get("name", "").strip():
+            b.display_name = d["name"].strip()
+            # même nom dans la console de la plateforme
+            Tenant.objects.filter(id=current().id).update(name=b.display_name)
+        b.theme_version += 1
+        b.save()
+        audit(request, "update", "settings", None, fields=sorted(d))
+        return Response(self.out())
 
 
 class Invitations(TenantView):

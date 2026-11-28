@@ -12,6 +12,7 @@ api = [
     path("auth/refresh", control.Refresh.as_view()),
     path("auth/accept", users.AcceptInvitation.as_view()),
     path("me", users.Me.as_view()),
+    path("settings", users.Settings.as_view()),
     path("me/availability", operations.MyAvailability.as_view()),
     path("branding", control.Branding.as_view()),
     path("invitations", users.Invitations.as_view()),
