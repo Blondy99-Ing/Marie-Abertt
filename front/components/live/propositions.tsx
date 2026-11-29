@@ -64,6 +64,12 @@ export function LivePropositions() {
                   {v.coverage.soft.moved ? `${v.coverage.soft.moved} séance${v.coverage.soft.moved > 1 ? "s" : ""} déplacée${v.coverage.soft.moved > 1 ? "s" : ""}` : "Aucune séance déplacée"}
                 </span>
               )}
+              {!!v.coverage?.absences && v.coverage.absences.moved + v.coverage.absences.unresolved > 0 && (
+                <span className="mt-0.5 block text-[12px] text-muted">
+                  {v.coverage.absences.moved} décalée{v.coverage.absences.moved > 1 ? "s" : ""} pour absence
+                  {v.coverage.absences.unresolved > 0 && <span className="font-semibold text-red-700"> · {v.coverage.absences.unresolved} sans créneau</span>}
+                </span>
+              )}
             </button>
           ))}
         </div>

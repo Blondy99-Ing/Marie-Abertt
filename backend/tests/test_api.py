@@ -425,6 +425,29 @@ def approve(plan, version=None, change=None, ok=True):
         plan[who].post(f"approval-steps/{q[0]['id']}/decide", {"decision": "approved"}, ok=200)
 
 
+def test_absence_declaree_evitee_par_le_calcul(world, plan):
+    """Une absence ponctuelle connue avant le calcul : la séance du jour change de créneau dans sa semaine.
+    Le second calcul part du brouillon du premier (base_version) : sans l'absence, il la remettrait au même endroit."""
+    ad = world["admin"]
+    t = next(x for x in ad.get("teachers")["results"] if x["last_name"] == "Kamga")
+
+    def run(key, **extra):
+        r = ad.post(f"campaigns/{plan['camp']}/runs", {"idempotency_key": key, "time_limit": 30, "profiles": ["equilibre"], **extra}, ok=202)
+        return ad.get(f"runs/{r['id']}")["versions"][0]
+
+    first = run("absence-a")
+    occ = [o for o in ad.get(f"versions/{first['id']}/occurrences", teacher=t["id"]) if o["status"] == "planned"][-3]
+    b = ad.post("resource-blocks", {"teacher": t["id"], "from": occ["starts_at"], "to": occ["ends_at"], "reason": "Formation"})
+    try:
+        second = run("absence-b", base_version=first["id"])
+        assert second["coverage"]["absences"]["moved"] >= 1 and second["coverage"]["soft"]["moved"] == 0
+        week = ad.get(f"versions/{second['id']}/occurrences", teacher=t["id"], **{"from": occ["starts_at"][:10], "to": occ["ends_at"][:10]})
+        assert not any(o["starts_at"] < occ["ends_at"] and occ["starts_at"] < o["ends_at"] for o in week if o["status"] == "planned")
+        ad.post(f"campaigns/{plan['camp']}/runs", {"idempotency_key": "absence-c", "base_version": world["marie-albert"]["id"]}, ok=422)
+    finally:
+        ad.post(f"resource-blocks/{b['id']}/cancel", ok=200)
+
+
 def test_ajustement_et_conflits(world, plan):
     pl, v = plan["pl"], plan["v"][1]
     occ = pl.get(f"versions/{v}/occurrences", **{"from": "2026-11-02", "to": "2026-11-08"})

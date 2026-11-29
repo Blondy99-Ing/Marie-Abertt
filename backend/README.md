@@ -68,6 +68,8 @@ Réponse `{code, message, details}` : `401` connexion, `403` droit, `404` inconn
 
 Un calcul part d'une version de base (`base_version`, par défaut la version publiée ; `fresh: true` pour tout recalculer). Ses séances verrouillées (la série, ou une occurrence à venir) restent en place ; les autres ne bougent que par nécessité : une séance déplacée coûte autant que 25 h de trous dans l'objectif. Chaque proposition indique `coverage.soft.moved`, le nombre de séances déplacées.
 
+Absences, maintenances et fermetures déjà déclarées (`resource-blocks`) : la semaine type ne peut pas les éviter, donc chaque séance datée qui tombe dessus est déplacée dans sa semaine, au créneau libre le plus proche pour toutes ses ressources. Sans créneau, elle reste et le conflit la signale. Bilan dans `coverage.absences` (`moved`, `unresolved`).
+
 ### Date d'effet
 
 `campaigns.effective_from` (RG-25) fixe le premier jour planifié ; elle doit être future et dans la période, obligatoire si la période a commencé. Le volume à placer est `required_minutes`, moins `delivered_before_minutes` (cours donnés avant EduPlan), moins les séances publiées avant cette date. Celles-ci sont recopiées à l'identique, verrouillées, avec les mêmes identités.
@@ -95,7 +97,7 @@ Jeux fictifs, 4 threads, machine de développement partagée. Indicatif, voir l'
 - Console : pas de domaine personnalisé par établissement, ni de fermeture définitive, ni de courriel d'invitation.
 - Courriels non branchés : le jeton d'invitation est rendu une fois à son auteur. Les événements sortants sont écrits mais pas diffusés.
 - Double authentification, export PDF, imports autres qu'enseignants et salles : à faire.
-- Solveur : un seul calendrier (racine) ; ni absences datées, ni absences datées (une absence ponctuelle devient un conflit à traiter après coup).
+- Solveur : un seul calendrier (racine) ; ni absences datées, les absences ponctuelles sont évitées par déplacement dans la semaine, sans revérifier les plafonds quotidiens ; une absence déclarée après publication reste à traiter par une demande de changement.
 - Les conflits recalculés couvrent collisions, indisponibilités, capacité et volume ; pas les trajets, équipements, plafonds ni le calendrier après un déplacement manuel.
 - Les référentiels sans nœud responsable (salles, enseignants, matières, besoins) ne se modifient qu'avec un droit sur tout le client.
 - Description OpenAPI complète pour les référentiels, sommaire pour les actions.
