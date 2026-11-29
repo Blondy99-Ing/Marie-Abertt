@@ -11,13 +11,16 @@ import { showToast } from "@/lib/store";
 import { hours, today } from "@/lib/time";
 import { useAction, useApi } from "@/lib/use-api";
 import { Failure, Loading } from "./common";
-import { DAYS, HALVES, covered, loadByTeacher, teacherName, useReference, weeksOf, type Assignment, type Availability, type Demand, type Teacher, type Workload } from "./resources";
+import { covered, useCalendarShape, loadByTeacher, teacherName, useReference, weeksOf, type Assignment, type Availability, type Demand, type Shape, type Teacher, type Workload } from "./resources";
 
 const STATUS: Record<Teacher["status"], [string, Tone]> = { active: ["Actif", "green"], pending: ["En attente", "orange"], inactive: ["Inactif", "gray"] };
+
+const TITLES = <datalist id="titres">{["M.", "Mme", "Mlle", "Dr", "Pr", "Ing."].map((x) => <option key={x} value={x} />)}</datalist>;
 
 export function LiveEnseignants() {
   const { me } = useSession();
   const ref = useReference();
+  const shape = useCalendarShape();
   const avail = useApi<Availability[]>("availability", true);
   const loads = useApi<Workload[]>("workloads", true);
   const [query, setQuery] = useState("");
@@ -48,6 +51,7 @@ export function LiveEnseignants() {
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-5">
+      {TITLES}
       <PageHeader
         icon={Users}
         title="Enseignants"
@@ -124,9 +128,10 @@ export function LiveEnseignants() {
             </div>
           )}
         </Card>
-        {current ? (
+        {current && shape ? (
           <TeacherPanel
-            key={current.t.id}
+            key={current.t.id + shape.halves.map((h) => h.start + h.end).join()}
+            shape={shape}
             t={current.t}
             workload={current.w}
             avail={(avail.data ?? []).filter((a) => a.teacher === current.t.id)}
@@ -148,6 +153,7 @@ export function LiveEnseignants() {
 }
 
 function TeacherPanel({
+  shape,
   t,
   workload,
   avail,
@@ -160,6 +166,7 @@ function TeacherPanel({
   onChanged,
   onDeleted,
 }: {
+  shape: Shape;
   t: Teacher;
   workload?: Workload;
   avail: Availability[];
@@ -178,7 +185,7 @@ function TeacherPanel({
   const [form, setForm] = useState({ title: t.title ?? "", first_name: t.first_name, last_name: t.last_name, grade: t.grade ?? "", email: t.email ?? "", phone: t.phone ?? "", status: t.status });
   const [weekly, setWeekly] = useState(workload ? String(workload.max_weekly_minutes / 60) : "");
   const [daily, setDaily] = useState(workload ? String(workload.max_daily_minutes / 60) : "");
-  const [grid, setGrid] = useState(() => new Set(DAYS.flatMap((_, i) => HALVES.filter((h) => covered(avail, i + 1, h.start, h.end)).map((h) => `${i + 1}${h.key}`))));
+  const [grid, setGrid] = useState(() => new Set(shape.days.flatMap((_, i) => shape.halves.filter((h) => covered(avail, i + 1, h.start, h.end)).map((h) => `${i + 1}${h.key}`))));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
   const dirty = form.title !== (t.title ?? "") || form.first_name !== t.first_name || form.last_name !== t.last_name || form.grade !== (t.grade ?? "") || form.email !== (t.email ?? "") || form.phone !== (t.phone ?? "") || form.status !== t.status;
@@ -206,14 +213,14 @@ function TeacherPanel({
       const from = avail.find((a) => a.effect === "available")?.valid_from ?? today(tz);
       for (const a of avail.filter((x) => x.effect === "available")) await api(`availability/${a.id}`, "DELETE");
       for (const k of grid) {
-        const h = HALVES.find((x) => k.endsWith(x.key))!;
-        await api("availability", "POST", { teacher: t.id, weekday: Number(k[0]), time_start: h.start, time_end: h.end, effect: "available", valid_from: from });
+        const h = shape.halves.find((x) => k.endsWith(x.key))!;
+        await api("availability", "POST", { teacher: t.id, weekday: Number(k.slice(0, -h.key.length)), time_start: h.start, time_end: h.end, effect: "available", valid_from: from });
       }
       showToast(grid.size ? "Disponibilités enregistrées." : "Aucune disponibilité : l'enseignant ne pourra pas être planifié.", grid.size ? "success" : "warning");
       onChanged();
     });
   const gridDirty = (() => {
-    const before = new Set(DAYS.flatMap((_, i) => HALVES.filter((h) => covered(avail, i + 1, h.start, h.end)).map((h) => `${i + 1}${h.key}`)));
+    const before = new Set(shape.days.flatMap((_, i) => shape.halves.filter((h) => covered(avail, i + 1, h.start, h.end)).map((h) => `${i + 1}${h.key}`)));
     return before.size !== grid.size || [...grid].some((k) => !before.has(k));
   })();
 
@@ -227,12 +234,7 @@ function TeacherPanel({
           </h3>
           <div className="grid grid-cols-[90px_1fr_1fr] gap-3">
             <Field label="Titre" htmlFor="ft">
-              <Select id="ft" value={form.title} onChange={set("title")} disabled={!manage}>
-                <option value="">—</option>
-                {["M.", "Mme", "Dr", "Pr"].map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </Select>
+              <input id="ft" list="titres" className={inputClass} maxLength={20} value={form.title} onChange={set("title")} disabled={!manage} />
             </Field>
             <Field label="Nom" htmlFor="fl" required>
               <input id="fl" className={inputClass} value={form.last_name} onChange={set("last_name")} disabled={!manage} />
@@ -296,7 +298,7 @@ function TeacherPanel({
                 <th scope="col" className="sr-only">
                   Jour
                 </th>
-                {HALVES.map((h) => (
+                {shape.halves.map((h) => (
                   <th key={h.key} scope="col" className="pb-1 text-left font-semibold text-muted">
                     {h.label} <span className="font-normal">({h.start}–{h.end})</span>
                   </th>
@@ -304,12 +306,12 @@ function TeacherPanel({
               </tr>
             </thead>
             <tbody>
-              {DAYS.map((d, i) => (
+              {shape.days.map((d, i) => (
                 <tr key={d}>
                   <th scope="row" className="py-1 pr-2 text-left font-semibold text-ink">
                     {d}
                   </th>
-                  {HALVES.map((h) => {
+                  {shape.halves.map((h) => {
                     const k = `${i + 1}${h.key}`;
                     const on = grid.has(k);
                     return (
@@ -428,16 +430,12 @@ export function LiveEnseignantNouveau() {
   const ok = f.first_name.trim() && f.last_name.trim() && Number(f.weekly) > 0 && Number(f.daily) > 0 && Number(f.daily) <= Number(f.weekly);
   return (
     <div className="mx-auto max-w-3xl space-y-5">
+      {TITLES}
       <PageHeader icon={UserPlus} title="Ajouter un enseignant" subtitle="Ses disponibilités se renseignent ensuite depuis sa fiche." />
       <Card className="space-y-4 p-5">
         <div className="grid gap-3 sm:grid-cols-[110px_1fr_1fr]">
           <Field label="Titre" htmlFor="nt">
-            <Select id="nt" value={f.title} onChange={set("title")}>
-              <option value="">—</option>
-              {["M.", "Mme", "Dr", "Pr"].map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </Select>
+            <input id="nt" list="titres" className={inputClass} maxLength={20} value={f.title} onChange={set("title")} />
           </Field>
           <Field label="Nom" htmlFor="nl" required>
             <input id="nl" className={inputClass} value={f.last_name} onChange={set("last_name")} />

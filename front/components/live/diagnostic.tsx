@@ -11,6 +11,7 @@ import { showToast } from "@/lib/store";
 import { hours, longDate } from "@/lib/time";
 import { useAction, useApi, useCampaign } from "@/lib/use-api";
 import { CampaignBar, Failure, Loading, type Version } from "./common";
+import { useCalendarShape } from "./resources";
 
 interface Finding {
   code: string;
@@ -287,12 +288,14 @@ function Assign({ finding, minutes, onClose, onDone }: { finding: Finding; minut
   );
 }
 
-const DAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi"];
-
 function Availability({ finding, from, onClose, onDone }: { finding: Finding; from: string; onClose: () => void; onDone: () => void }) {
-  const [halves, setHalves] = useState<string[]>(DAYS.flatMap((_, i) => [`${i + 1}am`, `${i + 1}pm`]));
+  const shape = useCalendarShape();
+  // null : tout cocher par défaut, une fois la forme de la semaine connue
+  const [picked, setPicked] = useState<string[] | null>(null);
   const act = useAction();
-  const toggle = (k: string, on: boolean) => setHalves(on ? [...halves, k] : halves.filter((x) => x !== k));
+  const all = shape ? shape.days.flatMap((_, i) => shape.halves.map((h) => `${i + 1}${h.key}`)) : [];
+  const halves = picked ?? all;
+  const toggle = (k: string, on: boolean) => setPicked(on ? [...halves, k] : halves.filter((x) => x !== k));
   return (
     <Modal
       open
@@ -304,12 +307,12 @@ function Availability({ finding, from, onClose, onDone }: { finding: Finding; fr
           <Button onClick={onClose}>Annuler</Button>
           <Button
             variant="primary"
-            disabled={act.busy || halves.length === 0}
+            disabled={act.busy || !shape || halves.length === 0}
             onClick={() =>
               act.run(async () => {
                 for (const k of halves) {
-                  const am = k.endsWith("am");
-                  await api("availability", "POST", { teacher: finding.subject, weekday: Number(k[0]), time_start: am ? "07:00" : "13:30", time_end: am ? "13:30" : "18:15", effect: "available", valid_from: from });
+                  const h = shape!.halves.find((x) => k.endsWith(x.key))!;
+                  await api("availability", "POST", { teacher: finding.subject, weekday: Number(k.slice(0, -h.key.length)), time_start: h.start, time_end: h.end, effect: "available", valid_from: from });
                 }
                 showToast("Disponibilités enregistrées.");
                 onDone();
@@ -321,17 +324,20 @@ function Availability({ finding, from, onClose, onDone }: { finding: Finding; fr
         </>
       }
     >
-      <div className="grid gap-3 sm:grid-cols-2">
-        {DAYS.map((d, i) => (
-          <fieldset key={d} className="rounded-lg border border-line p-3">
-            <legend className="px-1 text-[13px] font-semibold text-ink">{d}</legend>
-            <div className="space-y-2">
-              <Checkbox label="Matin (07:00 – 13:30)" checked={halves.includes(`${i + 1}am`)} onChange={(on) => toggle(`${i + 1}am`, on)} />
-              <Checkbox label="Après-midi (13:30 – 18:15)" checked={halves.includes(`${i + 1}pm`)} onChange={(on) => toggle(`${i + 1}pm`, on)} />
-            </div>
-          </fieldset>
-        ))}
-      </div>
+      {!shape ? <Loading /> : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {shape.days.map((d, i) => (
+            <fieldset key={d} className="rounded-lg border border-line p-3">
+              <legend className="px-1 text-[13px] font-semibold text-ink">{d}</legend>
+              <div className="space-y-2">
+                {shape.halves.map((h) => (
+                  <Checkbox key={h.key} label={`${h.label} (${h.start} – ${h.end})`} checked={halves.includes(`${i + 1}${h.key}`)} onChange={(on) => toggle(`${i + 1}${h.key}`, on)} />
+                ))}
+              </div>
+            </fieldset>
+          ))}
+        </div>
+      )}
     </Modal>
   );
 }

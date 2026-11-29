@@ -28,13 +28,18 @@ export function LiveRegles() {
   const manage = can(me, "calendar.manage");
   const policies = useApi<Policy[]>("calendars", true);
   const [picked, setPicked] = useState("");
+  const [creating, setCreating] = useState(false);
   const policy = policies.data?.find((p) => p.id === picked) ?? [...(policies.data ?? [])].sort((a, b) => b.priority - a.priority)[0];
   return (
     <div className="mx-auto max-w-[1400px] space-y-5">
       <PageHeader icon={CalendarRange} title="Règles et calendrier" subtitle="Les créneaux où l'on peut enseigner, les pauses et les jours sans cours. Le calcul des emplois du temps s'y conforme." />
       {policies.error && <Failure error={policies.error} retry={policies.reload} />}
       {policies.loading && !policies.data && <Loading />}
-      {policies.data && policies.data.length === 0 && <EmptyState icon={CalendarRange} title="Aucun calendrier" text="L'établissement n'a pas encore de calendrier." />}
+      {policies.data && policies.data.length === 0 && (
+        <EmptyState icon={CalendarRange} title="Aucun calendrier" text="Sans calendrier, aucun emploi du temps ne peut être calculé. Créez-le, ou appliquez les règles par défaut depuis l'écran Établissement."
+          action={manage && <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>Créer le calendrier</Button>} />
+      )}
+      {creating && <CreatePolicy onClose={() => setCreating(false)} onDone={() => { setCreating(false); policies.reload(); }} />}
       {policies.data && policies.data.length > 1 && (
         <Card as="div" className="px-5 py-4">
           <Field label="Calendrier" htmlFor="pol" className="max-w-md">
@@ -197,6 +202,28 @@ function AddException({ p, onClose, onDone }: { p: Policy; onClose: () => void; 
           <Field label="Au" htmlFor="xt" optional hint="Vide : un seul jour." error={bad ? "Avant la date de début." : ""}><input id="xt" type="date" className={inputClass} value={to} min={from} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>
         <Field label="Motif" htmlFor="xr" optional><input id="xr" className={inputClass} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex. Fête de l'Unité" /></Field>
+      </div>
+    </Modal>
+  );
+}
+
+function CreatePolicy({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { me } = useSession();
+  const act = useAction();
+  const nodes = useApi<{ id: string; is_root: boolean }[]>("nodes?is_root=true", true);
+  const [name, setName] = useState("Calendrier général");
+  const [from, setFrom] = useState("");
+  const root = nodes.data?.[0]?.id;
+  return (
+    <Modal open onClose={onClose} size="sm" title="Créer le calendrier"
+      footer={<><Button onClick={onClose}>Annuler</Button><Button variant="primary" disabled={act.busy || !name.trim() || !from || !root} onClick={() => act.run(async () => {
+        // rattaché à la racine : c'est le calendrier que lit le moteur de planification
+        await api("calendars", "POST", { name: name.trim(), valid_from: from, timezone: me?.timezone ?? "Africa/Douala", scope_node: root, priority: 0 });
+        showToast("Calendrier créé. Ajoutez ses créneaux."); onDone();
+      })}>Créer</Button></>}>
+      <div className="space-y-4">
+        <Field label="Nom" htmlFor="pn" required><input id="pn" className={inputClass} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Valable à partir du" htmlFor="pf" required><input id="pf" type="date" className={inputClass} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
       </div>
     </Modal>
   );

@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
-from . import auth, keycloak_admin, provisioning
+from . import auth, keycloak_admin, provisioning, tenancy
 from .errors import Problem
 from .models import ControlAuditEvent, ProvisioningJob, Tenant, TenantBranding, TenantDomain, TenantInvitation, TenantMembership
 
@@ -161,7 +161,7 @@ class TenantRetry(APIView):
 
 
 class TenantAction(APIView):
-    """suspend, resume, invite-admin, sync-identity. La fermeture définitive n'est pas exposée : elle suit une procédure humaine."""
+    """suspend, resume, invite-admin, sync-identity, apply-defaults. La fermeture définitive n'est pas exposée : elle suit une procédure humaine."""
     permission_classes = [auth.IsPlatformAdmin]
 
     def post(self, request, pk, action):
@@ -171,6 +171,14 @@ class TenantAction(APIView):
             token = provisioning.invite(t, s, "admin", None, request.user.id)
             audit(request, "tenant.invite_admin", t)
             return Response({"email": s.strip().lower(), "token": token, "expires_in_days": settings.INVITATION_TTL.days}, status=201)
+        if action == "apply-defaults":
+            from tenant.templates import apply_classic
+            if t.status != "ready":
+                raise Problem(409, "state", "L'établissement n'est pas prêt.")
+            with tenancy.use(tenancy.context_for(t)) as ctx, transaction.atomic(using=ctx.alias):
+                made = apply_classic()
+            audit(request, "tenant.apply_defaults", t, created=made)
+            return Response({**view_of(t), "created": made})
         if action == "sync-identity":
             # établissement créé avant Keycloak, ou réglage perdu : organisation et adresse recréées si besoin
             if not keycloak_admin.enabled():

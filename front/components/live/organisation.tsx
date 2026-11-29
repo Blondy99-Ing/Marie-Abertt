@@ -9,6 +9,7 @@ import { can, useSession } from "@/lib/session";
 import { showToast } from "@/lib/store";
 import { useAction, useApi } from "@/lib/use-api";
 import { Failure, Loading } from "./common";
+import { RefTable } from "./referentiel";
 
 interface NodeType { id: string; code: string; label: string; category: string; is_active: boolean }
 interface Rule { id: string; parent_type: string; child_type: string; allowed: boolean }
@@ -78,6 +79,12 @@ export function LiveOrganisation() {
           {current && <NodePanel key={current.id + current.row_version} n={current} all={all} types={types.data ?? []} rules={rules.data ?? []} manage={manage} typeOf={typeOf} onChanged={reload} onCreated={(id, parent) => { setOpen((p) => new Set(p).add(parent)); setPicked(id); reload(); }} />}
         </div>
       )}
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <RefTable title="Types d'entités" subtitle="Campus, département, filière… ou vos propres niveaux d'organisation." icon={FolderTree} path="node-types" manage={manage}
+          cols={[{ key: "label", label: "Libellé", required: true }, { key: "code", label: "Code", required: true, width: 110 }, { key: "category", label: "Nature", type: "select", required: true, initial: "academic", options: [{ value: "administrative", label: "Administrative" }, { value: "academic", label: "Pédagogique" }, { value: "mixed", label: "Mixte" }] }, { key: "is_active", label: "Actif", type: "bool", initial: true, width: 70 }]} />
+        <RefTable title="Règles d'imbrication" subtitle="Quel type peut contenir quel type. Sans règle pour un parent, tout est permis." icon={GitBranch} path="type-rules" manage={manage}
+          cols={[{ key: "parent_type", label: "Parent", type: "select", required: true, options: (types.data ?? []).map((t) => ({ value: t.id, label: t.label })) }, { key: "child_type", label: "Peut contenir", type: "select", required: true, options: (types.data ?? []).map((t) => ({ value: t.id, label: t.label })) }, { key: "allowed", label: "Permis", type: "bool", initial: true, width: 80 }]} />
+      </div>
     </div>
   );
 }
@@ -161,6 +168,12 @@ function Move({ n, all, types, rules, onClose, onDone }: { n: OrgNode; all: OrgN
   );
 }
 
+/** « 3 modalités, 5 niveaux… » ; vide = rien à ajouter. */
+export function createdSummary(made: Record<string, number>) {
+  const parts = Object.entries(made).map(([k, n]) => `${n} ${k}`);
+  return parts.length ? `Ajouté : ${parts.join(", ")}.` : "Tout était déjà en place : rien n'a été ajouté.";
+}
+
 interface Settings { slug: string; name: string; primary_color: string | null; accent_color: string | null; timezone: string; locale: string }
 
 export function LiveIdentite() {
@@ -197,6 +210,15 @@ function IdentityForm({ s, manage, onSaved }: { s: Settings; manage: boolean; on
         </dl>
         <Callout tone="blue">Le fuseau et l&apos;adresse se changent avec l&apos;équipe EduPlan : ils touchent toutes les dates déjà planifiées.</Callout>
         {manage && <Button variant="primary" icon={Save} disabled={act.busy || !dirty || !name.trim()} onClick={() => act.run(async () => { await api("settings", "PATCH", { name: name.trim(), primary_color: primary, accent_color: accent }); showToast("Identité enregistrée."); onSaved(); })}>Enregistrer</Button>}
+        {manage && (
+          <div className="space-y-2 border-t border-line pt-4">
+            <p className="text-sm font-bold text-ink">Règles par défaut</p>
+            <p className="text-[13px] text-muted">Types d&apos;entités, modalités CM/TD/TP, types de salle, équipements, niveaux L1 à M2, année et semestres, calendrier du lundi au vendredi. Seul ce qui manque est ajouté ; tout reste modifiable ensuite.</p>
+            <Button icon={Plus} disabled={act.busy} onClick={() => act.run(async () => { const r = await api<{ created: Record<string, number> }>("settings/defaults", "POST", {}); showToast(createdSummary(r.created)); })}>
+              Appliquer les règles par défaut
+            </Button>
+          </div>
+        )}
       </Card>
       <Card className="overflow-hidden">
         <p className="border-b border-line px-5 py-3 text-[13px] font-semibold text-muted">Aperçu</p>

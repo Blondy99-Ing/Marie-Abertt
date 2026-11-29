@@ -9,6 +9,8 @@ import { can, useSession } from "@/lib/session";
 import { showToast } from "@/lib/store";
 import { useAction, useApi } from "@/lib/use-api";
 import { Failure, Loading } from "./common";
+import { Cursus } from "./cursus";
+import { RefTable } from "./referentiel";
 
 interface Year { id: string; code?: string; label?: string; name?: string; starts_on?: string }
 interface Level { id: string; code: string; label: string; sort_order: number }
@@ -54,8 +56,8 @@ export function LivePedagogie() {
         <Kpi icon={Users} tone="green" value={String(students)} label="Étudiants dans les groupes" />
         <Kpi icon={BookMarked} tone="orange" value={String(p.programs.filter((x) => x.status === "active").length)} label="Formations actives" />
       </div>
-      <Tabs tabs={[{ id: "promotions", label: "Promotions et groupes" }, { id: "cours", label: "Groupes de cours" }, { id: "ref", label: "Formations et niveaux" }]} value={tab} onChange={setTab} label="Sections de la pédagogie" />
-      {p.loading ? <Loading /> : tab === "promotions" ? <Promotions p={p} manage={manage} /> : tab === "cours" ? <TeachingGroups p={p} manage={manage} /> : <Referentials p={p} manage={manage} />}
+      <Tabs tabs={[{ id: "promotions", label: "Promotions et groupes" }, { id: "cours", label: "Groupes de cours" }, { id: "cursus", label: "Cursus" }, { id: "ref", label: "Formations et référentiels" }]} value={tab} onChange={setTab} label="Sections de la pédagogie" />
+      {p.loading ? <Loading /> : tab === "promotions" ? <Promotions p={p} manage={manage} /> : tab === "cours" ? <TeachingGroups p={p} manage={manage} /> : tab === "cursus" ? <Cursus manage={manage} /> : <Referentials p={p} manage={manage} />}
     </div>
   );
 }
@@ -259,7 +261,6 @@ function TGroupModal({ t, p, onClose, onDone }: { t: TGroup | null; p: P; onClos
 
 function Referentials({ p, manage }: { p: P; manage: boolean }) {
   const act = useAction();
-  const [lv, setLv] = useState({ code: "", label: "" });
   const [pg, setPg] = useState({ code: "", name: "" });
   const root = p.nodes.find((n) => n.is_root);
   const STATUS: Record<ProgramVersion["status"], [string, "gray" | "green" | "navy"]> = { draft: ["Brouillon", "gray"], published: ["Publiée", "green"], retired: ["Retirée", "navy"] };
@@ -294,22 +295,16 @@ function Referentials({ p, manage }: { p: P; manage: boolean }) {
           </div>
         )}
       </Card>
-      <Card>
-        <CardHeader icon={Layers} title="Niveaux" subtitle="L1, L2, M1… dans l'ordre du cursus." />
-        <ul className="divide-y divide-line">
-          {[...p.levels].sort((a, b) => a.sort_order - b.sort_order).map((l) => <li key={l.id} className="flex justify-between px-5 py-2.5 text-sm"><span className="font-semibold text-ink">{l.label}</span><span className="text-muted">{l.code}</span></li>)}
-        </ul>
-        {manage && (
-          <div className="flex flex-wrap items-end gap-2 border-t border-line p-4">
-            <Field label="Code" htmlFor="lvc" className="w-24"><input id="lvc" className={inputClass} value={lv.code} onChange={(e) => setLv((x) => ({ ...x, code: e.target.value }))} /></Field>
-            <Field label="Nouveau niveau" htmlFor="lvl" className="min-w-40 flex-1"><input id="lvl" className={inputClass} value={lv.label} onChange={(e) => setLv((x) => ({ ...x, label: e.target.value }))} /></Field>
-            <Button size="sm" icon={Plus} disabled={act.busy || !lv.code.trim() || !lv.label.trim()} onClick={() => act.run(async () => {
-              await api("levels", "POST", { code: lv.code.trim(), label: lv.label.trim(), sort_order: (Math.max(0, ...p.levels.map((x) => x.sort_order)) || 0) + 1 });
-              setLv({ code: "", label: "" }); showToast("Niveau ajouté."); p.reload();
-            })}>Ajouter</Button>
-          </div>
-        )}
-      </Card>
+      <RefTable title="Niveaux" subtitle="Dans l'ordre du cursus." icon={Layers} path="levels" manage={manage} sort={(a, b) => Number(a.sort_order) - Number(b.sort_order)}
+        cols={[{ key: "label", label: "Libellé", required: true }, { key: "code", label: "Code", required: true, width: 90 }, { key: "sort_order", label: "Ordre", type: "number", required: true, width: 80, initial: p.levels.length + 1 }]} />
+      <RefTable title="Modalités d'enseignement" subtitle="CM, TD, TP… ou les vôtres." icon={BookMarked} path="modalities" manage={manage}
+        cols={[{ key: "code", label: "Code", required: true, width: 90 }, { key: "name", label: "Nom", required: true }, { key: "requires_room", label: "Salle requise", type: "bool", initial: true, width: 110 }]} />
+      <RefTable title="Années scolaires" icon={Layers} path="academic-years" manage={manage} sort={(a, b) => String(b.starts_on).localeCompare(String(a.starts_on))}
+        cols={[{ key: "code", label: "Code", required: true }, { key: "starts_on", label: "Début", type: "date", required: true }, { key: "ends_on", label: "Fin", type: "date", required: true }]} />
+      <RefTable title="Semestres et trimestres" subtitle="Découpage de chaque année." icon={Layers} path="academic-terms" manage={manage} sort={(a, b) => String(a.starts_on).localeCompare(String(b.starts_on))}
+        cols={[{ key: "label", label: "Libellé", required: true }, { key: "code", label: "Code", required: true, width: 80 }, { key: "academic_year", label: "Année", type: "select", required: true, options: p.years.map((y) => ({ value: y.id, label: yearName(y) })) }, { key: "starts_on", label: "Début", type: "date", required: true }, { key: "ends_on", label: "Fin", type: "date", required: true }]} />
+      <RefTable title="Périodes de planification" subtitle="Chaque campagne d'emplois du temps porte sur une période." icon={Layers} path="periods" manage={manage} sort={(a, b) => String(a.starts_on).localeCompare(String(b.starts_on))}
+        cols={[{ key: "name", label: "Nom", required: true }, { key: "starts_on", label: "Début", type: "date", required: true }, { key: "ends_on", label: "Fin", type: "date", required: true }]} />
     </div>
   );
 }

@@ -2,7 +2,7 @@ from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView
 
 from control import views as control
-from tenant import imports, operations, planning, resources, timetable, users
+from tenant import curriculum, imports, operations, planning, resources, timetable, users
 
 from .urls_public import urlpatterns as public
 
@@ -13,6 +13,7 @@ api = [
     path("auth/accept", users.AcceptInvitation.as_view()),
     path("me", users.Me.as_view()),
     path("settings", users.Settings.as_view()),
+    path("settings/defaults", users.Defaults.as_view()),
     path("me/availability", operations.MyAvailability.as_view()),
     path("branding", control.Branding.as_view()),
     path("invitations", users.Invitations.as_view()),
@@ -23,6 +24,8 @@ api = [
     path("nodes/<uuid:pk>/move", resources.NodeMove.as_view()),
     path("nodes/<uuid:pk>/archive", resources.NodeArchive.as_view()),
     path("program-versions/<uuid:pk>/publish", resources.ProgramPublish.as_view()),
+    path("program-versions/<uuid:pk>/copy", curriculum.VersionCopy.as_view()),
+    path("offerings/<uuid:pk>/demands", curriculum.OfferingDemands.as_view()),
     path("demands/<uuid:pk>/ready", resources.DemandReady.as_view()),
     path("campaigns/<uuid:pk>/freeze", planning.Freeze.as_view()),
     path("campaigns/<uuid:pk>/diagnostic", planning.DiagnosticView.as_view()),

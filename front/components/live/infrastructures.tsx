@@ -10,6 +10,7 @@ import { can, useSession } from "@/lib/session";
 import { showToast } from "@/lib/store";
 import { useAction, useApi } from "@/lib/use-api";
 import { Failure, Loading } from "./common";
+import { RefTable } from "./referentiel";
 
 interface Site { id: string; code: string; name: string; address: string | null; timezone: string; node: string | null }
 interface Building { id: string; site: string; code: string; name: string }
@@ -165,12 +166,10 @@ export function LiveInfrastructures() {
           </Card>
           <div className="space-y-5 lg:col-span-2 2xl:col-span-1">
             {room && <RoomQuick key={room.id + room.status + room.capacity} r={room} i={i} manage={manage} />}
-            <Card>
-              <CardHeader icon={Layers} title="Types de salle" subtitle="Le calcul n'utilise que des salles du type demandé par un cours." right={manage && <Button size="sm" variant="soft" icon={Plus} onClick={() => setAdding({ kind: "type" })}>Type</Button>} />
-              <ul className="divide-y divide-line">
-                {i.types.map((t) => <li key={t.id} className="flex justify-between gap-2 px-5 py-2.5 text-sm"><span className="font-semibold text-ink">{t.label}</span><span className="text-muted">{i.rooms.filter((r) => r.room_type === t.id && r.status === "active").length} salles · {t.code}</span></li>)}
-              </ul>
-            </Card>
+            <RefTable title="Types de salle" subtitle="Le calcul n'utilise que des salles du type demandé par un cours." icon={Layers} path="room-types" manage={manage}
+              cols={[{ key: "label", label: "Libellé", required: true }, { key: "code", label: "Code", required: true, width: 100 }]} />
+            <RefTable title="Équipements" subtitle="Ce qu'un cours peut exiger dans sa salle." icon={Layers} path="equipment-types" manage={manage}
+              cols={[{ key: "label", label: "Libellé", required: true }, { key: "code", label: "Code", required: true, width: 100 }]} />
           </div>
         </div>
       )}

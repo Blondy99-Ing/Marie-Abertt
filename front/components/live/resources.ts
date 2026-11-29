@@ -139,3 +139,32 @@ export function useReference() {
     reload: () => all.forEach((x) => x.reload()),
   };
 }
+
+export interface Half { key: string; label: string; start: string; end: string }
+export interface Shape { days: string[]; halves: Half[] }
+const DAY_NAMES = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+
+/**
+ * Jours et demi-journées de la grille de disponibilités, tirés du calendrier de l'établissement :
+ * matin = du premier au dernier créneau de cours commençant avant 12 h 30, après-midi = les suivants.
+ * Sans calendrier ni créneau, la grille classique ci-dessus. null tant que le calendrier se charge.
+ */
+export function useCalendarShape(): Shape | null {
+  const pols = useApi<{ id: string; priority: number }[]>("calendars", true);
+  const pol = [...(pols.data ?? [])].sort((a, b) => b.priority - a.priority)[0];
+  const slots = useApi<{ weekday: number; start_time: string; end_time: string; slot_kind: string }[]>(pol ? `calendar-slots?policy=${pol.id}` : null, true);
+  return useMemo(() => {
+    if (!pols.data && !pols.error) return null;
+    if (pol && !slots.data && !slots.error) return null;
+    const hm = (x: string) => x.slice(0, 5);
+    const t = (slots.data ?? []).filter((s) => s.slot_kind === "teaching");
+    if (!t.length) return { days: DAYS, halves: [...HALVES] };
+    const span = (xs: typeof t) => ({ start: xs.map((s) => hm(s.start_time)).sort()[0], end: xs.map((s) => hm(s.end_time)).sort().at(-1)! });
+    const am = t.filter((s) => hm(s.start_time) < "12:30");
+    const pm = t.filter((s) => hm(s.start_time) >= "12:30");
+    return {
+      days: DAY_NAMES.slice(0, Math.max(...t.map((s) => s.weekday))),
+      halves: [...(am.length ? [{ key: "am", label: "Matin", ...span(am) }] : []), ...(pm.length ? [{ key: "pm", label: "Après-midi", ...span(pm) }] : [])],
+    };
+  }, [pols.data, pols.error, pol, slots.data, slots.error]);
+}

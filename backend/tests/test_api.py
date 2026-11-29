@@ -74,6 +74,62 @@ def test_identite_de_l_etablissement(world):
     a.call("patch", "settings", {"name": "Groupe Marie-Albert"}, 200)
 
 
+def test_regles_par_defaut(platform):
+    """Établissement neuf : règles classiques à la demande, rejouables sans doublon ni écrasement."""
+    t = platform.post("tenants", {"name": "Défauts", "slug": "defauts", "admin_email": "a@defauts.test", "idempotency_key": "defauts"}, ok=202)
+    made = platform.post(f"tenants/{t['id']}/apply-defaults", {}, ok=200)["created"]
+    assert made["modalités"] == 3 and made["niveaux"] == 5 and made["calendriers"] == 1 and made["périodes de planification"] == 2
+    token = platform.post(f"tenants/{t['id']}/invite-admin", {"email": "a@defauts.test"})["token"]
+    a = Api("defauts.localhost")
+    a.post("auth/accept", {"token": token, "password": PW})
+    a = Api("defauts.localhost", "a@defauts.test")
+    assert a.post("settings/defaults", {}, ok=200)["created"] == {}  # rien de plus : déjà complet
+    assert {m["code"] for m in a.get("modalities")["results"]} == {"CM", "TD", "TP"}
+    slots = a.get("calendar-slots", limit=100)["results"]
+    assert len([s for s in slots if s["slot_kind"] == "teaching"]) == 20
+    # tout reste modifiable : une modalité renommée n'est pas rétablie
+    cm = next(m for m in a.get("modalities")["results"] if m["code"] == "CM")
+    a.call("patch", f"modalities/{cm['id']}", {"name": "Cours en amphi"}, 200)
+    a.post("settings/defaults", {}, ok=200)
+    assert next(m for m in a.get("modalities")["results"] if m["code"] == "CM")["name"] == "Cours en amphi"
+
+
+def test_cursus_vers_besoins(platform):
+    """De la maquette aux besoins : formation, semestre, matières et volumes, ouverture, génération rejouable."""
+    t = platform.post("tenants", {"name": "Cursus", "slug": "cursus", "admin_email": "a@cursus.test", "idempotency_key": "cursus"}, ok=202)
+    platform.post(f"tenants/{t['id']}/apply-defaults", {}, ok=200)
+    token = platform.post(f"tenants/{t['id']}/invite-admin", {"email": "a@cursus.test"})["token"]
+    Api("cursus.localhost").post("auth/accept", {"token": token, "password": PW})
+    a = Api("cursus.localhost", "a@cursus.test")
+    root = a.get("nodes", is_root="true")["results"][0]["id"]
+    mods = {m["code"]: m["id"] for m in a.get("modalities")["results"]}
+    l1 = next(x for x in a.get("levels")["results"] if x["code"] == "L1")["id"]
+    year = a.get("academic-years")["results"][0]["id"]
+    term = next(x for x in a.get("academic-terms")["results"] if x["code"] == "S1")["id"]
+    period = next(x for x in a.get("periods")["results"] if x["name"].startswith("Semestre 1"))["id"]
+    prog = a.post("programs", {"owner_node": root, "code": "INFO", "name": "Informatique", "status": "active"})
+    v1 = a.post("program-versions", {"program": prog["id"], "version_no": 1})
+    sem = a.post("semesters", {"program_version": v1["id"], "semester_no": 1, "label": "Semestre 1", "level": l1})
+    ue = a.post("units", {"curriculum_semester": sem["id"], "code": "UE1", "title": "Fondamentaux", "order_no": 1})
+    course = a.post("courses", {"code": "ALGO", "name": "Algorithmique", "is_active": True})
+    cc = a.post("curriculum-courses", {"unit": ue["id"], "course": course["id"]})
+    for code, minutes in (("CM", 1200), ("TD", 900)):
+        a.post("requirements", {"curriculum_course": cc["id"], "modality": mods[code], "required_minutes": minutes})
+    a.post(f"program-versions/{v1['id']}/publish", {}, ok=200)
+    # publiée : figée ; une copie en brouillon reprend tout
+    v2 = a.post(f"program-versions/{v1['id']}/copy", {}, ok=201)
+    assert v2["version_no"] == 2 and v2["status"] == "draft" and a.get("requirements", limit=50)["count"] == 4
+    cohort = a.post("cohorts", {"owner_node": root, "academic_year": year, "program_version": v1["id"], "level": l1, "code": "INF1", "label": "Informatique 1", "estimated_size": 60})
+    for i in (1, 2):
+        a.post("atomic-groups", {"cohort": cohort["id"], "code": f"INF1-{i}", "size_estimate": 30})
+    off = a.post("offerings", {"cohort_id": cohort["id"], "curriculum_semester_id": sem["id"], "academic_term_id": term})
+    r = a.post(f"offerings/{off['id']}/demands", {"period": period, "whole_cohort": [mods["CM"]]}, ok=200)
+    assert r == {"created": 3, "skipped": 0}  # un CM en promotion entière, deux TD par groupe
+    assert a.post(f"offerings/{off['id']}/demands", {"period": period, "whole_cohort": [mods["CM"]]}, ok=200) == {"created": 0, "skipped": 3}
+    ds = a.get("demands", planning_period=period)["results"]
+    assert sorted((d["required_minutes"], len(d["groups"])) for d in ds) == [(900, 1), (900, 1), (1200, 1)] and all(d["status"] == "ready" for d in ds)
+
+
 def test_reprise_apres_panne(platform, monkeypatch):
     from control import provisioning
     from control.models import ProvisioningJob, TenantDatabase

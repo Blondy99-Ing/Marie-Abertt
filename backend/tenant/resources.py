@@ -159,6 +159,8 @@ class ListCreate(Collection):
                 continue
             if k not in fields:
                 raise Problem(422, "invalid", f"Filtre inconnu : {k}.")
+            if fields[k].get_internal_type() == "BooleanField" and v.lower() in ("true", "false"):
+                v = v.lower() == "true"  # ?is_root=true, comme les clients HTTP l'écrivent
             try:
                 qs = qs.filter(**{k: None if v == "null" else v})
             except (ValidationError, ValueError):
@@ -186,7 +188,9 @@ class ListCreate(Collection):
         extra = stamp(self.res, request)
         if self.res.model is M.CurriculumTermOffering:
             # niveau, maquette et année viennent de la promotion ; la base vérifie la cohérence avec le semestre et la période
-            c = s.validated_data["cohort"]
+            c = M.Cohort.objects.filter(id=s.validated_data["cohort_id"]).first()
+            if c is None:
+                raise Problem(422, "invalid", "Promotion inconnue.")
             extra |= {"program_version_id": c.program_version_id, "level_id": c.level_id, "academic_year_id": c.academic_year_id}
         if self.res.model is M.OrganizationNode:
             if s.validated_data.get("parent") is None:

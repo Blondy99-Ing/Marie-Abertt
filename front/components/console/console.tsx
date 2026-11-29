@@ -4,7 +4,8 @@
 
 import { Building2, CircleAlert, Copy, ExternalLink, GraduationCap, LogOut, Mail, Pause, Play, Plus, RefreshCw, RotateCcw, Search, ShieldCheck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Kpi, Modal, PageHeader, Select, inputClass, type Tone } from "@/components/ui";
+import { Badge, Button, Callout, Card, CardHeader, Checkbox, EmptyState, Field, Kpi, Modal, PageHeader, Select, inputClass, type Tone } from "@/components/ui";
+import { createdSummary } from "@/components/live/organisation";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { logout, useSession } from "@/lib/session";
@@ -50,7 +51,8 @@ const STEP: Record<string, string> = {
   identity: "Organisation Keycloak",
   activate: "Activation",
 };
-const ZONES = ["Africa/Douala", "Africa/Lagos", "Africa/Abidjan", "Africa/Dakar", "Africa/Kinshasa", "Europe/Paris", "UTC"];
+// tous les fuseaux connus du navigateur ; quelques-uns en secours
+const ZONES: string[] = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : ["Africa/Douala", "Africa/Lagos", "Africa/Abidjan", "Europe/Paris", "UTC"];
 
 const busy = (t: Tenant) => t.status === "pending" || t.status === "provisioning" || t.job?.state === "running" || t.job?.state === "queued";
 
@@ -301,6 +303,11 @@ function Detail({ t, onChanged, onClose }: { t: Tenant; onChanged: () => void; o
               Rétablir
             </Button>
           )}
+          {t.status === "ready" && (
+            <Button icon={Plus} disabled={act.busy} onClick={() => act.run(async () => { const r = await api<{ created: Record<string, number> }>(`tenants/${t.id}/apply-defaults`, "POST", {}); showToast(createdSummary(r.created)); onChanged(); })}>
+              Règles par défaut
+            </Button>
+          )}
           {(t.status === "ready" || t.status === "suspended") && (
             <Button icon={ShieldCheck} disabled={act.busy} onClick={() => run("sync-identity", "Organisation Keycloak à jour.")}>
               Resynchroniser Keycloak
@@ -414,6 +421,8 @@ function Create({ onClose, onCreated }: { onClose: () => void; onCreated: (t: Te
   // une clé par formulaire : renvoyer après une coupure ne crée pas un second établissement
   const [key] = useState(() => `console-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const [made, setMade] = useState<Tenant | null>(null);
+  const [defaults, setDefaults] = useState(true);
+  const [applied, setApplied] = useState<string | null>(null);
   const act = useAction();
   const id = touched ? slug : slugify(name);
   const slugError = id && !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(id) ? "Lettres minuscules, chiffres et tirets ; ni au début ni à la fin." : "";
@@ -421,6 +430,18 @@ function Create({ onClose, onCreated }: { onClose: () => void; onCreated: (t: Te
   const live = useApi<Tenant>(made && busy(made) ? `tenants/${made.id}` : null);
   const { reload } = live;
   const state = live.data ?? made;
+  // règles par défaut dès que l'établissement est prêt (une seule fois)
+  useEffect(() => {
+    if (!made || !defaults || applied !== null || state?.status !== "ready") return;
+    let live = true;
+    api<{ created: Record<string, number> }>(`tenants/${made.id}/apply-defaults`, "POST", {}).then(
+      (r) => live && setApplied(createdSummary(r.created)),
+      () => live && setApplied("Les règles par défaut n'ont pas pu être appliquées : relancez-les depuis la fiche."),
+    );
+    return () => {
+      live = false;
+    };
+  }, [made, defaults, applied, state?.status]);
   useEffect(() => {
     if (!made || !state || !busy(state)) return;
     const t = setInterval(reload, 1500);
@@ -470,6 +491,7 @@ function Create({ onClose, onCreated }: { onClose: () => void; onCreated: (t: Te
               Étape {STEP[state.job?.step ?? ""] ?? state.job?.step}. Reprenez-la depuis la fiche de l&apos;établissement.
             </Callout>
           )}
+          {defaults && state.status === "ready" && <p className="text-[13px] text-muted">{applied ?? "Application des règles par défaut…"}</p>}
           {made.admin_invitation && <InvitationLink t={made} email={made.admin_invitation.email} token={made.admin_invitation.token} days={made.admin_invitation.expires_in_days} />}
         </div>
       ) : (
@@ -498,6 +520,7 @@ function Create({ onClose, onCreated }: { onClose: () => void; onCreated: (t: Te
               ))}
             </Select>
           </Field>
+          <Checkbox label="Règles par défaut classiques (modifiables ensuite)" checked={defaults} onChange={setDefaults} />
           <Field label="Courriel de l'administrateur" htmlFor="ta" required>
             <input id="ta" type="email" autoComplete="off" className={inputClass} value={email} onChange={(e) => setEmail(e.target.value)} />
           </Field>

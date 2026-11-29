@@ -84,6 +84,19 @@ class Settings(TenantView):
         return Response(self.out())
 
 
+class Defaults(TenantView):
+    """Règles par défaut classiques : n'ajoute que ce qui manque, rien n'est écrasé."""
+
+    def post(self, request):
+        from zoneinfo import ZoneInfo
+        from django.utils import timezone as dj_tz
+        from .templates import apply_classic
+        self.access.require("organization.manage")
+        made = apply_classic(dj_tz.now().astimezone(ZoneInfo(current().timezone)).date())
+        audit(request, "defaults", "settings", None, created=made)
+        return Response({"created": made})
+
+
 class Invitations(TenantView):
     def get(self, request):
         self.access.require_any("users.manage")
