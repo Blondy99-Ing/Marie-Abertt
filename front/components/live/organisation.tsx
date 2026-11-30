@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Building, ChevronRight, FolderTree, GitBranch, Palette, Plus, Save } from "lucide-react";
+import { Archive, Building, ChevronRight, FolderTree, GitBranch, Palette, Plus, Save, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Kpi, Modal, PageHeader, Select, inputClass } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -15,10 +15,10 @@ interface NodeType { id: string; code: string; label: string; category: string; 
 interface Rule { id: string; parent_type: string; child_type: string; allowed: boolean }
 interface OrgNode { id: string; parent: string | null; node_type: string; code: string; name: string; description: string | null; is_root: boolean; row_version: number; archived_at: string | null }
 
-/** Types permis sous un parent : s'il existe des règles pour son type, seules celles autorisées. */
+/** Arbre libre : seule une interdiction explicite retire un type sous ce parent. */
 function allowedTypes(types: NodeType[], rules: Rule[], parentType: string) {
-  const own = rules.filter((r) => r.parent_type === parentType);
-  return types.filter((t) => t.is_active && (own.length === 0 || own.some((r) => r.child_type === t.id && r.allowed)));
+  const denied = new Set(rules.filter((r) => r.parent_type === parentType && !r.allowed).map((r) => r.child_type));
+  return types.filter((t) => t.is_active && !denied.has(t.id));
 }
 
 export function LiveOrganisation() {
@@ -27,6 +27,7 @@ export function LiveOrganisation() {
   const nodes = useApi<OrgNode[]>("nodes", true);
   const types = useApi<NodeType[]>("node-types", true);
   const rules = useApi<Rule[]>("type-rules", true);
+  const defaults = useAction();
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [picked, setPicked] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
@@ -63,8 +64,19 @@ export function LiveOrganisation() {
   const active = all.filter((n) => !n.archived_at);
   return (
     <div className="mx-auto max-w-[1300px] space-y-5">
-      <PageHeader icon={FolderTree} title="Organisation" subtitle="Campus, départements, filières : la structure qui délimite les droits et les campagnes de planification." />
+      <PageHeader icon={FolderTree} title="Organisation" subtitle="Construisez librement votre université : écoles, facultés, campus, départements et niveaux personnalisés, sans profondeur imposée." />
       {(nodes.error || types.error) && <Failure error={(nodes.error ?? types.error)!} retry={reload} />}
+      <Callout tone="blue" icon={Sparkles} title="Une arborescence qui s'adapte à votre établissement">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p>Plusieurs écoles, facultés ou campus peuvent coexister au même niveau. Chaque entité peut recevoir autant de sous-entités que nécessaire.</p>
+          {manage && (types.data ?? []).filter((t) => t.is_active).length < 6 && (
+            <Button size="sm" variant="soft" icon={Sparkles} disabled={defaults.busy} onClick={() => defaults.run(async () => {
+              const r = await api<{ created: Record<string, number> }>("settings/defaults", "POST", {});
+              showToast(createdSummary(r.created)); reload();
+            })}>{defaults.busy ? "Préparation…" : "Ajouter les types courants"}</Button>
+          )}
+        </div>
+      </Callout>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         <Kpi icon={FolderTree} tone="blue" value={String(Math.max(0, active.length - 1))} label="Entités sous l'établissement" />
         <Kpi icon={GitBranch} tone="violet" value={String(new Set(active.map((n) => n.node_type)).size)} label="Types utilisés" />
@@ -76,25 +88,25 @@ export function LiveOrganisation() {
             <CardHeader icon={FolderTree} title="Arborescence" right={<label className="flex items-center gap-2 text-[13px] text-muted"><input type="checkbox" className="size-4" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />Archivées</label>} />
             <ul className="p-3">{tree(root, 0)}</ul>
           </Card>
-          {current && <NodePanel key={current.id + current.row_version} n={current} all={all} types={types.data ?? []} rules={rules.data ?? []} manage={manage} typeOf={typeOf} onChanged={reload} onCreated={(id, parent) => { setOpen((p) => new Set(p).add(parent)); setPicked(id); reload(); }} />}
+          {current && <NodePanel key={current.id + current.row_version} n={current} all={all} types={types.data ?? []} rules={rules.data ?? []} manage={manage} typeOf={typeOf} onChanged={reload} onCreated={(id, parent, stay) => { setOpen((p) => new Set(p).add(parent)); setPicked(stay ? parent : id); reload(); }} />}
         </div>
       )}
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <RefTable title="Types d'entités" subtitle="Campus, département, filière… ou vos propres niveaux d'organisation." icon={FolderTree} path="node-types" manage={manage}
           cols={[{ key: "label", label: "Libellé", required: true }, { key: "code", label: "Code", required: true, width: 110 }, { key: "category", label: "Nature", type: "select", required: true, initial: "academic", options: [{ value: "administrative", label: "Administrative" }, { value: "academic", label: "Pédagogique" }, { value: "mixed", label: "Mixte" }] }, { key: "is_active", label: "Actif", type: "bool", initial: true, width: 70 }]} />
-        <RefTable title="Règles d'imbrication" subtitle="Quel type peut contenir quel type. Sans règle pour un parent, tout est permis." icon={GitBranch} path="type-rules" manage={manage}
-          cols={[{ key: "parent_type", label: "Parent", type: "select", required: true, options: (types.data ?? []).map((t) => ({ value: t.id, label: t.label })) }, { key: "child_type", label: "Peut contenir", type: "select", required: true, options: (types.data ?? []).map((t) => ({ value: t.id, label: t.label })) }, { key: "allowed", label: "Permis", type: "bool", initial: true, width: 80 }]} />
+        <RefTable title="Exceptions d'imbrication" subtitle="Tout est permis par défaut. Ajoutez uniquement les relations que vous souhaitez interdire explicitement." icon={GitBranch} path="type-rules" manage={manage}
+          cols={[{ key: "parent_type", label: "Type parent", type: "select", required: true, options: (types.data ?? []).map((t) => ({ value: t.id, label: t.label })) }, { key: "child_type", label: "Type enfant", type: "select", required: true, options: (types.data ?? []).map((t) => ({ value: t.id, label: t.label })) }, { key: "allowed", label: "Autorisé", type: "bool", initial: false, width: 80 }]} />
       </div>
     </div>
   );
 }
 
-function NodePanel({ n, all, types, rules, manage, typeOf, onChanged, onCreated }: { n: OrgNode; all: OrgNode[]; types: NodeType[]; rules: Rule[]; manage: boolean; typeOf: (n: OrgNode) => string; onChanged: () => void; onCreated: (id: string, parent: string) => void }) {
+function NodePanel({ n, all, types, rules, manage, typeOf, onChanged, onCreated }: { n: OrgNode; all: OrgNode[]; types: NodeType[]; rules: Rule[]; manage: boolean; typeOf: (n: OrgNode) => string; onChanged: () => void; onCreated: (id: string, parent: string, stay: boolean) => void }) {
   const act = useAction();
   const [name, setName] = useState(n.name);
   const [code, setCode] = useState(n.code);
   const [description, setDescription] = useState(n.description ?? "");
-  const [child, setChild] = useState(false);
+  const [child, setChild] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
   const childTypes = allowedTypes(types, rules, n.node_type);
   const activeKids = all.filter((x) => x.parent === n.id && !x.archived_at);
@@ -113,39 +125,49 @@ function NodePanel({ n, all, types, rules, manage, typeOf, onChanged, onCreated 
         {manage && !n.archived_at && (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" icon={Save} disabled={act.busy || !dirty || !name.trim() || !code.trim()} onClick={() => act.run(async () => { await api(`nodes/${n.id}`, "PATCH", { name: name.trim(), code: code.trim(), description: description.trim() || null, row_version: n.row_version }); showToast("Entité enregistrée."); onChanged(); })}>Enregistrer</Button>
-            <Button size="sm" variant="soft" icon={Plus} disabled={childTypes.length === 0} onClick={() => setChild(true)}>Ajouter une sous-entité</Button>
+            <Button size="sm" variant="soft" icon={Plus} disabled={childTypes.length === 0} onClick={() => setChild(childTypes[0]?.id ?? "")}>Ajouter une sous-entité</Button>
             {!n.is_root && <Button size="sm" icon={GitBranch} onClick={() => setMoving(true)}>Déplacer</Button>}
             {!n.is_root && <Button size="sm" variant="danger" icon={Archive} disabled={act.busy || activeKids.length > 0} onClick={() => act.run(async () => { await api(`nodes/${n.id}/archive`, "POST", { row_version: n.row_version }); showToast("Entité archivée."); onChanged(); })}>Archiver</Button>}
           </div>
         )}
         {manage && !n.is_root && activeKids.length > 0 && <p className="text-[12px] text-muted">Pour archiver, archivez d&apos;abord ses {activeKids.length} sous-entités.</p>}
         {childTypes.length === 0 && manage && <p className="text-[12px] text-muted">Aucun type de sous-entité n&apos;est permis sous un « {typeOf(n)} ».</p>}
+        {manage && !n.archived_at && childTypes.length > 0 && (
+          <div>
+            <p className="mb-2 text-[12px] font-semibold text-muted">Ajout rapide sous « {n.name} »</p>
+            <div className="flex flex-wrap gap-1.5">{childTypes.slice(0, 8).map((t) => <button key={t.id} type="button" onClick={() => setChild(t.id)} className="cursor-pointer rounded-full border border-line bg-white px-3 py-1.5 text-[12px] font-semibold text-ink hover:border-brand-200 hover:bg-brand-50"><Plus className="mr-1 inline size-3" />{t.label}</button>)}</div>
+          </div>
+        )}
         <section className="border-t border-line pt-4">
           <h3 className="mb-2 text-sm font-bold text-ink">Sous-entités ({activeKids.length})</h3>
           {activeKids.length === 0 ? <p className="text-sm text-muted">Aucune.</p> : <ul className="flex flex-wrap gap-1.5">{activeKids.map((k) => <li key={k.id}><Badge tone="blue">{k.name}</Badge></li>)}</ul>}
         </section>
       </div>
-      {child && <AddChild parent={n} types={childTypes} onClose={() => setChild(false)} onDone={(id) => { setChild(false); onCreated(id, n.id); }} />}
+      {child !== null && <AddChild parent={n} types={childTypes} initialType={child} onClose={() => setChild(null)} onDone={(id, again) => { if (!again) setChild(null); onCreated(id, n.id, again); }} />}
       {moving && <Move n={n} all={all} types={types} rules={rules} onClose={() => setMoving(false)} onDone={() => { setMoving(false); onChanged(); }} />}
     </Card>
   );
 }
 
-function AddChild({ parent, types, onClose, onDone }: { parent: OrgNode; types: NodeType[]; onClose: () => void; onDone: (id: string) => void }) {
+function AddChild({ parent, types, initialType, onClose, onDone }: { parent: OrgNode; types: NodeType[]; initialType: string; onClose: () => void; onDone: (id: string, again: boolean) => void }) {
   const act = useAction();
-  const [type, setType] = useState(types[0]?.id ?? "");
+  const [type, setType] = useState(initialType || types[0]?.id || "");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
+  const [again, setAgain] = useState(false);
   return (
     <Modal open onClose={onClose} size="sm" title={`Ajouter sous ${parent.name}`}
       footer={<><Button onClick={onClose}>Annuler</Button><Button variant="primary" disabled={act.busy || !type || !code.trim() || !name.trim()} onClick={() => act.run(async () => {
         const r = await api<OrgNode>("nodes", "POST", { parent: parent.id, node_type: type, code: code.trim(), name: name.trim() });
-        showToast("Entité créée."); onDone(r.id);
+        showToast("Entité créée.");
+        if (again) { setCode(""); setName(""); }
+        onDone(r.id, again);
       })}>Créer</Button></>}>
       <div className="space-y-4">
-        <Field label="Type" htmlFor="ct"><Select id="ct" value={type} onChange={(e) => setType(e.target.value)}>{types.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</Select></Field>
+        <Field label="Type d'entité" htmlFor="ct" hint="Tous les types actifs sont proposés : l'arbre n'impose aucun niveau."><Select id="ct" value={type} onChange={(e) => setType(e.target.value)}>{types.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</Select></Field>
         <Field label="Code" htmlFor="cc" required><input id="cc" className={inputClass} maxLength={80} value={code} onChange={(e) => setCode(e.target.value)} /></Field>
         <Field label="Nom" htmlFor="cn" required><input id="cn" className={inputClass} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <label className="flex cursor-pointer items-start gap-2 rounded-lg bg-brand-50 px-3 py-2 text-[13px] text-ink"><input type="checkbox" className="mt-0.5 size-4" checked={again} onChange={(e) => setAgain(e.target.checked)} /><span><strong className="block">Créer plusieurs entités au même niveau</strong><span className="text-muted">Le formulaire reste ouvert sous « {parent.name} » après chaque création.</span></span></label>
       </div>
     </Modal>
   );

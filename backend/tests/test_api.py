@@ -412,6 +412,27 @@ def test_arbre(world):
     assert ad.get("audit-events", action="create")["count"] > 0
 
 
+def test_arbre_libre_types_mixtes_et_fratries(world):
+    """Écoles, facultés et campus peuvent coexister ; plusieurs frères du même type sont permis."""
+    ad = world["admin"]
+    ad.post("settings/defaults", {}, ok=200)
+    types = {x["code"]: x for x in ad.get("node-types")["results"]}
+    root = next(n for n in ad.get("nodes")["results"] if n["is_root"])
+
+    ens = ad.post("nodes", {"parent": root["id"], "node_type": types["ecole"]["id"], "code": "ENSPD", "name": "ENSPD"})
+    ad.post("nodes", {"parent": root["id"], "node_type": types["ecole"]["id"], "code": "ESSEC", "name": "ESSEC"})
+    fs = ad.post("nodes", {"parent": root["id"], "node_type": types["faculte"]["id"], "code": "FS", "name": "Faculté des Sciences"})
+    ad.post("nodes", {"parent": root["id"], "node_type": types["campus"]["id"], "code": "CDLA", "name": "Campus de Douala"})
+    ad.post("nodes", {"parent": ens["id"], "node_type": types["departement"]["id"], "code": "DGI", "name": "Génie informatique"})
+    ad.post("nodes", {"parent": fs["id"], "node_type": types["departement"]["id"], "code": "DIN", "name": "Informatique"})
+
+    # Une règle positive n'agit pas comme une liste blanche ; seule une interdiction explicite bloque.
+    ad.post("type-rules", {"parent_type": types["ecole"]["id"], "child_type": types["departement"]["id"], "allowed": True})
+    ad.post("nodes", {"parent": ens["id"], "node_type": types["filiere"]["id"], "code": "GL", "name": "Génie logiciel"})
+    ad.post("type-rules", {"parent_type": types["faculte"]["id"], "child_type": types["campus"]["id"], "allowed": False})
+    assert ad.post("nodes", {"parent": fs["id"], "node_type": types["campus"]["id"], "code": "X", "name": "Interdit"}, ok=422)["code"] == "type_rule"
+
+
 def test_salles_et_enseignants(world):
     ad = world["admin"]
     fl, rt = ad.get("floors")["results"][0]["id"], ad.get("room-types", code="TP")["results"][0]["id"]

@@ -10,9 +10,17 @@ from .models import (
     OrganizationNodeType, OrganizationTypeRule, PlanningPeriod, RoomType, TeachingModality, TenantSettings,
 )
 
-NODE_TYPES = [("campus", "Campus", "administrative"), ("departement", "Département", "academic"), ("filiere", "Filière", "academic")]
-# parent -> enfants permis (le type racine « groupe » accueille campus et départements)
-NODE_RULES = {"groupe": ["campus", "departement"], "campus": ["departement"], "departement": ["filiere"]}
+NODE_TYPES = [
+    ("campus", "Campus", "administrative"),
+    ("ecole", "École", "mixed"),
+    ("faculte", "Faculté", "mixed"),
+    ("institut", "Institut", "mixed"),
+    ("departement", "Département", "academic"),
+    ("filiere", "Filière", "academic"),
+    ("centre", "Centre", "mixed"),
+]
+# L'arbre est volontairement libre. Une interdiction ciblée peut être ajoutée dans l'interface.
+NODE_RULES: dict[str, list[str]] = {}
 MODALITIES = [("CM", "Cours magistral", True), ("TD", "Travaux dirigés", True), ("TP", "Travaux pratiques", True)]
 ROOM_TYPES = [("AMPHI", "Amphithéâtre"), ("SALLE", "Salle de cours"), ("LABO", "Laboratoire"), ("INFO", "Salle informatique")]
 EQUIPMENT = [("VIDEO", "Vidéoprojecteur"), ("PC", "Postes informatiques"), ("TABLEAU", "Tableau numérique")]

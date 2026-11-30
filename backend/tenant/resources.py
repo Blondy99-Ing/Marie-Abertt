@@ -264,11 +264,14 @@ def check_row_version(node, request) -> None:
 
 
 def check_type(parent, node_type) -> None:
-    """Dès qu'une règle existe pour le type du parent, seules les relations permises passent."""
-    rules = M.OrganizationTypeRule.objects.filter(parent_type_id=parent.node_type_id)
+    """Arbre libre par défaut ; seule une interdiction explicite bloque une relation.
+
+    Une liste blanche rendait toute nouvelle forme d'université dépendante du code ou d'une
+    matrice exhaustive. Les règles servent désormais de garde-fous ciblés, jamais de modèle imposé.
+    """
     if parent.archived_at:
         raise Problem(422, "archived", "Le parent est archivé.")
-    if rules.exists() and not rules.filter(child_type=node_type, allowed=True).exists():
+    if M.OrganizationTypeRule.objects.filter(parent_type_id=parent.node_type_id, child_type=node_type, allowed=False).exists():
         raise Problem(422, "type_rule", "Ce type n'est pas permis sous ce parent.")
 
 
