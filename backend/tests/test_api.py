@@ -62,14 +62,25 @@ def test_console_etablissements(platform, monkeypatch):
     assert platform.post(f"tenants/{t['id']}/sync-identity", {}, ok=409)["code"] == "identity_disabled"
 
 
-def test_identite_de_l_etablissement(world):
+def test_identite_de_l_etablissement(world, tmp_path, monkeypatch):
+    from django.conf import settings
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    monkeypatch.setattr(settings, "BRANDING_MEDIA_ROOT", str(tmp_path))
     a = world["admin"]
     s = a.get("settings")
     assert s["slug"] == "marie-albert" and s["timezone"]
-    r = a.call("patch", "settings", {"name": "Groupe Marie-Albert Douala", "logo": "/logos/marie-albert.svg", "login_background": "/campus.jpg", "primary_color": "#1D5CE5", "accent_color": None}, 200)
+    image = SimpleUploadedFile("identite.png", b"\x89PNG\r\n\x1a\ncontenu", content_type="image/png")
+    uploaded = a.post("branding/upload", {"kind": "logos", "file": image}, ok=201, fmt="multipart")
+    assert uploaded["url"].startswith("/api/v1/branding/assets/logos/")
+    assert len(list((tmp_path / "marie-albert" / "logos").glob("*.png"))) == 1
+    served = a.c.get(uploaded["url"], HTTP_HOST=world["host"])
+    assert served.status_code == 200 and served["Content-Type"] == "image/png"
+    assert b"".join(served.streaming_content).startswith(b"\x89PNG")
+    r = a.call("patch", "settings", {"name": "Groupe Marie-Albert Douala", "logo": uploaded["url"], "login_background": "/campus.jpg", "primary_color": "#1D5CE5", "accent_color": None}, 200)
     assert r["name"] == "Groupe Marie-Albert Douala" and r["primary_color"] == "#1d5ce5"
     brand = Api(world["host"]).get("branding")
-    assert brand["name"] == "Groupe Marie-Albert Douala" and brand["logo"] == "/logos/marie-albert.svg" and brand["login_background"] == "/campus.jpg"
+    assert brand["name"] == "Groupe Marie-Albert Douala" and brand["logo"] == uploaded["url"] and brand["login_background"] == "/campus.jpg"
     a.call("patch", "settings", {"primary_color": "bleu"}, 400)
     world["other"].get("settings")  # chaque établissement lit le sien
     a.call("patch", "settings", {"name": "Groupe Marie-Albert"}, 200)

@@ -1,13 +1,18 @@
 """Invitations, adhésions, droits. Personne n'accorde plus que ce qu'il détient."""
 import hashlib
+import re
+import uuid
+from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from django.utils import timezone
+from django.http import FileResponse
 from rest_framework import permissions, serializers
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from control import auth, keycloak_admin, provisioning
 from control.errors import Problem
@@ -103,6 +108,57 @@ class Defaults(TenantView):
         made = apply_classic(dj_tz.now().astimezone(ZoneInfo(current().timezone)).date())
         audit(request, "defaults", "settings", None, created=made)
         return Response({"created": made})
+
+
+ASSET_TYPES = {
+    "image/png": ("png", b"\x89PNG\r\n\x1a\n"),
+    "image/jpeg": ("jpg", b"\xff\xd8\xff"),
+    "image/webp": ("webp", b"RIFF"),
+}
+
+
+class BrandingUpload(TenantView):
+    """Dépose un média dans un répertoire isolé par établissement et par usage."""
+
+    def post(self, request):
+        self.access.require("organization.manage")
+        kind = str(request.data.get("kind", ""))
+        upload = request.FILES.get("file")
+        if kind not in {"logos", "connexion"}:
+            raise Problem(422, "invalid", "Usage de média inconnu.")
+        if upload is None:
+            raise Problem(422, "invalid", "Choisissez une image.")
+        if upload.size > 5 * 1024 * 1024:
+            raise Problem(413, "too_large", "L'image ne doit pas dépasser 5 Mo.")
+        media = ASSET_TYPES.get(upload.content_type)
+        head = upload.read(16)
+        upload.seek(0)
+        if media is None or not head.startswith(media[1]) or (media[0] == "webp" and head[8:12] != b"WEBP"):
+            raise Problem(415, "image", "Utilisez une image PNG, JPEG ou WebP valide.")
+        folder = Path(settings.BRANDING_MEDIA_ROOT) / current().slug / kind
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"{uuid.uuid4().hex}.{media[0]}"
+        target = folder / name
+        with target.open("wb") as out:
+            for chunk in upload.chunks():
+                out.write(chunk)
+        audit(request, "upload", "branding", None, kind=kind, file=name, size=upload.size)
+        return Response({"url": f"/api/v1/branding/assets/{kind}/{name}"}, status=201)
+
+
+class BrandingAsset(APIView):
+    authentication_classes, permission_classes = [], [permissions.AllowAny]
+
+    def get(self, request, kind, name):
+        if kind not in {"logos", "connexion"} or not re.fullmatch(r"[0-9a-f]{32}\.(png|jpg|webp)", name):
+            raise Problem(404, "not_found", "Image inconnue.")
+        path = Path(settings.BRANDING_MEDIA_ROOT) / current().slug / kind / name
+        if not path.is_file():
+            raise Problem(404, "not_found", "Image inconnue.")
+        response = FileResponse(path.open("rb"), content_type={"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}[path.suffix[1:]])
+        response["Cache-Control"] = "public, max-age=31536000, immutable"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
 
 class Invitations(TenantView):

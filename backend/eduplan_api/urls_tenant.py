@@ -16,6 +16,8 @@ api = [
     path("settings/defaults", users.Defaults.as_view()),
     path("me/availability", operations.MyAvailability.as_view()),
     path("branding", control.Branding.as_view()),
+    path("branding/upload", users.BrandingUpload.as_view()),
+    path("branding/assets/<str:kind>/<str:name>", users.BrandingAsset.as_view()),
     path("invitations", users.Invitations.as_view()),
     path("members", users.Members.as_view()),
     path("members/<uuid:user>/revoke", users.Revoke.as_view()),

@@ -83,7 +83,7 @@ services:
   api:
     image: eduplan-backend
     environment: *api-env
-    volumes: [secrets:/secrets]
+    volumes: [secrets:/secrets, branding_media:/media/branding]
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
     depends_on: {migrate: {condition: service_completed_successfully}, redis: {condition: service_healthy}, keycloak-bootstrap: {condition: service_completed_successfully}}
     healthcheck: {test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"], interval: 5s, timeout: 4s, retries: 20}
@@ -132,3 +132,4 @@ volumes:
   dbdata:
   keycloak_data:
   secrets:
+  branding_media:

@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- le logo d'établissement peut venir de son propre domaine. */
 
-import { Archive, Building, ChevronRight, FolderTree, GitBranch, Palette, Plus, Save, Sparkles } from "lucide-react";
+import { Archive, Building, ChevronRight, FolderTree, GitBranch, Palette, Plus, RotateCcw, Save, Sparkles, Upload } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Kpi, Modal, PageHeader, Select, inputClass } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -220,15 +220,20 @@ function IdentityForm({ s, manage, onSaved }: { s: Settings; manage: boolean; on
   const [primary, setPrimary] = useState(s.primary_color ?? "#1d5ce5");
   const [accent, setAccent] = useState(s.accent_color ?? "#0f1b3d");
   const dirty = name.trim() !== s.name || logo.trim() !== (s.logo ?? "") || background.trim() !== (s.login_background ?? "") || primary !== (s.primary_color ?? "#1d5ce5") || accent !== (s.accent_color ?? "#0f1b3d");
+  const upload = (file: File, kind: "logos" | "connexion", done: (url: string) => void) => act.run(async () => {
+    const form = new FormData();
+    form.append("kind", kind);
+    form.append("file", file);
+    const result = await api<{ url: string }>("branding/upload", "POST", form);
+    done(result.url);
+    showToast("Image importée. Enregistrez pour l'appliquer.");
+  });
   return (
     <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_320px]">
       <Card className="space-y-4 p-5">
         <Field label="Nom affiché" htmlFor="in" required><input id="in" className={inputClass} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={!manage} /></Field>
-        <Field label="Logo (adresse HTTPS ou chemin /...)" htmlFor="il"><input id="il" className={inputClass} maxLength={512} placeholder="https://…/logo.png" value={logo} onChange={(e) => setLogo(e.target.value)} disabled={!manage} /></Field>
-        <div className="space-y-2">
-          <Field label="Image de connexion (adresse HTTPS ou chemin /...)" htmlFor="ib"><input id="ib" className={inputClass} maxLength={512} placeholder="Image EduPlan par défaut" value={background} onChange={(e) => setBackground(e.target.value)} disabled={!manage} /></Field>
-          {manage && <Button type="button" variant="ghost" onClick={() => setBackground("")} disabled={!background}>Revenir à l&apos;image EduPlan par défaut</Button>}
-        </div>
+        <MediaPicker label="Logo de l'établissement" value={logo} disabled={!manage || act.busy} onPick={(file) => void upload(file, "logos", setLogo)} onReset={() => setLogo("")} resetLabel="Retirer le logo personnalisé" />
+        <MediaPicker label="Image d'arrière-plan de la connexion" value={background} disabled={!manage || act.busy} onPick={(file) => void upload(file, "connexion", setBackground)} onReset={() => setBackground("")} resetLabel="Revenir à l'image EduPlan par défaut" />
         <div className="grid grid-cols-2 gap-3">
           <Field label="Couleur principale" htmlFor="ip"><input id="ip" type="color" className="h-11 w-full cursor-pointer rounded-lg border border-line bg-white p-1" value={primary} onChange={(e) => setPrimary(e.target.value)} disabled={!manage} /></Field>
           <Field label="Couleur d'accent" htmlFor="ia"><input id="ia" type="color" className="h-11 w-full cursor-pointer rounded-lg border border-line bg-white p-1" value={accent} onChange={(e) => setAccent(e.target.value)} disabled={!manage} /></Field>
@@ -261,6 +266,22 @@ function IdentityForm({ s, manage, onSaved }: { s: Settings; manage: boolean; on
           <p className="text-[12px] text-white/80">Aperçu de l&apos;écran de connexion</p>
         </div>
       </Card>
+    </div>
+  );
+}
+
+function MediaPicker({ label, value, disabled, onPick, onReset, resetLabel }: { label: string; value: string; disabled: boolean; onPick: (file: File) => void; onReset: () => void; resetLabel: string }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-semibold text-ink">{label}</p>
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-brand-200 bg-brand-50/40 p-3">
+        <label className={cn("inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-line bg-white px-4 text-sm font-semibold text-ink shadow-sm", disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:border-brand-200 hover:bg-brand-50")}>
+          <Upload className="size-4" /> Choisir une image
+          <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={disabled} onChange={(e) => { const file = e.target.files?.[0]; if (file) onPick(file); e.currentTarget.value = ""; }} />
+        </label>
+        {value && <Button type="button" size="sm" variant="ghost" icon={RotateCcw} onClick={onReset} disabled={disabled}>{resetLabel}</Button>}
+        <span className="w-full text-[12px] text-muted">PNG, JPEG ou WebP · 5 Mo maximum. Le fichier est classé automatiquement.</span>
+      </div>
     </div>
   );
 }

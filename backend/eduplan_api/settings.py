@@ -44,6 +44,7 @@ DATABASES = {"default": {**DB, "NAME": os.environ.get("POSTGRES_DB", "eduplan_co
 DATABASE_ROUTERS = ["control.tenancy.TenantRouter"]
 TENANT_DB_PREFIX = os.environ.get("EDUPLAN_TENANT_DB_PREFIX", "eduplan_t_")
 SECRETS_DIR = os.environ.get("EDUPLAN_SECRETS_DIR", "/secrets")
+BRANDING_MEDIA_ROOT = os.environ.get("EDUPLAN_BRANDING_MEDIA_ROOT", "/media/branding")
 SCHEMA_RELEASE = "4.2"
 
 REST_FRAMEWORK = {
