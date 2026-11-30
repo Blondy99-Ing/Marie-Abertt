@@ -44,7 +44,7 @@
       "publicClient": true,
       "protocol": "openid-connect",
       "standardFlowEnabled": true,
-      "directAccessGrantsEnabled": false,
+      "directAccessGrantsEnabled": true,
       "serviceAccountsEnabled": false,
       "redirectUris": ["http://marie-albert.localhost:3200/*", "http://atelier.localhost:3200/*", "http://localhost:3000/*"],
       "webOrigins": ["+"],

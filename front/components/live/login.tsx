@@ -1,32 +1,59 @@
 "use client";
 
-import { GraduationCap, KeyRound, LogIn, ShieldCheck, TriangleAlert } from "lucide-react";
+import Image from "next/image";
+import { BarChart3, Building2, CalendarDays, Eye, EyeOff, GraduationCap, Headphones, LockKeyhole, LogIn, Mail, Network, ShieldCheck, TriangleAlert, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { Button, Field, inputClass } from "@/components/ui";
 import { ApiError } from "@/lib/api";
-import { accept, login, loginWithKeycloak, useSession } from "@/lib/session";
+import { accept, login, useSession } from "@/lib/session";
 
 function Frame({ title, text, children }: { title: string; text: string; children: ReactNode }) {
   const { brand } = useSession();
   return (
-    <main className="grid min-h-dvh place-items-center bg-surface px-4 py-10">
-      <div className="w-full max-w-md rounded-2xl border border-line bg-white p-7 shadow-card">
-        <div className="flex items-center gap-3">
-          <span className="inline-flex size-11 items-center justify-center rounded-xl bg-brand-600 text-white">
-            <GraduationCap aria-hidden className="size-6" />
-          </span>
-          <div>
-            <p className="text-lg font-extrabold leading-tight text-ink">{brand}</p>
-            <p className="text-xs text-muted">EduPlan</p>
+    <main className="relative grid min-h-dvh overflow-hidden bg-[#f5f2ff] lg:grid-cols-[1.08fr_.92fr]">
+      <section className="relative hidden min-h-dvh overflow-hidden bg-[radial-gradient(circle_at_78%_42%,#6955ee_0,#253e91_38%,#10275e_75%,#091a43_100%)] p-10 text-white lg:flex lg:flex-col xl:p-16" aria-label="Présentation EduPlan">
+        <div className="absolute -left-28 top-52 size-80 rounded-full bg-sky-400/30 blur-3xl" />
+        <div className="absolute -right-32 -top-24 size-96 rounded-full bg-violet-500/35 blur-3xl" />
+        <p className="relative flex items-center gap-4 text-sm font-bold tracking-[.12em] text-white/85 xl:text-base"><span className="h-0.5 w-12 bg-violet-300" /> PLATEFORME DE GESTION DES ÉTABLISSEMENTS</p>
+        <h1 className="relative mt-5 max-w-3xl text-4xl font-black leading-[1.04] xl:text-6xl">Gérez l’ensemble de votre <span className="bg-gradient-to-r from-violet-300 to-fuchsia-300 bg-clip-text text-transparent">institution académique</span></h1>
+        <p className="relative mt-5 max-w-2xl text-base leading-7 text-white/80 xl:text-lg">Planification académique, emplois du temps, organisation, campus, enseignants et analyses — tout dans une seule plateforme.</p>
+
+        <div className="relative mt-12 flex flex-1 items-center justify-center">
+          <div className="relative w-[76%] rounded-[22px] border-[7px] border-[#152552] bg-[#152552] p-1 shadow-[0_35px_90px_rgba(3,10,38,.55)] xl:w-[72%]">
+            <Image src="/maquettes/propositions.webp" alt="Aperçu du tableau de bord EduPlan" width={1672} height={941} priority className="h-auto w-full rounded-xl" />
+            <div className="absolute -bottom-8 left-1/2 h-9 w-40 -translate-x-1/2 rounded-b-xl bg-[#101d45]" />
           </div>
+          <Feature className="-left-1 top-[9%]" icon={Building2} label="Campus, bâtiments & salles" />
+          <Feature className="left-[14%] -top-2" icon={CalendarDays} label="Emplois du temps" />
+          <Feature className="right-[8%] -top-7" icon={Network} label="Organisation hiérarchique" />
+          <Feature className="-right-1 top-[38%]" icon={Users} label="Étudiants & enseignants" />
+          <Feature className="right-[5%] bottom-[7%]" icon={BarChart3} label="Analyses & rapports" />
         </div>
-        <h1 className="mt-6 text-xl font-extrabold text-ink">{title}</h1>
-        <p className="mt-1 text-sm text-muted">{text}</p>
-        {children}
-      </div>
+      </section>
+
+      <section className="relative grid min-h-dvh place-items-center px-5 py-10 sm:px-10 lg:px-14">
+        <div className="absolute -right-24 -top-24 size-72 rounded-full bg-violet-200/60 blur-2xl" />
+        <div className="relative w-full max-w-xl rounded-[30px] border border-white/80 bg-white/95 p-7 shadow-[0_30px_80px_rgba(50,35,115,.16)] sm:p-11 xl:p-14">
+          <div className="flex flex-col items-center text-center">
+            <span className="flex items-center gap-3 text-3xl font-black tracking-tight text-[#11183a] sm:text-4xl">
+              <GraduationCap aria-hidden className="size-12 fill-violet-600 text-violet-700" /> Edu<span className="text-violet-600">Plan</span>
+            </span>
+            <span className="mt-3 rounded-full bg-violet-50 px-4 py-1.5 text-xs font-semibold text-violet-700 sm:text-sm">Gestion intégrale des institutions académiques</span>
+          </div>
+          <h2 className="mt-9 text-3xl font-black text-ink sm:text-4xl">{title}</h2>
+          <p className="mt-2 text-base leading-6 text-muted">{text}</p>
+          <p className="sr-only">Espace : {brand}</p>
+          {children}
+          <div className="mt-7 flex items-center justify-center gap-2 text-xs font-medium text-muted"><ShieldCheck className="size-4 text-emerald-600" /> Identité sécurisée par Keycloak, sans redirection</div>
+        </div>
+      </section>
     </main>
   );
+}
+
+function Feature({ icon: Icon, label, className }: { icon: typeof CalendarDays; label: string; className: string }) {
+  return <div className={`absolute hidden w-32 rounded-2xl border border-white/25 bg-white/95 px-3 py-4 text-center text-xs font-extrabold text-[#17214b] shadow-xl xl:block ${className}`}><Icon className="mx-auto mb-2 size-7 text-violet-600" />{label}</div>;
 }
 
 function Problem({ text }: { text: string }) {
@@ -38,43 +65,10 @@ function Problem({ text }: { text: string }) {
 }
 
 export function Login() {
-  const { mode, problem, console: platform } = useSession();
-  const [busy, setBusy] = useState(false);
-  const [local, setLocal] = useState(false);
-  if (mode === "local") return <PasswordLogin />;
+  const { problem, console: platform } = useSession();
   return (
-    <Frame title="Connexion" text={platform ? "Réservé aux administrateurs de la plateforme." : "Utilisez le compte fourni par votre établissement."}>
-      <div className="mt-5 space-y-4">
-        {problem && <Problem text={problem} />}
-        <Button
-          variant="primary"
-          icon={LogIn}
-          className="w-full"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            await loginWithKeycloak();
-          }}
-        >
-          {busy ? "Redirection…" : problem ? "Se connecter avec un autre compte" : "Se connecter"}
-        </Button>
-        <p className="flex items-center justify-center gap-1.5 text-xs text-muted">
-          <ShieldCheck aria-hidden className="size-4 text-emerald-600" /> Connexion sécurisée par Keycloak
-        </p>
-        {mode === "hybrid" && !local && (
-          <button type="button" className="mx-auto flex cursor-pointer items-center gap-1.5 text-[13px] font-semibold text-brand-600 hover:underline" onClick={() => setLocal(true)}>
-            <KeyRound aria-hidden className="size-4" /> Utiliser un mot de passe EduPlan
-          </button>
-        )}
-      </div>
-      {mode === "hybrid" && local && <PasswordForm />}
-    </Frame>
-  );
-}
-
-function PasswordLogin() {
-  return (
-    <Frame title="Connexion" text="Utilisez le compte de votre établissement.">
+    <Frame title="Connexion" text={platform ? "Accédez à la console d’administration de la plateforme." : "Accédez à votre espace EduPlan pour gérer votre établissement."}>
+      {problem && <div className="mt-5"><Problem text={problem} /></div>}
       <PasswordForm />
     </Frame>
   );
@@ -85,6 +79,7 @@ function PasswordForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [visible, setVisible] = useState(false);
   return (
     <>
       <form
@@ -101,16 +96,18 @@ function PasswordForm() {
           }
         }}
       >
-        <Field label="Courriel" htmlFor="email" required>
-          <input id="email" type="email" autoComplete="username" required className={inputClass} value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Field label="Adresse e-mail" htmlFor="email" required>
+          <div className="relative"><Mail className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" /><input id="email" type="email" autoComplete="username" required placeholder="Entrez votre adresse e-mail" className={`${inputClass} pl-10`} value={email} onChange={(e) => setEmail(e.target.value)} /></div>
         </Field>
         <Field label="Mot de passe" htmlFor="password" required>
-          <input id="password" type="password" autoComplete="current-password" required className={inputClass} value={password} onChange={(e) => setPassword(e.target.value)} />
+          <div className="relative"><LockKeyhole className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" /><input id="password" type={visible ? "text" : "password"} autoComplete="current-password" required placeholder="Entrez votre mot de passe" className={`${inputClass} px-10`} value={password} onChange={(e) => setPassword(e.target.value)} /><button type="button" aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"} onClick={() => setVisible(!visible)} className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-muted hover:bg-violet-50 hover:text-violet-700">{visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div>
         </Field>
         {error && <Problem text={error} />}
-        <Button type="submit" variant="primary" icon={LogIn} className="w-full" disabled={busy}>
+        <Button type="submit" variant="primary" icon={LogIn} className="min-h-12 w-full border-0 bg-gradient-to-r from-violet-600 to-violet-800 text-base shadow-lg shadow-violet-200 hover:from-violet-700 hover:to-violet-900" disabled={busy}>
           {busy ? "Connexion…" : "Se connecter"}
         </Button>
+        <div className="flex items-center gap-3 pt-2 text-sm text-muted"><span className="h-px flex-1 bg-line" />ou<span className="h-px flex-1 bg-line" /></div>
+        <div className="flex items-center gap-3 rounded-xl bg-violet-50/80 px-4 py-3 text-sm"><span className="grid size-9 shrink-0 place-items-center rounded-full bg-white text-violet-700"><Headphones className="size-5" /></span><span><strong className="block text-ink">Besoin d’aide ?</strong><span className="text-xs">Contactez l’administrateur de votre établissement.</span></span></div>
       </form>
     </>
   );

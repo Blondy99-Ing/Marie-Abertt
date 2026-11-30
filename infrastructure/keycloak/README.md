@@ -1,6 +1,6 @@
 # Identité EduPlan avec Keycloak
 
-Le realm `eduplan` est importé automatiquement au premier démarrage. L'inscription publique est désactivée et le client web utilise Authorization Code + PKCE.
+Le realm `eduplan` est importé automatiquement au premier démarrage. L'inscription publique est désactivée. Le formulaire EduPlan utilise l'accès direct Keycloak derrière l'API : aucune redirection vers l'interface Keycloak et aucun secret client dans le navigateur.
 
 ## Choix configurables
 
@@ -41,11 +41,40 @@ Le compte de service `eduplan-control` (client confidentiel) fait ces opération
 ## Comment le front s'en sert
 
 - Le front lit `GET /api/v1/auth/config` (mode, émetteur, client, organisation de l'adresse) : un seul export statique sert tous les établissements, sans variable de construction.
-- Connexion par redirection (code + PKCE), scope `organization:<slug>` : le jeton ne porte que l'organisation de l'adresse visitée.
+- Le formulaire envoie le courriel et le mot de passe à `POST /api/v1/auth/login`. L'API les échange immédiatement contre des jetons Keycloak avec le scope `organization:<slug>` de l'adresse visitée ; elle ne les enregistre pas.
 - Jeton gardé dans l'onglet (`sessionStorage`) et renouvelé par le jeton de rafraîchissement quand l'API répond 401.
-- Déconnexion : session EduPlan et session Keycloak fermées.
-- `hybrid` : bouton Keycloak, et lien « Utiliser un mot de passe EduPlan » pour les comptes pas encore migrés. `keycloak` : bouton seul. `local` : formulaire seul.
+- Déconnexion : les jetons de l'onglet sont supprimés.
+- `hybrid` tente Keycloak, puis le mot de passe EduPlan pour un compte pas encore migré. `keycloak` accepte uniquement Keycloak. `local` conserve les jetons EduPlan.
 - Le navigateur ne parle qu'au front ; `/api/v1` est relayé vers l'API en gardant l'hôte. Plus de CORS.
+
+## Tester avec Postman
+
+Connexion à l'établissement Marie-Albert :
+
+```http
+POST http://marie-albert.localhost:8000/api/v1/auth/login
+Content-Type: application/json
+
+{"email":"admin@eduplan.local","password":"<mot-de-passe>"}
+```
+
+La réponse contient les noms OAuth standards `access_token`, `refresh_token`, `token_type`, `expires_in`, ainsi que les alias `access` et `refresh` utilisés par le front. Pour appeler une API, choisir **Bearer Token** dans Postman et coller `access_token` :
+
+```http
+GET http://marie-albert.localhost:8000/api/v1/me
+Authorization: Bearer <access_token>
+```
+
+Renouvellement :
+
+```http
+POST http://marie-albert.localhost:8000/api/v1/auth/refresh
+Content-Type: application/json
+
+{"refresh_token":"<refresh_token>"}
+```
+
+La console utilise les mêmes routes sous `http://control.localhost:8000/control/v1/`. Ne jamais placer un mot de passe réel dans une collection Postman versionnée : utiliser les variables d'environnement Postman.
 
 Pour la production, remplacer `start-dev` par `start`, définir `KC_HOSTNAME=https://auth.eduplan.cm`, terminer TLS au proxy et placer les secrets dans un coffre.
 
@@ -67,7 +96,7 @@ Le mode `local` reste disponible comme retour arrière contrôlé tant que la mi
 
 ## Limites
 
-- Les invitations EduPlan (`/invitation`) créent encore un mot de passe local : en mode `keycloak`, il faut aussi créer le compte dans Keycloak avec la même adresse vérifiée.
+- Le grant mot de passe répond au besoin d'une connexion sans redirection et simplifie Postman, mais ne permet pas les parcours Keycloak interactifs tels que l'authentification multifacteur ou une fédération nécessitant une page externe. Une évolution vers un BFF avec cookie HttpOnly sera préférable avant d'activer ces fonctions.
 - Aucune synchronisation des comptes : l'adhésion et les droits restent dans EduPlan, l'identité dans Keycloak, reliées par l'adresse vérifiée.
 - `start-dev` et HTTP : développement seulement.
 - La fermeture définitive d'un établissement n'est pas dans la console : elle suit une procédure humaine (export, conservation légale).

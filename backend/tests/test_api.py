@@ -305,6 +305,27 @@ def test_configuration_authentification_et_claims_keycloak(world, monkeypatch):
         auth.keycloak_user({**claims, "email_verified": False}, str(world["marie-albert"]["id"]))
 
 
+def test_connexion_keycloak_directe_sans_redirection(world, monkeypatch):
+    from django.conf import settings
+    from control import keycloak_admin
+
+    monkeypatch.setattr(settings, "AUTH_MODE", "keycloak")
+    seen = {}
+
+    def password_tokens(email, password, organization):
+        seen.update(email=email, password=password, organization=organization)
+        return {"access": "access-kc", "refresh": "refresh-kc", "access_token": "access-kc",
+                "refresh_token": "refresh-kc", "token_type": "Bearer", "expires_in": 1800}
+
+    monkeypatch.setattr(keycloak_admin, "password_tokens", password_tokens)
+    monkeypatch.setattr(keycloak_admin, "refresh_tokens", lambda token: {"access": "access-2", "refresh": token})
+    a = Api(world["host"])
+    got = a.post("auth/login", {"email": "admin@marie-albert.test", "password": "Secret-2026!"}, ok=200)
+    assert got["access_token"] == got["access"] == "access-kc"
+    assert seen == {"email": "admin@marie-albert.test", "password": "Secret-2026!", "organization": "marie-albert"}
+    assert a.post("auth/refresh", {"refresh_token": "refresh-kc"}, ok=200) == {"access": "access-2", "refresh": "refresh-kc"}
+
+
 def test_limite_de_tentatives(world, monkeypatch):
     from control.views import LoginThrottle
     monkeypatch.setattr(LoginThrottle, "get_rate", lambda self: "3/min")

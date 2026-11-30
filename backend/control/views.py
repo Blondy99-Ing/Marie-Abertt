@@ -37,10 +37,20 @@ class Login(APIView):
     authentication_classes, permission_classes, throttle_classes = [], [permissions.AllowAny], [LoginThrottle, LoginIpThrottle]
 
     def post(self, request):
-        if settings.AUTH_MODE == "keycloak":
-            raise Problem(410, "external_auth", "La connexion est gérée par Keycloak.")
         s = Credentials(data=request.data)
         s.is_valid(raise_exception=True)
+        if settings.AUTH_MODE in {"hybrid", "keycloak"}:
+            try:
+                return Response(keycloak_admin.password_tokens(
+                    s.validated_data["email"], s.validated_data["password"],
+                    request.tenant.slug if request.tenant else None,
+                ))
+            except keycloak_admin.KeycloakCredentialsError:
+                if settings.AUTH_MODE == "keycloak":
+                    raise Problem(401, "authentication_failed", "Identifiants incorrects.")
+                # Migration : les comptes encore locaux continuent de fonctionner en mode hybride.
+            except keycloak_admin.KeycloakError as e:
+                raise Problem(503, "identity_unavailable", "Le service d'identité est temporairement indisponible.") from e
         aud = auth.audience(request)
         return Response(auth.tokens(auth.login(s.validated_data["email"], s.validated_data["password"], aud), aud))
 
@@ -49,10 +59,17 @@ class Refresh(APIView):
     authentication_classes, permission_classes = [], [permissions.AllowAny]
 
     def post(self, request):
-        if settings.AUTH_MODE == "keycloak":
-            raise Problem(410, "external_auth", "Le renouvellement est géré par Keycloak.")
+        refresh = str(request.data.get("refresh") or request.data.get("refresh_token") or "")
+        if settings.AUTH_MODE in {"hybrid", "keycloak"}:
+            try:
+                return Response(keycloak_admin.refresh_tokens(refresh))
+            except keycloak_admin.KeycloakCredentialsError:
+                if settings.AUTH_MODE == "keycloak":
+                    raise Problem(401, "authentication_failed", "Jeton invalide ou expiré.")
+            except keycloak_admin.KeycloakError as e:
+                raise Problem(503, "identity_unavailable", "Le service d'identité est temporairement indisponible.") from e
         aud = auth.audience(request)
-        return Response(auth.tokens(auth.user_from(str(request.data.get("refresh", "")), aud, "refresh"), aud))
+        return Response(auth.tokens(auth.user_from(refresh, aud, "refresh"), aud))
 
 
 class AuthConfig(APIView):

@@ -7,9 +7,8 @@
  */
 
 import { useSyncExternalStore } from "react";
-import type { UserManager } from "oidc-client-ts";
 import { ApiError, api, loadTokens, setBase, setTokens, setExternal, whenLost } from "./api";
-import { finishSignIn, isCallback, keycloak, startSignIn, type AuthConfig } from "./auth";
+import type { AuthConfig } from "./auth";
 
 export interface Me {
   id: string;
@@ -34,7 +33,6 @@ export interface Session {
 }
 
 const START: Session = { status: "loading", brand: "EduPlan", me: null, mode: "local", problem: null, console: false };
-let oidc: UserManager | null = null;
 let state = START;
 const listeners = new Set<() => void>();
 
@@ -73,24 +71,6 @@ async function controlHost(): Promise<boolean> {
   }
 }
 
-/** Branche le jeton Keycloak sur les appels à l'API. */
-function plugKeycloak(m: UserManager) {
-  setExternal({
-    token: async () => {
-      const u = await m.getUser();
-      return u && !u.expired ? u.access_token : null;
-    },
-    renew: async () => {
-      try {
-        // le jeton de rafraîchissement suffit, sans iframe ni redirection
-        return Boolean(await m.signinSilent());
-      } catch {
-        return false;
-      }
-    },
-  });
-}
-
 export async function initSession() {
   whenLost(() => set({ status: "anonymous", me: null }));
   try {
@@ -112,40 +92,15 @@ export async function initSession() {
     /* API antérieure à Keycloak : mot de passe EduPlan */
   }
   set({ mode: cfg.mode });
-  oidc = keycloak(cfg);
-  if (oidc) {
-    if (isCallback()) {
-      try {
-        const back = await finishSignIn(oidc);
-        window.history.replaceState(null, "", back);
-        window.location.replace(back);
-        return;
-      } catch {
-        set({ problem: "La connexion n'a pas abouti. Recommencez." });
-      }
-    }
-    const u = await oidc.getUser();
-    if (u) {
-      plugKeycloak(oidc);
-      try {
-        return await enter();
-      } catch (e) {
-        await oidc.removeUser();
-        setExternal(null);
-        return set({ status: "anonymous", problem: e instanceof ApiError && e.status === 401 ? e.message : "Connexion impossible pour le moment." });
-      }
-    }
-  }
-  if (cfg.mode === "keycloak" || !loadTokens()) return set({ status: "anonymous" });
+  // Le formulaire intégré reçoit des jetons Keycloak via l'API EduPlan. Il n'y a donc ni
+  // redirection OIDC, ni session externe à restaurer : le renouvellement passe par auth/refresh.
+  setExternal(null);
+  if (!loadTokens()) return set({ status: "anonymous" });
   try {
     await enter();
   } catch {
     set({ status: "anonymous" });
   }
-}
-
-export async function loginWithKeycloak() {
-  if (oidc) await startSignIn(oidc, Boolean(state.problem));
 }
 
 export async function login(email: string, password: string) {
@@ -155,8 +110,6 @@ export async function login(email: string, password: string) {
 
 export async function accept(token: string, password: string) {
   const r = await api<{ access: string; refresh: string; auth_mode?: AuthConfig["mode"] }>("auth/accept", "POST", { token, password }, false);
-  // mode keycloak : le compte vient d'être créé dans Keycloak avec ce mot de passe, on s'y connecte
-  if (r.auth_mode === "keycloak" && oidc) return loginWithKeycloak();
   setTokens(r);
   await enter();
 }
@@ -164,10 +117,7 @@ export async function accept(token: string, password: string) {
 export async function logout() {
   setTokens(null);
   set({ status: "anonymous", me: null, problem: null });
-  const u = oidc ? await oidc.getUser() : null;
   setExternal(null);
-  // ferme aussi la session Keycloak, sinon « Se connecter » reconnecterait sans rien demander
-  if (oidc && u) await oidc.signoutRedirect({ id_token_hint: u.id_token });
 }
 
 export function can(me: Me | null, perm: string): boolean {

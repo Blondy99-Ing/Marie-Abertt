@@ -58,6 +58,9 @@ fi
 # On complète la liste sans rien retirer : la console y ajoute l'adresse de chaque établissement créé.
 if [ -n "${EDUPLAN_WEB_URLS:-}" ]; then
   id=$("$KCADM" get clients -r "$KEYCLOAK_REALM" -q clientId=eduplan-web --fields id --format csv --noquotes)
+  # Le formulaire EduPlan et Postman utilisent le grant password sur ce client public.
+  # Aucun secret applicatif n'est donc distribué au navigateur.
+  "$KCADM" update "clients/$id" -r "$KEYCLOAK_REALM" -s directAccessGrantsEnabled=true
   current=$("$KCADM" get "clients/$id" -r "$KEYCLOAK_REALM" --fields redirectUris | grep -o '"[^"]*"' | grep -v '^"redirectUris"$' || true)
   uris="$current"
   IFS=',' read -ra urls <<<"$EDUPLAN_WEB_URLS"

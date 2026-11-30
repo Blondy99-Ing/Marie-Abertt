@@ -142,6 +142,14 @@ class AcceptInvitation(TenantView):
         # même identité côté Keycloak : la personne se connecte ensuite par l'un ou l'autre selon le mode
         identity = keycloak_admin.safely("invitation", keycloak_admin.ensure_member, current().slug, user.email_normalized, password)
         aud = auth.audience(request)
+        if settings.AUTH_MODE == "keycloak":
+            if not identity:
+                raise Problem(503, "identity_unavailable", "Le compte est créé, mais le service d'identité n'a pas terminé sa synchronisation.")
+            try:
+                return Response({**keycloak_admin.password_tokens(user.email_normalized, password, current().slug),
+                                 "identity_synced": True, "auth_mode": settings.AUTH_MODE}, status=201)
+            except keycloak_admin.KeycloakError as e:
+                raise Problem(503, "identity_unavailable", "Le compte est créé, mais la connexion n'est pas encore disponible.") from e
         return Response({**auth.tokens(user, aud), "identity_synced": identity, "auth_mode": settings.AUTH_MODE}, status=201)
 
 

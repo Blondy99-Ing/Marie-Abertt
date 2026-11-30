@@ -12,7 +12,7 @@ emplois du temps, puis exploitation quotidienne.
 |---|---|
 | http://localhost:3200 | **Démonstration** : tout est simulé dans le navigateur, sans serveur |
 | http://control.localhost:3200 | **Console** de la plateforme : établissements (création, suivi, invitation, suspension) |
-| http://marie-albert.localhost:3200 | **Connecté** : données et droits de l'API, connexion Keycloak (ou mot de passe EduPlan en mode `hybrid`) |
+| http://marie-albert.localhost:3200 | **Connecté** : données et droits de l'API, formulaire direct adossé à Keycloak (ou mot de passe EduPlan en repli `hybrid`) |
 
 Au chargement, l'application demande `/api/v1/branding`, puis `/api/v1/auth/config` pour le mode de connexion (voir `infrastructure/keycloak/README.md`). Hôte connu : connecté. Hôte inconnu : démonstration. API muette (panne) : message d'indisponibilité, jamais de données fictives.
 

@@ -20,6 +20,66 @@ class KeycloakError(Exception):
     pass
 
 
+class KeycloakCredentialsError(KeycloakError):
+    """Identifiants ou jeton de rafraîchissement refusés, sans divulguer le motif Keycloak."""
+
+
+def password_tokens(email: str, password: str, organization: str | None = None) -> dict:
+    """Échange direct des identifiants contre des jetons Keycloak.
+
+    Le mot de passe traverse uniquement l'API EduPlan et n'est jamais conservé. Le client web
+    reste public : aucun secret d'application n'est envoyé au navigateur ou à Postman.
+    """
+    scope = "openid profile email"
+    if organization:
+        # Keycloak Organizations sélectionne une organisation précise via ce scope dynamique.
+        scope += f" organization:{organization}"
+    form = {
+        "grant_type": "password",
+        "client_id": settings.KEYCLOAK_WEB_CLIENT_ID,
+        "username": email,
+        "password": password,
+        "scope": scope,
+    }
+    if organization:
+        form["organization"] = organization
+    return _user_tokens(form)
+
+
+def refresh_tokens(refresh_token: str) -> dict:
+    return _user_tokens({
+        "grant_type": "refresh_token",
+        "client_id": settings.KEYCLOAK_WEB_CLIENT_ID,
+        "refresh_token": refresh_token,
+    })
+
+
+def _user_tokens(form: dict) -> dict:
+    public_host = urllib.parse.urlparse(settings.KEYCLOAK_PUBLIC_ISSUER).netloc
+    status, body, _ = _http(
+        "POST",
+        f"{settings.KEYCLOAK_ISSUER}/protocol/openid-connect/token",
+        form,
+        {"Host": public_host} if public_host else None,
+        form=True,
+    )
+    if status in (400, 401):
+        raise KeycloakCredentialsError("Identifiants incorrects.")
+    if status != 200 or not body:
+        raise KeycloakError(f"échange de jeton refusé ({status})")
+    # Alias courts conservés pour le frontend ; noms OAuth standards pratiques dans Postman.
+    return {
+        "access": body["access_token"],
+        "refresh": body.get("refresh_token", ""),
+        "access_token": body["access_token"],
+        "refresh_token": body.get("refresh_token", ""),
+        "token_type": body.get("token_type", "Bearer"),
+        "expires_in": body.get("expires_in", 0),
+        "refresh_expires_in": body.get("refresh_expires_in", 0),
+        "scope": body.get("scope", ""),
+    }
+
+
 def enabled() -> bool:
     return settings.AUTH_MODE != "local" and bool(settings.KEYCLOAK_CONTROL_CLIENT_SECRET)
 
