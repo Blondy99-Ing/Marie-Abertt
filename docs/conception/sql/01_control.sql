@@ -33,6 +33,7 @@ CREATE TABLE tenant_branding (
   tenant_id uuid PRIMARY KEY,
   display_name varchar(200) NOT NULL,
   logo_asset_key varchar(512),
+  login_background_asset_key varchar(512),
   primary_color char(7),
   accent_color char(7),
   theme_version integer NOT NULL DEFAULT 1,

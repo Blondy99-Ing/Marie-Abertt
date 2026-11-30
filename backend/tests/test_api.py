@@ -106,6 +106,28 @@ def test_regles_par_defaut(platform):
     assert next(m for m in a.get("modalities")["results"] if m["code"] == "CM")["name"] == "Cours en amphi"
 
 
+def test_profils_scolaires_reutilisables(world):
+    """Un profil cible plusieurs cursus et chaque créneau limite librement ses modalités."""
+    a = world["admin"]
+    root = a.get("nodes", is_root="true")["results"][0]["id"]
+    cm = a.get("modalities", q="CM")["results"][0]
+    tpe = a.post("modalities", {"code": "TPE", "name": "Travaux personnels encadrés", "requires_room": False})
+    master = a.post("programs", {"owner_node": root, "code": "MP", "name": "Master professionnel"})
+    ingenieur = a.post("programs", {"owner_node": root, "code": "ING", "name": "Cycle ingénieur"})
+    profile = a.post("calendars", {"scope_node": root, "name": "Rythme intensif", "valid_from": "2026-09-01", "timezone": "Africa/Douala", "priority": 10, "programs": [master["id"], ingenieur["id"]]})
+    assert set(profile["programs"]) == {master["id"], ingenieur["id"]}
+    slot = a.post("calendar-slots", {"policy": profile["id"], "weekday": 6, "start_time": "08:00", "end_time": "12:00", "slot_kind": "teaching", "label": "Projet", "modalities": [cm["id"], tpe["id"]]})
+    assert set(slot["modalities"]) == {cm["id"], tpe["id"]}
+    a.call("patch", f"calendar-slots/{slot['id']}", {"modalities": [tpe["id"]]}, 200)
+    assert a.get(f"calendar-slots/{slot['id']}")["modalities"] == [tpe["id"]]
+    # Le fixture est partagé avec les tests du moteur : ne pas modifier son calendrier effectif.
+    a.call("delete", f"calendar-slots/{slot['id']}", ok=204)
+    a.call("delete", f"calendars/{profile['id']}", ok=204)
+    a.call("delete", f"programs/{master['id']}", ok=204)
+    a.call("delete", f"programs/{ingenieur['id']}", ok=204)
+    a.call("delete", f"modalities/{tpe['id']}", ok=204)
+
+
 def test_cursus_vers_besoins(platform):
     """De la maquette aux besoins : formation, semestre, matières et volumes, ouverture, génération rejouable."""
     t = platform.post("tenants", {"name": "Cursus", "slug": "cursus", "admin_email": "a@cursus.test", "idempotency_key": "cursus"}, ok=202)
@@ -845,7 +867,7 @@ def test_toutes_les_routes_exigent_une_connexion(world):
     a, n = Api(world["host"]), 0
     for p in urls_tenant.api:
         route = str(p.pattern)
-        if route in open_routes:
+        if route in open_routes or route.startswith("branding/assets/"):
             continue
         path = re.sub(r"<[a-z]+:(\w+)>", lambda m: "x" if m[1] == "action" else u, route)
         for method in ("get", "post", "patch", "delete"):

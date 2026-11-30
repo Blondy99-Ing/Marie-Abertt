@@ -571,6 +571,14 @@ slot_kind varchar(16) {teaching,break,closed} : Nature
 label varchar(80)? : Libellé
 ! CHECK (end_time > start_time) : plage dans la journée
 u policy_id, weekday, start_time : plage identifiée
+# calendar_policy_programs : Programmes utilisant un profil horaire réutilisable.
+policy_id uuid ->calendar_policies cascade : Profil horaire
+program_id uuid ->programs cascade : Programme concerné
+! PRIMARY KEY (policy_id, program_id) : sans doublon
+# calendar_time_slot_modalities : Modalités autorisées sur un créneau ; vide signifie toutes.
+slot_id uuid ->calendar_time_slots cascade : Créneau
+modality_id uuid ->teaching_modalities cascade : Modalité autorisée
+! PRIMARY KEY (slot_id, modality_id) : sans doublon
 # calendar_exceptions : Jours fériés, vacances, fermetures, ouvertures.
 id uuid pk : Exception
 policy_id uuid ->calendar_policies cascade : Règle

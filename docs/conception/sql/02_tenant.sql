@@ -596,6 +596,18 @@ CREATE TABLE calendar_time_slots (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- Programmes utilisant un profil horaire réutilisable.
+CREATE TABLE calendar_policy_programs (
+  policy_id uuid NOT NULL,
+  program_id uuid NOT NULL,
+  PRIMARY KEY (policy_id, program_id)
+);
+-- Modalités autorisées sur un créneau ; vide signifie toutes.
+CREATE TABLE calendar_time_slot_modalities (
+  slot_id uuid NOT NULL,
+  modality_id uuid NOT NULL,
+  PRIMARY KEY (slot_id, modality_id)
+);
 -- Jours fériés, vacances, fermetures, ouvertures.
 CREATE TABLE calendar_exceptions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1027,6 +1039,10 @@ ALTER TABLE resource_blocks ADD FOREIGN KEY (resource_id) REFERENCES schedulable
 ALTER TABLE calendar_policies ADD FOREIGN KEY (scope_node_id) REFERENCES organization_nodes(id) ON DELETE RESTRICT;
 ALTER TABLE calendar_policies ADD FOREIGN KEY (site_id) REFERENCES sites(id) ON DELETE RESTRICT;
 ALTER TABLE calendar_time_slots ADD FOREIGN KEY (policy_id) REFERENCES calendar_policies(id) ON DELETE CASCADE;
+ALTER TABLE calendar_policy_programs ADD FOREIGN KEY (policy_id) REFERENCES calendar_policies(id) ON DELETE CASCADE;
+ALTER TABLE calendar_policy_programs ADD FOREIGN KEY (program_id) REFERENCES programs(id) ON DELETE CASCADE;
+ALTER TABLE calendar_time_slot_modalities ADD FOREIGN KEY (slot_id) REFERENCES calendar_time_slots(id) ON DELETE CASCADE;
+ALTER TABLE calendar_time_slot_modalities ADD FOREIGN KEY (modality_id) REFERENCES teaching_modalities(id) ON DELETE CASCADE;
 ALTER TABLE calendar_exceptions ADD FOREIGN KEY (policy_id) REFERENCES calendar_policies(id) ON DELETE CASCADE;
 ALTER TABLE planning_phases ADD FOREIGN KEY (period_id) REFERENCES planning_periods(id) ON DELETE CASCADE;
 ALTER TABLE planning_campaigns ADD FOREIGN KEY (period_id) REFERENCES planning_periods(id) ON DELETE RESTRICT;
@@ -1136,6 +1152,8 @@ CREATE INDEX ON travel_times (to_zone_id);
 CREATE INDEX ON resource_blocks USING gist (resource_id, occupied_range);
 CREATE INDEX ON calendar_policies (scope_node_id);
 CREATE INDEX ON calendar_policies (site_id);
+CREATE INDEX ON calendar_policy_programs (program_id);
+CREATE INDEX ON calendar_time_slot_modalities (modality_id);
 CREATE INDEX ON calendar_exceptions (policy_id, starts_at);
 CREATE INDEX ON planning_phases (period_id);
 CREATE INDEX ON planning_campaigns (period_id);

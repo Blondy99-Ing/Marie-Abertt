@@ -867,6 +867,28 @@ class CalendarTimeSlot(models.Model):
         db_table = "calendar_time_slots"
 
 
+class CalendarPolicyProgram(models.Model):
+    """Programmes utilisant un profil horaire réutilisable."""
+    pk = models.CompositePrimaryKey('policy_id', 'program_id')
+    policy = models.ForeignKey("CalendarPolicy", models.DO_NOTHING, db_column='policy_id', related_name='+')
+    program = models.ForeignKey("Program", models.DO_NOTHING, db_column='program_id', related_name='+')
+
+    class Meta:
+        managed = False
+        db_table = "calendar_policy_programs"
+
+
+class CalendarTimeSlotModality(models.Model):
+    """Modalités autorisées sur un créneau ; vide signifie toutes."""
+    pk = models.CompositePrimaryKey('slot_id', 'modality_id')
+    slot = models.ForeignKey("CalendarTimeSlot", models.DO_NOTHING, db_column='slot_id', related_name='+')
+    modality = models.ForeignKey("TeachingModality", models.DO_NOTHING, db_column='modality_id', related_name='+')
+
+    class Meta:
+        managed = False
+        db_table = "calendar_time_slot_modalities"
+
+
 class CalendarException(models.Model):
     """Jours fériés, vacances, fermetures, ouvertures."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)
