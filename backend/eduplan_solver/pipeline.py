@@ -296,7 +296,10 @@ def store(cur: psycopg.Cursor, inst: Instance, campaign: uuid.UUID, props: list[
         ver = uuid.uuid4()
         out.append(ver)
         cur.execute("INSERT INTO timetable_versions(id, campaign_id, version_no, label, run_id, based_on_version_id, objective_value, coverage, created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                    (ver, campaign, no, f"Proposition {LABELS.get(p.profile, p.profile)}", run, based, p.objective, Jsonb({"unplaced_minutes_per_cycle": p.unplaced, "soft": p.soft}), actor))
+                    (ver, campaign, no, f"Proposition {LABELS.get(p.profile, p.profile)}", run, based, p.objective,
+                     Jsonb({"unplaced_minutes_per_cycle": p.unplaced, "soft": p.soft,
+                            "optimality": {"status": p.status, "objective": p.objective,
+                                           "best_bound": p.best_bound, "relative_gap": p.relative_gap}}), actor))
         series, sg, sr = [], [], []
         dated: dict[str, list] = defaultdict(list)
         for x in p.sessions:

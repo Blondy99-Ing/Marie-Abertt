@@ -171,6 +171,29 @@ def test_recalcul_ne_deplace_que_le_necessaire():
     assert got["Y"] == (2, 480) and got["X"] != (1, 480) and p.soft["moved"] == 1
 
 
+def test_stabilite_est_lexicographique_devant_tout_gain_de_confort():
+    """Même un gain cumulé énorme sur les trous ne peut déplacer une séance encore faisable."""
+    # 20 groupes × 6 demi-heures de trou × poids 4 = 480, davantage que l'ancienne
+    # pénalité de déplacement (400) : l'ancienne somme pondérée préférait donc déplacer Y.
+    groups = {f"g{i}": 1 for i in range(20)}
+    all_groups = list(groups)
+    d = base(
+        groups=groups,
+        teachers=[{"id": t, "name": t, "available": [[1, "08:00", "14:00"]]} for t in ("t1", "t2", "t3")],
+        rooms=[{"id": "A", "name": "A", "capacity": 100, "type": "std"},
+               {"id": "B", "name": "B", "capacity": 100, "type": "std"}],
+        calendar={"step": 30, "windows": [[1, "08:00", "14:00"]], "weeks": 10, "cycle_weeks": 2},
+        demands=[dem("X", all_groups, "t1", 600, min_session=60, max_session=60),
+                 dem("Y", all_groups, "t2", 600, min_session=60, max_session=60)],
+        previous=[{"demand": "X", "day": 1, "start": "08:00", "duration": 60},
+                  {"demand": "Y", "day": 1, "start": "12:00", "duration": 60}],
+    )
+    _, p = run(d, time_limit=15)
+    assert {(x.demand, x.day, x.start) for x in p.sessions} == {("X", 1, 480), ("Y", 1, 720)}
+    assert p.soft["moved"] == 0
+    assert p.relative_gap == 0
+
+
 def test_verrous_contradictoires():
     inst = from_json(base(demands=[dem("X", ["g1"], "t1"), dem("Y", ["g1"], "t2")], locks=[{"demand": x, "day": 1, "start": "08:00", "duration": 120, "room": r} for x, r in (("X", "A"), ("Y", "B"))]))
     assert solve(inst, time_limit=5) is None

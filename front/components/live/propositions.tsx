@@ -59,6 +59,13 @@ export function LivePropositions() {
                 <StateBadge state={v.state} />
               </span>
               <span className="mt-1 block truncate text-[13px] text-muted">{v.label ?? "Version de travail"}</span>
+              {v.coverage?.optimality && (
+                <span className={cn("mt-0.5 block text-[12px] font-semibold", v.coverage.optimality.status === "optimal" ? "text-emerald-700" : "text-blue-700")}>
+                  {v.coverage.optimality.status === "optimal"
+                    ? "Optimalité démontrée"
+                    : `Solution valide · écart ≤ ${(v.coverage.optimality.relative_gap * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`}
+                </span>
+              )}
               {v.coverage?.soft?.moved !== undefined && (
                 <span className={cn("mt-0.5 block text-[12px] font-semibold", v.coverage.soft.moved ? "text-amber-700" : "text-emerald-700")}>
                   {v.coverage.soft.moved ? `${v.coverage.soft.moved} séance${v.coverage.soft.moved > 1 ? "s" : ""} déplacée${v.coverage.soft.moved > 1 ? "s" : ""}` : "Aucune séance déplacée"}

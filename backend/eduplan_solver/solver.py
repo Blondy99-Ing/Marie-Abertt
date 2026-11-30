@@ -16,11 +16,11 @@ from .diagnose import legal_starts, merge, pieces_of
 from .model import Instance, Proposal, Session, Window
 
 PROFILES: dict[str, dict[str, int]] = {
-    # stabilité : une séance déplacée par rapport à la version de base coûte autant que 100 créneaux de trou (25 h) :
-    # une séance publiée ne bouge que par nécessité, jamais pour un simple gain de confort
-    "equilibre": {"gaps": 4, "preferences": 4, "rooms": 1, "late": 1, "stability": 400},
-    "etudiants": {"gaps": 10, "preferences": 1, "rooms": 1, "late": 3, "stability": 400},
-    "enseignants": {"gaps": 1, "preferences": 10, "rooms": 1, "late": 1, "stability": 400},
+    # La stabilité n'est plus une pondération : elle constitue le deuxième niveau strict de
+    # l'optimisation lexicographique, après le volume et avant le confort.
+    "equilibre": {"gaps": 4, "preferences": 4, "rooms": 1, "late": 1},
+    "etudiants": {"gaps": 10, "preferences": 1, "rooms": 1, "late": 3},
+    "enseignants": {"gaps": 1, "preferences": 10, "rooms": 1, "late": 1},
 }
 
 
@@ -394,8 +394,45 @@ def warm_start(inst: Instance, md: Model, seconds: float, workers: int, seed: in
             md.m.add_hint(b, 1 if ok and rooms.get((v.demand, v.index)) == rid else 0)
 
 
+def hint_previous(inst: Instance, md: Model) -> None:
+    """Amorce le recalcul avec la version de base par appariement besoin/durée.
+
+    C'est l'équivalent d'un matching biparti très simple : chaque séance précédente est affectée
+    à une variable encore libre de même besoin et, prioritairement, de même durée. Une référence
+    devenue impossible reste un simple indice que CP-SAT peut ignorer.
+    """
+    available: dict[str, list[_Var]] = defaultdict(list)
+    for v in md.vars:
+        if not v.locked:
+            available[v.demand].append(v)
+    for p in inst.previous:
+        choices = available.get(p.demand, [])
+        if not choices:
+            continue
+        i = next((i for i, v in enumerate(choices) if v.duration == p.duration), 0)
+        v = choices.pop(i)
+        slot = md.cal.slot(p.day, p.start)
+        if slot not in v.starts:
+            continue
+        md.m.add_hint(v.present, 1)
+        md.m.add_hint(v.start, slot)
+        for day, lit in v.day.items():
+            md.m.add_hint(lit, 1 if day == p.day else 0)
+        if v.biweekly:
+            for parity, lit in v.in_week.items():
+                md.m.add_hint(lit, 1 if parity == p.parity else 0)
+        if p.room is not None:
+            for room, lit in v.rooms.items():
+                md.m.add_hint(lit, 1 if room == p.room else 0)
+
+
 def solve(inst: Instance, profile: str = "equilibre", time_limit: float = 60, workers: int = 8, seed: int = 1, log: bool = False) -> Proposal | None:
-    """Renvoie une proposition, ou None si même les séances verrouillées sont contradictoires."""
+    """Optimisation lexicographique : volume, stabilité, puis confort.
+
+    Une somme pondérée ne garantit pas la stabilité : assez de petits gains de confort pouvaient
+    autrefois justifier des dizaines de déplacements. Chaque niveau est maintenant figé avant de
+    passer au suivant, ce qui donne une priorité mathématique stricte.
+    """
     t0 = time.perf_counter()
     md = Model(inst)
     s = cp_model.CpSolver()
@@ -418,14 +455,37 @@ def solve(inst: Instance, profile: str = "equilibre", time_limit: float = 60, wo
     hint = {i: s.value(md.m.get_int_var_from_proto_index(i)) for i in range(len(md.m.proto.variables))}
     sessions = _extract(md, s)
 
-    # 2. confort, sans perdre de volume
+    # 2. stabilité, sans perdre de volume. C'est un objectif distinct : aucun gain de confort ne
+    # peut ensuite déplacer une séance supplémentaire.
     w = PROFILES[profile]
     terms = md.soft_terms()
     md.m.add(md.placed_minutes() >= placed)
     md.m.clear_hints()
-    for i, val in hint.items():
-        md.m.add_hint(md.m.get_int_var_from_proto_index(i), val)
-    md.m.minimize(sum(w[k] * t for k, t in terms.items()))
+    if inst.previous:
+        hint_previous(inst, md)
+    else:
+        for i, val in hint.items():
+            md.m.add_hint(md.m.get_int_var_from_proto_index(i), val)
+    stability_status = cp_model.OPTIMAL
+    if not isinstance(terms["stability"], int):
+        md.m.minimize(terms["stability"])
+        remaining = max(1.0, time_limit - (time.perf_counter() - t0))
+        s.parameters.max_time_in_seconds = max(1.0, remaining * 0.40)
+        stability_status = s.solve(md.m)
+        if stability_status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            best_stability = int(s.value(terms["stability"]))
+            if best_stability == 0:  # somme de booléens : zéro atteint sa borne absolue
+                stability_status = cp_model.OPTIMAL
+            md.m.add(terms["stability"] <= best_stability)
+            hint = {i: s.value(md.m.get_int_var_from_proto_index(i)) for i in range(len(md.m.proto.variables))}
+            sessions = _extract(md, s)
+            md.m.clear_hints()
+            for i, val in hint.items():
+                md.m.add_hint(md.m.get_int_var_from_proto_index(i), val)
+
+    # 3. confort à stabilité minimale fixée.
+    comfort = sum(w[k] * terms[k] for k in w)
+    md.m.minimize(comfort)
     s.parameters.max_time_in_seconds = max(1.0, time_limit - (time.perf_counter() - t0))
     st2 = s.solve(md.m)
     soft, objective = {}, 0.0
@@ -443,12 +503,15 @@ def solve(inst: Instance, profile: str = "equilibre", time_limit: float = 60, wo
     for k, x in md.impossible.items():
         want[k] += x
     unplaced = {k: want[k] - done[k] for k in want if want[k] > done[k]}
-    status = "optimal" if first_status == cp_model.OPTIMAL and st2 == cp_model.OPTIMAL else "feasible"
+    status = "optimal" if first_status == cp_model.OPTIMAL and stability_status == cp_model.OPTIMAL and st2 == cp_model.OPTIMAL else "feasible"
     if inst.previous:
         soft["moved"] = moved_sessions(inst, sessions)
         soft["base_sessions"] = len(inst.previous)
     prop = Proposal(profile, status, sessions, unplaced, soft, objective, round(time.perf_counter() - t0, 2))
     prop.placed_seconds, prop.placed_optimal = placed_at, first_status == cp_model.OPTIMAL
+    if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        prop.best_bound = float(s.best_objective_bound)
+        prop.relative_gap = abs(prop.objective - prop.best_bound) / max(1.0, abs(prop.objective))
     prop.reasons = explain(inst, prop, md, proven=first_status == cp_model.OPTIMAL) if unplaced else {}
     return prop
 

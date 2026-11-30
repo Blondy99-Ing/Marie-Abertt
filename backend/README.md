@@ -66,7 +66,9 @@ Réponse `{code, message, details}` : `401` connexion, `403` droit, `404` inconn
 
 ### Recalcul en cours d'année
 
-Un calcul part d'une version de base (`base_version`, par défaut la version publiée ; `fresh: true` pour tout recalculer). Ses séances verrouillées (la série, ou une occurrence à venir) restent en place ; les autres ne bougent que par nécessité : une séance déplacée coûte autant que 25 h de trous dans l'objectif. Chaque proposition indique `coverage.soft.moved`, le nombre de séances déplacées.
+Un calcul part d'une version de base (`base_version`, par défaut la version publiée ; `fresh: true` pour tout recalculer). Ses séances verrouillées (la série, ou une occurrence à venir) restent en place. L'optimisation est lexicographique : (1) maximiser le volume placé, (2) minimiser strictement les déplacements, puis (3) améliorer trous, préférences, salles et créneaux tardifs sans dégrader les deux premiers résultats. Une amélioration de confort ne peut donc plus provoquer une cascade de déplacements. Chaque proposition indique `coverage.soft.moved`, le nombre de séances déplacées.
+
+Le solveur amorce aussi la recherche par un appariement entre les séances antérieures et les nouvelles demandes compatibles. `coverage.optimality` expose le statut CP-SAT, la valeur de l'objectif, sa meilleure borne et l'écart relatif. `optimal` signifie que les trois niveaux sont mathématiquement prouvés ; `feasible` signifie que le planning est valide et que la recherche peut encore améliorer le confort dans la limite de temps.
 
 Absences, maintenances et fermetures déjà déclarées (`resource-blocks`) : la semaine type ne peut pas les éviter, donc chaque séance datée qui tombe dessus est déplacée dans sa semaine, au créneau libre le plus proche pour toutes ses ressources. Sans créneau, elle reste et le conflit la signale. Bilan dans `coverage.absences` (`moved`, `unresolved`).
 

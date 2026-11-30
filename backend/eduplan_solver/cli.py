@@ -39,7 +39,7 @@ def show_diag(inst: Instance) -> int:
 def show(inst: Instance, p: Proposal, group: str | None) -> None:
     errs = verify(inst, p)
     n = len(p.sessions)
-    print(f"\n{p.profile} : {p.status}, {n} séances par cycle, {p.seconds} s, score {p.objective:.0f}, {p.soft}")
+    print(f"\n{p.profile} : {p.status}, {n} séances par cycle, {p.seconds} s, score {p.objective:.0f}, borne {p.best_bound:.0f}, écart {100 * p.relative_gap:.2f} %, {p.soft}")
     print(f"  contrôle indépendant : {'aucune violation' if not errs else str(len(errs)) + ' VIOLATION(S)'}")
     for x in errs[:10]:
         print("   !", x)

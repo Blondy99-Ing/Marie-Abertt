@@ -172,6 +172,8 @@ class Proposal:
     reasons: dict[str, list[str]] = field(default_factory=dict)
     placed_seconds: float = 0.0  # fin de la première phase (volume)
     placed_optimal: bool = False  # aucun volume supplémentaire n'est possible, c'est prouvé
+    best_bound: float = 0.0  # borne mathématique du dernier objectif CP-SAT
+    relative_gap: float = 0.0  # écart relatif entre la solution et cette borne
 
 
 @dataclass

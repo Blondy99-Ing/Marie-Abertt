@@ -77,7 +77,11 @@ export interface Version {
   objective_value: number | null;
   published_at: string | null;
   /** indicateurs du calcul ; soft.moved : séances déplacées par rapport à la version de base */
-  coverage?: { soft?: { moved?: number; base_sessions?: number }; absences?: { moved: number; unresolved: number } } | null;
+  coverage?: {
+    soft?: { moved?: number; base_sessions?: number };
+    absences?: { moved: number; unresolved: number };
+    optimality?: { status: "optimal" | "feasible" | string; objective: number; best_bound: number; relative_gap: number };
+  } | null;
 }
 
 export interface Occurrence {
