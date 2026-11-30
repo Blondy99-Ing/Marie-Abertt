@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, EyeOff, GraduationCap, Headphones, LockKeyhole, LogIn, Mail, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Eye, EyeOff, Headphones, LockKeyhole, LogIn, Mail, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Button, Field, inputClass } from "@/components/ui";
@@ -11,7 +11,7 @@ function Frame({ title, text, children }: { title: string; text: string; childre
   const { brand, branding, console: platform } = useSession();
   const primary = branding.primary_color ?? "#6d35e8";
   const accent = branding.accent_color ?? "#10275e";
-  const logo = branding.logo && (/^https:\/\//i.test(branding.logo) || branding.logo.startsWith("/")) ? branding.logo : null;
+  const logo = branding.logo && (/^https:\/\//i.test(branding.logo) || branding.logo.startsWith("/")) ? branding.logo : "/logo-eduplan-default.png";
   const configuredBackground = branding.login_background && (/^https:\/\//i.test(branding.login_background) || branding.login_background.startsWith("/")) ? branding.login_background : null;
   const background = configuredBackground ?? "/login-campus-default.png";
   return (
@@ -32,12 +32,8 @@ function Frame({ title, text, children }: { title: string; text: string; childre
         <div className="absolute -right-24 -top-24 size-72 rounded-full bg-violet-200/60 blur-2xl" />
         <div className="login-card relative w-full max-w-[540px] rounded-[26px] border border-white/80 bg-white/95 p-6 shadow-[0_24px_65px_rgba(50,35,115,.16)] sm:p-8">
           <div className="flex flex-col items-center text-center">
-            {logo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={logo} alt={`Logo ${brand}`} className="max-h-20 max-w-[260px] object-contain" />
-            ) : (
-              <span className="grid size-16 place-items-center rounded-2xl text-white shadow-lg" style={{ background: primary }}><GraduationCap aria-hidden className="size-10" /></span>
-            )}
+            {/* eslint-disable-next-line @next/next/no-img-element -- logo configurable servi par l'établissement. */}
+            <img src={logo} alt={`Logo ${brand}`} className="max-h-20 max-w-[300px] object-contain" />
             <span className="login-brand mt-3 text-2xl font-black tracking-tight text-[#11183a]">{brand}</span>
             <span className="login-brand-tag mt-2 rounded-full px-4 py-1 text-xs font-semibold" style={{ color: primary, background: `${primary}12` }}>{platform ? "Administration de la plateforme" : "Espace de gestion académique"}</span>
           </div>

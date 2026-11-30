@@ -232,7 +232,7 @@ function IdentityForm({ s, manage, onSaved }: { s: Settings; manage: boolean; on
     <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_320px]">
       <Card className="space-y-4 p-5">
         <Field label="Nom affiché" htmlFor="in" required><input id="in" className={inputClass} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={!manage} /></Field>
-        <MediaPicker label="Logo de l'établissement" value={logo} disabled={!manage || act.busy} onPick={(file) => void upload(file, "logos", setLogo)} onReset={() => setLogo("")} resetLabel="Retirer le logo personnalisé" />
+        <MediaPicker label="Logo de l'établissement" value={logo} disabled={!manage || act.busy} onPick={(file) => void upload(file, "logos", setLogo)} onReset={() => setLogo("")} resetLabel="Revenir au logo EduPlan par défaut" />
         <MediaPicker label="Image d'arrière-plan de la connexion" value={background} disabled={!manage || act.busy} onPick={(file) => void upload(file, "connexion", setBackground)} onReset={() => setBackground("")} resetLabel="Revenir à l'image EduPlan par défaut" />
         <div className="grid grid-cols-2 gap-3">
           <Field label="Couleur principale" htmlFor="ip"><input id="ip" type="color" className="h-11 w-full cursor-pointer rounded-lg border border-line bg-white p-1" value={primary} onChange={(e) => setPrimary(e.target.value)} disabled={!manage} /></Field>
@@ -259,7 +259,7 @@ function IdentityForm({ s, manage, onSaved }: { s: Settings; manage: boolean; on
         <p className="border-b border-line px-5 py-3 text-[13px] font-semibold text-muted">Aperçu</p>
         <div className="relative min-h-52 space-y-3 overflow-hidden p-5" style={{ background: `linear-gradient(135deg, ${accent}d9, ${primary}80), url(${background || "/login-campus-default.png"}) center/cover` }}>
           <div className="flex items-center gap-3">
-            {logo ? <img src={logo} alt="" className="size-10 rounded-xl object-contain" /> : <span className="inline-flex size-10 items-center justify-center rounded-xl text-white" style={{ background: primary }}><Building aria-hidden className="size-5" /></span>}
+            <img src={logo || "/logo-eduplan-default.png"} alt="" className="h-12 max-w-44 object-contain" />
             <p className="font-extrabold text-white">{name || "—"}</p>
           </div>
           <button type="button" tabIndex={-1} aria-hidden className="h-10 w-full rounded-lg font-bold text-white" style={{ background: primary }}>Se connecter</button>
