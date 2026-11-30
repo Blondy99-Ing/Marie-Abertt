@@ -46,6 +46,8 @@ class Me(TenantView):
 
 class SettingsIn(serializers.Serializer):
     name = serializers.CharField(max_length=200, required=False)
+    logo = serializers.CharField(max_length=512, required=False, allow_null=True, allow_blank=True)
+    login_background = serializers.CharField(max_length=512, required=False, allow_null=True, allow_blank=True)
     primary_color = serializers.RegexField(r"^#[0-9A-Fa-f]{6}$", required=False, allow_null=True)
     accent_color = serializers.RegexField(r"^#[0-9A-Fa-f]{6}$", required=False, allow_null=True)
 
@@ -57,7 +59,9 @@ class Settings(TenantView):
         from control.models import TenantBranding
         t, b = current(), TenantBranding.objects.filter(tenant_id=current().id).first()
         s = TenantSettings.objects.first()
-        return {"slug": t.slug, "name": b.display_name if b else t.name, "primary_color": b and b.primary_color, "accent_color": b and b.accent_color,
+        return {"slug": t.slug, "name": b.display_name if b else t.name, "logo": b and b.logo_asset_key,
+                "login_background": b and b.login_background_asset_key,
+                "primary_color": b and b.primary_color, "accent_color": b and b.accent_color,
                 "timezone": s.timezone if s else t.timezone, "locale": s.locale if s else "fr"}
 
     def get(self, request):
@@ -74,6 +78,10 @@ class Settings(TenantView):
         for k in ("primary_color", "accent_color"):
             if k in d:
                 setattr(b, k, d[k].lower() if d[k] else None)
+        if "logo" in d:
+            b.logo_asset_key = d["logo"].strip() or None
+        if "login_background" in d:
+            b.login_background_asset_key = d["login_background"].strip() or None
         if d.get("name", "").strip():
             b.display_name = d["name"].strip()
             # même nom dans la console de la plateforme

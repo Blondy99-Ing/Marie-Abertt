@@ -26,6 +26,7 @@ u tenant_id | is_primary : un seul domaine principal par client
 tenant_id uuid pk ->tenants cascade : Client
 display_name varchar(200) : Marque affichée
 logo_asset_key varchar(512)? : Référence du média
+login_background_asset_key varchar(512)? : Image de fond de la page de connexion
 primary_color char(7)? : Couleur principale
 accent_color char(7)? : Couleur secondaire
 theme_version integer =1 : Invalidation du cache

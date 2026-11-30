@@ -66,9 +66,10 @@ def test_identite_de_l_etablissement(world):
     a = world["admin"]
     s = a.get("settings")
     assert s["slug"] == "marie-albert" and s["timezone"]
-    r = a.call("patch", "settings", {"name": "Groupe Marie-Albert Douala", "primary_color": "#1D5CE5", "accent_color": None}, 200)
+    r = a.call("patch", "settings", {"name": "Groupe Marie-Albert Douala", "logo": "/logos/marie-albert.svg", "login_background": "/campus.jpg", "primary_color": "#1D5CE5", "accent_color": None}, 200)
     assert r["name"] == "Groupe Marie-Albert Douala" and r["primary_color"] == "#1d5ce5"
-    assert Api(world["host"]).get("branding")["name"] == "Groupe Marie-Albert Douala"
+    brand = Api(world["host"]).get("branding")
+    assert brand["name"] == "Groupe Marie-Albert Douala" and brand["logo"] == "/logos/marie-albert.svg" and brand["login_background"] == "/campus.jpg"
     a.call("patch", "settings", {"primary_color": "bleu"}, 400)
     world["other"].get("settings")  # chaque établissement lit le sien
     a.call("patch", "settings", {"name": "Groupe Marie-Albert"}, 200)

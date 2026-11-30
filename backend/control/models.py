@@ -45,6 +45,7 @@ class TenantBranding(models.Model):
     tenant = models.OneToOneField("Tenant", models.DO_NOTHING, primary_key=True, db_column='tenant_id', related_name='+')
     display_name = models.CharField(max_length=200)
     logo_asset_key = models.CharField(max_length=512, null=True, blank=True)
+    login_background_asset_key = models.CharField(max_length=512, null=True, blank=True)
     primary_color = models.CharField(max_length=7, null=True, blank=True)
     accent_color = models.CharField(max_length=7, null=True, blank=True)
     theme_version = models.IntegerField(default=1)

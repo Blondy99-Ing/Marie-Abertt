@@ -1,36 +1,30 @@
 "use client";
 
-import Image from "next/image";
-import { BarChart3, Building2, CalendarDays, Eye, EyeOff, GraduationCap, Headphones, LockKeyhole, LogIn, Mail, Network, ShieldCheck, TriangleAlert, Users } from "lucide-react";
+import { Eye, EyeOff, GraduationCap, Headphones, LockKeyhole, LogIn, Mail, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Button, Field, inputClass } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { accept, login, useSession } from "@/lib/session";
 
 function Frame({ title, text, children }: { title: string; text: string; children: ReactNode }) {
-  const { brand } = useSession();
+  const { brand, branding, console: platform } = useSession();
+  const primary = branding.primary_color ?? "#6d35e8";
+  const accent = branding.accent_color ?? "#10275e";
+  const logo = branding.logo && (/^https:\/\//i.test(branding.logo) || branding.logo.startsWith("/")) ? branding.logo : null;
+  const configuredBackground = branding.login_background && (/^https:\/\//i.test(branding.login_background) || branding.login_background.startsWith("/")) ? branding.login_background : null;
+  const background = configuredBackground ?? "/login-campus-default.png";
   return (
-    <main className="relative grid min-h-dvh overflow-hidden bg-[#f5f2ff] lg:h-dvh lg:grid-cols-[minmax(0,1.08fr)_minmax(0,.92fr)]">
-      <section className="login-visual relative hidden h-dvh min-w-0 overflow-hidden bg-[radial-gradient(circle_at_78%_42%,#6955ee_0,#253e91_38%,#10275e_75%,#091a43_100%)] px-9 py-7 text-white lg:flex lg:flex-col xl:px-12 xl:py-9" aria-label="Présentation EduPlan">
-        <div className="absolute -left-28 top-52 size-80 rounded-full bg-sky-400/30 blur-3xl" />
-        <div className="absolute -right-32 -top-24 size-96 rounded-full bg-violet-500/35 blur-3xl" />
-        <p className="login-kicker relative flex items-center gap-3 text-xs font-bold tracking-[.12em] text-white/85 xl:text-sm"><span className="h-0.5 w-10 bg-violet-300" /> PLATEFORME DE GESTION DES ÉTABLISSEMENTS</p>
-        <h1 className="login-visual-title relative mt-3 max-w-3xl text-4xl font-black leading-[1.02] xl:text-5xl">Gérez l’ensemble de votre <span className="bg-gradient-to-r from-violet-300 to-fuchsia-300 bg-clip-text text-transparent">institution académique</span></h1>
-        <p className="login-visual-copy relative mt-3 max-w-2xl text-sm leading-6 text-white/80 xl:text-base">Planification académique, emplois du temps, organisation, campus, enseignants et analyses — tout dans une seule plateforme.</p>
-
-        <div className="login-orbit relative mt-4 flex min-h-0 flex-1 items-center justify-center">
-          <div className="absolute left-[7%] right-[7%] top-[18%] h-[58%] rounded-[50%] border border-violet-300/45 shadow-[0_0_25px_rgba(196,181,253,.28)]" />
-          <div className="absolute left-1/2 top-[13%] h-[68%] w-px -translate-x-1/2 bg-gradient-to-b from-transparent via-violet-300/55 to-transparent" />
-          <div className="relative z-10 w-[68%] rounded-[20px] border-[6px] border-[#152552] bg-[#152552] p-1 shadow-[0_30px_70px_rgba(3,10,38,.55)] xl:w-[64%]">
-            <Image src="/maquettes/propositions.webp" alt="Aperçu du tableau de bord EduPlan" width={1672} height={941} priority className="h-auto w-full rounded-xl" />
-            <div className="absolute -bottom-6 left-1/2 h-7 w-32 -translate-x-1/2 rounded-b-xl bg-[#101d45]" />
-          </div>
-          <Feature className="left-[1%] top-[38%]" icon={Building2} label="Campus, bâtiments & salles" />
-          <Feature className="left-[17%] top-[3%]" icon={CalendarDays} label="Emplois du temps" />
-          <Feature className="right-[12%] top-[1%]" icon={Network} label="Organisation hiérarchique" />
-          <Feature className="right-[1%] top-[38%]" icon={Users} label="Étudiants & enseignants" />
-          <Feature className="right-[8%] bottom-[4%]" icon={BarChart3} label="Analyses & rapports" />
+    <main className="relative grid min-h-dvh overflow-hidden bg-[#f7f7fb] lg:h-dvh lg:grid-cols-[minmax(0,1.08fr)_minmax(0,.92fr)]" style={{ "--login-primary": primary, "--login-accent": accent } as CSSProperties}>
+      <section className="login-visual relative hidden h-dvh min-w-0 overflow-hidden bg-cover bg-center px-9 py-7 text-white lg:flex lg:flex-col xl:px-12 xl:py-9" style={{ backgroundImage: `url("${background}")` }} aria-label={`Présentation ${brand}`}>
+        <div className="absolute inset-0 bg-gradient-to-b from-[#071534]/75 via-[#071534]/15 to-[#071534]/90" />
+        <p className="login-kicker relative flex items-center gap-3 text-xs font-bold tracking-[.12em] text-white/85 xl:text-sm"><span className="h-0.5 w-10 bg-white/60" /> ESPACE NUMÉRIQUE DE L&apos;ÉTABLISSEMENT</p>
+        <h1 className="login-visual-title relative mt-3 max-w-3xl text-4xl font-black leading-[1.02] xl:text-5xl">Bienvenue sur l’espace de <span className="text-white/80">{brand}</span></h1>
+        <p className="login-visual-copy relative mt-3 max-w-2xl text-sm leading-6 text-white/90 xl:text-base">Planification académique, emplois du temps, organisation, campus, enseignants et analyses — tout dans une seule plateforme.</p>
+        <div className="relative mt-auto max-w-xl rounded-2xl border border-white/25 bg-[#071534]/60 p-5 shadow-2xl backdrop-blur-md">
+          <p className="text-xs font-bold uppercase tracking-[.16em] text-white/70">Votre établissement, votre identité</p>
+          <p className="mt-2 text-xl font-extrabold">{brand}</p>
+          <p className="mt-1 text-sm leading-5 text-white/80">Un espace sécurisé et personnalisé pour piloter l’ensemble de votre organisation académique.</p>
         </div>
       </section>
 
@@ -38,10 +32,14 @@ function Frame({ title, text, children }: { title: string; text: string; childre
         <div className="absolute -right-24 -top-24 size-72 rounded-full bg-violet-200/60 blur-2xl" />
         <div className="login-card relative w-full max-w-[540px] rounded-[26px] border border-white/80 bg-white/95 p-6 shadow-[0_24px_65px_rgba(50,35,115,.16)] sm:p-8">
           <div className="flex flex-col items-center text-center">
-            <span className="login-brand flex items-center gap-2 text-3xl font-black tracking-tight text-[#11183a]">
-              <GraduationCap aria-hidden className="size-10 fill-violet-600 text-violet-700" /> Edu<span className="text-violet-600">Plan</span>
-            </span>
-            <span className="login-brand-tag mt-2 rounded-full bg-violet-50 px-4 py-1 text-xs font-semibold text-violet-700">Gestion intégrale des institutions académiques</span>
+            {logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={logo} alt={`Logo ${brand}`} className="max-h-20 max-w-[260px] object-contain" />
+            ) : (
+              <span className="grid size-16 place-items-center rounded-2xl text-white shadow-lg" style={{ background: primary }}><GraduationCap aria-hidden className="size-10" /></span>
+            )}
+            <span className="login-brand mt-3 text-2xl font-black tracking-tight text-[#11183a]">{brand}</span>
+            <span className="login-brand-tag mt-2 rounded-full px-4 py-1 text-xs font-semibold" style={{ color: primary, background: `${primary}12` }}>{platform ? "Administration de la plateforme" : "Espace de gestion académique"}</span>
           </div>
           <h2 className="login-title mt-6 text-3xl font-black text-ink">{title}</h2>
           <p className="login-copy mt-1.5 text-sm leading-5 text-muted">{text}</p>
@@ -52,10 +50,6 @@ function Frame({ title, text, children }: { title: string; text: string; childre
       </section>
     </main>
   );
-}
-
-function Feature({ icon: Icon, label, className }: { icon: typeof CalendarDays; label: string; className: string }) {
-  return <div className={`absolute z-20 hidden w-28 rounded-2xl border border-violet-200/80 bg-gradient-to-b from-white to-violet-50 px-2.5 py-3 text-center text-[11px] font-extrabold leading-tight text-[#17214b] shadow-[0_12px_30px_rgba(9,20,67,.28)] lg:block xl:w-32 xl:text-xs ${className}`}><span className="mx-auto mb-1.5 grid size-9 place-items-center rounded-xl bg-gradient-to-br from-violet-100 to-sky-100 ring-1 ring-violet-200"><Icon className="size-5 text-violet-700" /></span>{label}<span className="absolute -bottom-1 left-1/2 size-2 -translate-x-1/2 rotate-45 border-b border-r border-violet-200 bg-violet-50" /></div>;
 }
 
 function Problem({ text }: { text: string }) {
@@ -105,7 +99,7 @@ function PasswordForm() {
           <div className="relative"><LockKeyhole className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" /><input id="password" type={visible ? "text" : "password"} autoComplete="current-password" required placeholder="Entrez votre mot de passe" className={`${inputClass} px-10`} value={password} onChange={(e) => setPassword(e.target.value)} /><button type="button" aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"} onClick={() => setVisible(!visible)} className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-muted hover:bg-violet-50 hover:text-violet-700">{visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div>
         </Field>
         {error && <Problem text={error} />}
-        <Button type="submit" variant="primary" icon={LogIn} className="min-h-11 w-full border-0 bg-gradient-to-r from-violet-600 to-violet-800 text-base shadow-lg shadow-violet-200 hover:from-violet-700 hover:to-violet-900" disabled={busy}>
+        <Button type="submit" variant="primary" icon={LogIn} className="min-h-11 w-full border-0 text-base shadow-lg brightness-100 hover:brightness-90" style={{ background: "linear-gradient(110deg, var(--login-primary), var(--login-accent))" }} disabled={busy}>
           {busy ? "Connexion…" : "Se connecter"}
         </Button>
         <div className="flex items-center gap-3 pt-1 text-xs text-muted"><span className="h-px flex-1 bg-line" />ou<span className="h-px flex-1 bg-line" /></div>

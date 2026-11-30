@@ -90,7 +90,9 @@ class Branding(APIView):
 
     def get(self, request):
         b = TenantBranding.objects.filter(tenant_id=request.tenant.id).first()
-        return Response({"name": b.display_name if b else request.tenant.name, "primary_color": b and b.primary_color, "accent_color": b and b.accent_color, "logo": b and b.logo_asset_key, "version": b.theme_version if b else 0})
+        return Response({"name": b.display_name if b else request.tenant.name, "primary_color": b and b.primary_color,
+                         "accent_color": b and b.accent_color, "logo": b and b.logo_asset_key,
+                         "login_background": b and b.login_background_asset_key, "version": b.theme_version if b else 0})
 
 
 class NewTenant(serializers.Serializer):

@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- le logo d'établissement peut venir de son propre domaine. */
 
 import { Archive, Building, ChevronRight, FolderTree, GitBranch, Palette, Plus, Save, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -196,7 +197,7 @@ export function createdSummary(made: Record<string, number>) {
   return parts.length ? `Ajouté : ${parts.join(", ")}.` : "Tout était déjà en place : rien n'a été ajouté.";
 }
 
-interface Settings { slug: string; name: string; primary_color: string | null; accent_color: string | null; timezone: string; locale: string }
+interface Settings { slug: string; name: string; logo: string | null; login_background: string | null; primary_color: string | null; accent_color: string | null; timezone: string; locale: string }
 
 export function LiveIdentite() {
   const { me } = useSession();
@@ -214,13 +215,20 @@ export function LiveIdentite() {
 function IdentityForm({ s, manage, onSaved }: { s: Settings; manage: boolean; onSaved: () => void }) {
   const act = useAction();
   const [name, setName] = useState(s.name);
+  const [logo, setLogo] = useState(s.logo ?? "");
+  const [background, setBackground] = useState(s.login_background ?? "");
   const [primary, setPrimary] = useState(s.primary_color ?? "#1d5ce5");
   const [accent, setAccent] = useState(s.accent_color ?? "#0f1b3d");
-  const dirty = name.trim() !== s.name || primary !== (s.primary_color ?? "#1d5ce5") || accent !== (s.accent_color ?? "#0f1b3d");
+  const dirty = name.trim() !== s.name || logo.trim() !== (s.logo ?? "") || background.trim() !== (s.login_background ?? "") || primary !== (s.primary_color ?? "#1d5ce5") || accent !== (s.accent_color ?? "#0f1b3d");
   return (
     <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_320px]">
       <Card className="space-y-4 p-5">
         <Field label="Nom affiché" htmlFor="in" required><input id="in" className={inputClass} maxLength={200} value={name} onChange={(e) => setName(e.target.value)} disabled={!manage} /></Field>
+        <Field label="Logo (adresse HTTPS ou chemin /...)" htmlFor="il"><input id="il" className={inputClass} maxLength={512} placeholder="https://…/logo.png" value={logo} onChange={(e) => setLogo(e.target.value)} disabled={!manage} /></Field>
+        <div className="space-y-2">
+          <Field label="Image de connexion (adresse HTTPS ou chemin /...)" htmlFor="ib"><input id="ib" className={inputClass} maxLength={512} placeholder="Image EduPlan par défaut" value={background} onChange={(e) => setBackground(e.target.value)} disabled={!manage} /></Field>
+          {manage && <Button type="button" variant="ghost" onClick={() => setBackground("")} disabled={!background}>Revenir à l&apos;image EduPlan par défaut</Button>}
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Couleur principale" htmlFor="ip"><input id="ip" type="color" className="h-11 w-full cursor-pointer rounded-lg border border-line bg-white p-1" value={primary} onChange={(e) => setPrimary(e.target.value)} disabled={!manage} /></Field>
           <Field label="Couleur d'accent" htmlFor="ia"><input id="ia" type="color" className="h-11 w-full cursor-pointer rounded-lg border border-line bg-white p-1" value={accent} onChange={(e) => setAccent(e.target.value)} disabled={!manage} /></Field>
@@ -231,7 +239,7 @@ function IdentityForm({ s, manage, onSaved }: { s: Settings; manage: boolean; on
           <dt className="text-muted">Langue</dt><dd className="font-medium text-ink">{s.locale === "fr" ? "Français" : s.locale}</dd>
         </dl>
         <Callout tone="blue">Le fuseau et l&apos;adresse se changent avec l&apos;équipe EduPlan : ils touchent toutes les dates déjà planifiées.</Callout>
-        {manage && <Button variant="primary" icon={Save} disabled={act.busy || !dirty || !name.trim()} onClick={() => act.run(async () => { await api("settings", "PATCH", { name: name.trim(), primary_color: primary, accent_color: accent }); showToast("Identité enregistrée."); onSaved(); })}>Enregistrer</Button>}
+        {manage && <Button variant="primary" icon={Save} disabled={act.busy || !dirty || !name.trim()} onClick={() => act.run(async () => { await api("settings", "PATCH", { name: name.trim(), logo: logo.trim() || null, login_background: background.trim() || null, primary_color: primary, accent_color: accent }); showToast("Identité enregistrée."); onSaved(); })}>Enregistrer</Button>}
         {manage && (
           <div className="space-y-2 border-t border-line pt-4">
             <p className="text-sm font-bold text-ink">Règles par défaut</p>
@@ -244,13 +252,13 @@ function IdentityForm({ s, manage, onSaved }: { s: Settings; manage: boolean; on
       </Card>
       <Card className="overflow-hidden">
         <p className="border-b border-line px-5 py-3 text-[13px] font-semibold text-muted">Aperçu</p>
-        <div className="space-y-3 p-5" style={{ background: `${accent}0d` }}>
+        <div className="relative min-h-52 space-y-3 overflow-hidden p-5" style={{ background: `linear-gradient(135deg, ${accent}d9, ${primary}80), url(${background || "/login-campus-default.png"}) center/cover` }}>
           <div className="flex items-center gap-3">
-            <span className="inline-flex size-10 items-center justify-center rounded-xl text-white" style={{ background: primary }}><Building aria-hidden className="size-5" /></span>
-            <p className="font-extrabold text-ink">{name || "—"}</p>
+            {logo ? <img src={logo} alt="" className="size-10 rounded-xl object-contain" /> : <span className="inline-flex size-10 items-center justify-center rounded-xl text-white" style={{ background: primary }}><Building aria-hidden className="size-5" /></span>}
+            <p className="font-extrabold text-white">{name || "—"}</p>
           </div>
           <button type="button" tabIndex={-1} aria-hidden className="h-10 w-full rounded-lg font-bold text-white" style={{ background: primary }}>Se connecter</button>
-          <p className="text-[12px]" style={{ color: accent }}>Couleur d&apos;accent</p>
+          <p className="text-[12px] text-white/80">Aperçu de l&apos;écran de connexion</p>
         </div>
       </Card>
     </div>
