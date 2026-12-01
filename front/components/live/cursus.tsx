@@ -2,7 +2,7 @@
 
 /* Éditeur de cursus : formation → version → semestres → unités → matières et volumes ; ouvertures et besoins. */
 
-import { BookOpen, Copy, Layers, Plus, Send, Sparkles, Trash2 } from "lucide-react";
+import { BookOpen, Copy, Layers, Plus, Send, Settings2, Sparkles, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, Button, Callout, Card, CardHeader, Checkbox, EmptyState, Field, Modal, Select, inputClass } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -16,7 +16,9 @@ interface PVersion { id: string; program: string; version_no: number; status: "d
 interface Semester { id: string; program_version: string; semester_no: number; label: string; level: string }
 interface Unit { id: string; curriculum_semester: string; code: string; title: string; credits: string | null; order_no: number }
 interface CCourse { id: string; unit: string; course: string; coefficient: string | null }
-interface Req { id: string; curriculum_course: string; modality: string; required_minutes: number }
+interface Req { id: string; curriculum_course: string; modality: string; required_minutes: number; room_types: string[]; equipment: { equipment: string; min_quantity: number }[] }
+interface RoomType { id: string; code: string; label: string }
+interface Equipment { id: string; code: string; label: string }
 interface Course { id: string; code: string; name: string }
 interface Modality { id: string; code: string; name: string }
 interface Level { id: string; code: string; label: string; sort_order: number }
@@ -95,6 +97,8 @@ function SemesterEditor({ s, editable, manage }: { s: Semester; editable: boolea
   const reqs = useApi<Req[]>("requirements", true);
   const courses = useApi<Course[]>("courses", true);
   const mods = useApi<Modality[]>("modalities", true);
+  const roomTypes = useApi<RoomType[]>("room-types", true);
+  const equipment = useApi<Equipment[]>("equipment-types", true);
   const act = useAction();
   const [addUnit, setAddUnit] = useState(false);
   const [addCourse, setAddCourse] = useState<string | null>(null);
@@ -121,7 +125,7 @@ function SemesterEditor({ s, editable, manage }: { s: Semester; editable: boolea
                     return (
                       <tr key={cc.id}>
                         <td className="px-4 py-2"><span className="font-semibold text-ink">{c?.name ?? "?"}</span> <span className="text-[12px] text-muted">{c?.code}</span></td>
-                        {ms.map((m) => <HoursCell key={m.id} cc={cc} m={m} req={(reqs.data ?? []).find((q) => q.curriculum_course === cc.id && q.modality === m.id)} editable={editable} onSaved={reqs.reload} />)}
+                        {ms.map((m) => <HoursCell key={m.id} cc={cc} m={m} req={(reqs.data ?? []).find((q) => q.curriculum_course === cc.id && q.modality === m.id)} editable={editable} roomTypes={roomTypes.data ?? []} equipment={equipment.data ?? []} onSaved={reqs.reload} />)}
                         <td className="px-2 py-2 text-right tabular-nums text-muted">{total(cc) / 60} h</td>
                         {editable && <td className="px-2 py-2"><button type="button" aria-label={`Retirer ${c?.name ?? "la matière"}`} disabled={act.busy} onClick={() => act.run(async () => { for (const q of (reqs.data ?? []).filter((x) => x.curriculum_course === cc.id)) await api(`requirements/${q.id}`, "DELETE"); await api(`curriculum-courses/${cc.id}`, "DELETE"); showToast("Matière retirée du cursus."); reload(); })} className="inline-flex size-8 cursor-pointer items-center justify-center rounded text-muted hover:bg-red-50 hover:text-red-700"><Trash2 aria-hidden className="size-4" /></button></td>}
                       </tr>
@@ -144,9 +148,10 @@ function SemesterEditor({ s, editable, manage }: { s: Semester; editable: boolea
   );
 }
 
-function HoursCell({ cc, m, req, editable, onSaved }: { cc: CCourse; m: Modality; req?: Req; editable: boolean; onSaved: () => void }) {
+function HoursCell({ cc, m, req, editable, roomTypes, equipment, onSaved }: { cc: CCourse; m: Modality; req?: Req; editable: boolean; roomTypes: RoomType[]; equipment: Equipment[]; onSaved: () => void }) {
   const act = useAction();
   const [val, setVal] = useState(req ? String(req.required_minutes / 60) : "");
+  const [config, setConfig] = useState(false);
   const save = () => {
     const minutes = Math.round(Number(val.replace(",", ".")) * 60) || 0;
     if (minutes === (req?.required_minutes ?? 0)) return;
@@ -159,10 +164,18 @@ function HoursCell({ cc, m, req, editable, onSaved }: { cc: CCourse; m: Modality
   };
   return (
     <td className="px-2 py-1.5 text-right">
-      {editable ? <input aria-label={`Heures de ${m.code}`} inputMode="decimal" className={cn(inputClass, "h-9 text-right")} style={{ width: 80 }} value={val} placeholder="0" onChange={(e) => setVal(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} disabled={act.busy} />
+      {editable ? <div className="flex items-center justify-end gap-1"><input aria-label={`Heures de ${m.code}`} inputMode="decimal" className={cn(inputClass, "h-9 text-right")} style={{ width: 66 }} value={val} placeholder="0" onChange={(e) => setVal(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} disabled={act.busy} />{req && <button type="button" aria-label={`Contraintes de salle pour ${m.code}`} onClick={() => setConfig(true)} className="inline-flex size-8 cursor-pointer items-center justify-center rounded text-brand-600 hover:bg-brand-50"><Settings2 aria-hidden className="size-4" /></button>}</div>
         : <span className="tabular-nums text-muted">{req ? req.required_minutes / 60 : "—"}</span>}
+      {config && req && <RequirementConfig req={req} modality={m} roomTypes={roomTypes} equipment={equipment} onClose={() => setConfig(false)} onDone={() => { setConfig(false); onSaved(); }} />}
     </td>
   );
+}
+
+function RequirementConfig({ req, modality, roomTypes, equipment, onClose, onDone }: { req: Req; modality: Modality; roomTypes: RoomType[]; equipment: Equipment[]; onClose: () => void; onDone: () => void }) {
+  const act = useAction();
+  const [types, setTypes] = useState(req.room_types ?? []);
+  const [eq, setEq] = useState<Record<string, string>>(() => Object.fromEntries((req.equipment ?? []).map((x) => [x.equipment, String(x.min_quantity)])));
+  return <Modal open onClose={onClose} title={`Contraintes de salle — ${modality.code}`} footer={<><Button onClick={onClose}>Annuler</Button><Button variant="primary" icon={Settings2} disabled={act.busy} onClick={() => act.run(async () => { await api(`requirements/${req.id}`, "PATCH", { room_types: types, equipment: Object.entries(eq).filter(([, q]) => Number(q) > 0).map(([equipment, q]) => ({ equipment, min_quantity: Number(q) })) }); showToast("Contraintes pédagogiques enregistrées."); onDone(); })}>Enregistrer</Button></>}><div className="space-y-5"><fieldset><legend className="mb-2 text-[13px] font-semibold text-ink">Types de salle acceptés <span className="font-normal text-muted">(aucun = tous)</span></legend><div className="grid grid-cols-2 gap-2">{roomTypes.map((t) => <Checkbox key={t.id} label={t.label} checked={types.includes(t.id)} onChange={(on) => setTypes((x) => on ? [...x, t.id] : x.filter((id) => id !== t.id))} />)}</div></fieldset><fieldset><legend className="mb-2 text-[13px] font-semibold text-ink">Équipements obligatoires</legend><div className="grid gap-3 sm:grid-cols-2">{equipment.map((e) => <Field key={e.id} label={e.label} htmlFor={`re-${e.id}`}><input id={`re-${e.id}`} type="number" min={0} className={inputClass} value={eq[e.id] ?? ""} placeholder="0" onChange={(x) => setEq((p) => ({ ...p, [e.id]: x.target.value }))} /></Field>)}</div></fieldset><Callout tone="blue" title="Pris en compte par le moteur">Une séance ne pourra être placée que dans une salle compatible et suffisamment équipée.</Callout></div></Modal>;
 }
 
 function AddCourse({ unit, courses, onClose, onDone }: { unit: string; courses: Course[]; onClose: () => void; onDone: () => void }) {

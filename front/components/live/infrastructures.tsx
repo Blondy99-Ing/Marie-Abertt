@@ -1,7 +1,7 @@
 "use client";
 
 import { Building2, ChevronRight, DoorOpen, Layers, MapPin, Plus, Save, Trash2, Users } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Badge, Button, ButtonLink, Callout, Card, CardHeader, EmptyState, Field, Kpi, Modal, PageHeader, Select, inputClass } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -12,12 +12,15 @@ import { useAction, useApi } from "@/lib/use-api";
 import { Failure, Loading } from "./common";
 import { RefTable } from "./referentiel";
 
-interface Site { id: string; code: string; name: string; address: string | null; timezone: string; node: string | null }
+interface Site { id: string; code: string; name: string; address: string | null; timezone: string; node: string | null; travel_zone: string | null }
 interface Building { id: string; site: string; code: string; name: string }
 interface Floor { id: string; building: string; label: string; floor_number: number }
 interface RoomType { id: string; code: string; label: string }
 interface EquipmentType { id: string; code: string; label: string }
-interface Room { id: string; floor: string; room_type: string; code: string; name: string | null; capacity: number; status: "active" | "archived"; equipment: { equipment: string; quantity: number }[] }
+interface OrgNode { id: string; name: string; code: string; is_root: boolean }
+interface TravelZone { id: string; code: string; name: string }
+interface TravelTime { id: string; from_zone: string; to_zone: string; transport_mode: string; minimum_minutes: number }
+interface Room { id: string; floor: string; room_type: string; code: string; name: string | null; capacity: number; status: "active" | "archived"; travel_zone: string | null; equipment: { equipment: string; quantity: number }[]; priorities: { node: string; priority: number }[] }
 
 function useInfra() {
   const sites = useApi<Site[]>("sites", true);
@@ -26,9 +29,12 @@ function useInfra() {
   const rooms = useApi<Room[]>("rooms", true);
   const types = useApi<RoomType[]>("room-types", true);
   const equipment = useApi<EquipmentType[]>("equipment-types", true);
-  const all = [sites, buildings, floors, rooms, types, equipment];
+  const nodes = useApi<OrgNode[]>("nodes", true);
+  const zones = useApi<TravelZone[]>("travel-zones", true);
+  const times = useApi<TravelTime[]>("travel-times", true);
+  const all = [sites, buildings, floors, rooms, types, equipment, nodes, zones, times];
   return {
-    sites: sites.data ?? [], buildings: buildings.data ?? [], floors: floors.data ?? [], rooms: rooms.data ?? [], types: types.data ?? [], equipment: equipment.data ?? [],
+    sites: sites.data ?? [], buildings: buildings.data ?? [], floors: floors.data ?? [], rooms: rooms.data ?? [], types: types.data ?? [], equipment: equipment.data ?? [], nodes: nodes.data ?? [], zones: zones.data ?? [], times: times.data ?? [],
     loading: all.some((x) => x.loading && !x.data), error: all.find((x) => x.error)?.error ?? null,
     reload: () => all.forEach((x) => x.reload()),
   };
@@ -166,16 +172,28 @@ export function LiveInfrastructures() {
           </Card>
           <div className="space-y-5 lg:col-span-2 2xl:col-span-1">
             {room && <RoomQuick key={room.id + room.status + room.capacity} r={room} i={i} manage={manage} />}
+            {!room && scope.kind === "site" && <SiteQuick key={scope.id} site={i.sites.find((s) => s.id === scope.id)!} i={i} manage={manage} />}
             <RefTable title="Types de salle" subtitle="Le calcul n'utilise que des salles du type demandé par un cours." icon={Layers} path="room-types" manage={manage}
               cols={[{ key: "label", label: "Libellé", required: true }, { key: "code", label: "Code", required: true, width: 100 }]} />
             <RefTable title="Équipements" subtitle="Ce qu'un cours peut exiger dans sa salle." icon={Layers} path="equipment-types" manage={manage}
               cols={[{ key: "label", label: "Libellé", required: true }, { key: "code", label: "Code", required: true, width: 100 }]} />
+            <RefTable title="Zones de déplacement" subtitle="Campus, ailes ou secteurs entre lesquels le moteur réserve un temps de trajet." icon={MapPin} path="travel-zones" manage={manage} onChanged={i.reload}
+              cols={[{ key: "name", label: "Nom", required: true }, { key: "code", label: "Code", required: true, width: 100 }]} />
+            {i.zones.length > 1 && <RefTable title="Temps de déplacement" subtitle="Temps minimal, par sens et mode de transport." icon={MapPin} path="travel-times" manage={manage} onChanged={i.reload}
+              cols={[{ key: "from_zone", label: "Depuis", type: "select", required: true, options: i.zones.map((z) => ({ value: z.id, label: z.name })) }, { key: "to_zone", label: "Vers", type: "select", required: true, options: i.zones.map((z) => ({ value: z.id, label: z.name })) }, { key: "transport_mode", label: "Mode", required: true, initial: "default" }, { key: "minimum_minutes", label: "Minutes", type: "number", required: true, width: 90, initial: 10 }]} />}
           </div>
         </div>
       )}
       {adding && <AddPlace what={adding} onClose={() => setAdding(null)} onDone={() => { setAdding(null); i.reload(); }} tz={me?.timezone ?? "Africa/Douala"} />}
     </div>
   );
+}
+
+function SiteQuick({ site, i, manage }: { site: Site; i: ReturnType<typeof useInfra>; manage: boolean }) {
+  const act = useAction();
+  const [f, setF] = useState({ name: site.name, code: site.code, address: site.address ?? "", timezone: site.timezone, node: site.node ?? "", travel_zone: site.travel_zone ?? "" });
+  const dirty = f.name !== site.name || f.code !== site.code || f.address !== (site.address ?? "") || f.timezone !== site.timezone || f.node !== (site.node ?? "") || f.travel_zone !== (site.travel_zone ?? "");
+  return <Card><CardHeader icon={MapPin} title="Fiche du site" subtitle="Rattachement physique et organisationnel." /><div className="space-y-3 p-5"><div className="grid grid-cols-2 gap-3"><Field label="Code" htmlFor="sc"><input id="sc" className={inputClass} value={f.code} onChange={(e) => setF((x) => ({ ...x, code: e.target.value }))} disabled={!manage} /></Field><Field label="Nom" htmlFor="sn"><input id="sn" className={inputClass} value={f.name} onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))} disabled={!manage} /></Field></div><Field label="Adresse" htmlFor="sa"><input id="sa" className={inputClass} value={f.address} onChange={(e) => setF((x) => ({ ...x, address: e.target.value }))} disabled={!manage} /></Field><Field label="Entité responsable" htmlFor="so"><Select id="so" value={f.node} onChange={(e) => setF((x) => ({ ...x, node: e.target.value }))} disabled={!manage}><option value="">Aucune</option>{i.nodes.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</Select></Field><div className="grid grid-cols-2 gap-3"><Field label="Zone de déplacement" htmlFor="sz"><Select id="sz" value={f.travel_zone} onChange={(e) => setF((x) => ({ ...x, travel_zone: e.target.value }))} disabled={!manage}><option value="">Aucune</option>{i.zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}</Select></Field><Field label="Fuseau horaire" htmlFor="st"><input id="st" className={inputClass} value={f.timezone} onChange={(e) => setF((x) => ({ ...x, timezone: e.target.value }))} disabled={!manage} /></Field></div>{manage && <Button size="sm" icon={Save} disabled={act.busy || !dirty || !f.name.trim() || !f.code.trim()} onClick={() => act.run(async () => { await api(`sites/${site.id}`, "PATCH", { name: f.name.trim(), code: f.code.trim(), address: f.address.trim() || null, timezone: f.timezone, node: f.node || null, travel_zone: f.travel_zone || null }); showToast("Site enregistré."); i.reload(); })}>Enregistrer</Button>}</div></Card>;
 }
 
 function RoomQuick({ r, i, manage }: { r: Room; i: ReturnType<typeof useInfra>; manage: boolean }) {
@@ -216,7 +234,7 @@ function AddPlace({ what, onClose, onDone, tz }: { what: { kind: "site" } | { ki
   return (
     <Modal open onClose={onClose} size="sm" title={title}
       footer={<><Button onClick={onClose}>Annuler</Button><Button variant="primary" disabled={!ok || act.busy} onClick={() => act.run(async () => {
-        if (what.kind === "site") await api("sites", "POST", { code: code.trim(), name: name.trim(), timezone: tz });
+        if (what.kind === "site") await api("sites", "POST", { code: code.trim(), name: name.trim(), timezone: tz, address: null, node: null, travel_zone: null });
         if (what.kind === "building") await api("buildings", "POST", { site: what.site, code: code.trim(), name: name.trim() });
         if (what.kind === "floor") await api("floors", "POST", { building: what.building, label: name.trim(), floor_number: Number(num) });
         if (what.kind === "type") await api("room-types", "POST", { code: code.trim(), label: name.trim() });
@@ -296,12 +314,12 @@ export function LiveSallesEnLot() {
 export function LiveSalle() {
   const { me } = useSession();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const i = useInfra();
   const act = useAction();
-  // l'écran n'est rendu qu'au navigateur (après la session) : l'adresse est lisible dès l'initialisation
-  const [id] = useState<string | null | undefined>(() => (typeof window === "undefined" ? undefined : new URLSearchParams(window.location.search).get("id")));
+  const id = searchParams.get("id");
   const room = id ? i.rooms.find((r) => r.id === id) : null;
-  if (id === undefined || i.loading) return <Loading />;
+  if (i.loading) return <Loading />;
   if (id && !room) return <div className="mx-auto max-w-2xl"><EmptyState icon={DoorOpen} title="Salle introuvable" text="Elle a peut-être été supprimée." action={<ButtonLink href="/configuration/infrastructures/">Retour aux salles</ButtonLink>} /></div>;
   return <RoomForm key={room?.id ?? "new"} i={i} room={room ?? null} manage={can(me, "resources.manage")} busy={act.busy} onSave={(body) => act.run(async () => {
     if (room) await api(`rooms/${room.id}`, "PATCH", body); else await api("rooms", "POST", body);
@@ -310,8 +328,9 @@ export function LiveSalle() {
 }
 
 function RoomForm({ i, room, manage, busy, onSave, onDelete }: { i: ReturnType<typeof useInfra>; room: Room | null; manage: boolean; busy: boolean; onSave: (b: Record<string, unknown>) => void; onDelete?: () => void }) {
-  const [f, setF] = useState({ floor: room?.floor ?? "", code: room?.code ?? "", name: room?.name ?? "", room_type: room?.room_type ?? i.types[0]?.id ?? "", capacity: String(room?.capacity ?? 30), status: room?.status ?? "active" });
+  const [f, setF] = useState({ floor: room?.floor ?? "", code: room?.code ?? "", name: room?.name ?? "", room_type: room?.room_type ?? i.types[0]?.id ?? "", capacity: String(room?.capacity ?? 30), status: room?.status ?? "active", travel_zone: room?.travel_zone ?? "" });
   const [eq, setEq] = useState<Record<string, string>>(() => Object.fromEntries((room?.equipment ?? []).map((e) => [e.equipment, String(e.quantity)])));
+  const [priorities, setPriorities] = useState<Record<string, string>>(() => Object.fromEntries((room?.priorities ?? []).map((p) => [p.node, String(p.priority)])));
   const [confirm, setConfirm] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }));
   const taken = i.rooms.some((r) => r.code.toLowerCase() === f.code.trim().toLowerCase() && r.id !== room?.id);
@@ -327,6 +346,7 @@ function RoomForm({ i, room, manage, busy, onSave, onDelete }: { i: ReturnType<t
           <Field label="Type" htmlFor="rt" required><Select id="rt" value={f.room_type} onChange={set("room_type")} disabled={!manage}>{i.types.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</Select></Field>
           <Field label="Places" htmlFor="rk" required><input id="rk" type="number" min={1} className={inputClass} value={f.capacity} onChange={set("capacity")} disabled={!manage} /></Field>
           <Field label="État" htmlFor="rs"><Select id="rs" value={f.status} onChange={set("status")} disabled={!manage}><option value="active">Active</option><option value="archived">Archivée (non utilisée par le calcul)</option></Select></Field>
+          <Field label="Zone de déplacement" htmlFor="rz"><Select id="rz" value={f.travel_zone} onChange={set("travel_zone")} disabled={!manage}><option value="">Celle du site</option>{i.zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}</Select></Field>
         </div>
         {i.equipment.length > 0 && (
           <fieldset>
@@ -338,11 +358,12 @@ function RoomForm({ i, room, manage, busy, onSave, onDelete }: { i: ReturnType<t
             </div>
           </fieldset>
         )}
+        {i.nodes.length > 0 && <fieldset><legend className="mb-1.5 text-[13px] font-semibold text-ink">Priorités d’utilisation par unité <span className="font-normal text-muted">(0 = normale)</span></legend><div className="grid gap-3 sm:grid-cols-3">{i.nodes.filter((n) => !n.is_root).map((n) => <Field key={n.id} label={n.name} htmlFor={`pr-${n.id}`}><input id={`pr-${n.id}`} type="number" min={0} max={100} className={inputClass} value={priorities[n.id] ?? ""} placeholder="0" onChange={(e) => setPriorities((p) => ({ ...p, [n.id]: e.target.value }))} disabled={!manage} /></Field>)}</div><p className="mt-1 text-[12px] text-muted">Une valeur élevée favorise cette salle pour l’unité sans la rendre exclusive.</p></fieldset>}
         <div className="flex flex-wrap justify-between gap-2 border-t border-line pt-4">
           <div>{manage && onDelete && <Button variant="danger" icon={Trash2} onClick={() => setConfirm(true)}>Supprimer</Button>}</div>
           <div className="flex gap-2">
             <ButtonLink href="/configuration/infrastructures/">Annuler</ButtonLink>
-            {manage && <Button variant="primary" icon={Save} disabled={!ok || busy} onClick={() => onSave({ floor: f.floor, code: f.code.trim(), name: f.name.trim() || null, room_type: f.room_type, capacity: Number(f.capacity), status: f.status, equipment: Object.entries(eq).filter(([, q]) => Number(q) > 0).map(([equipment, q]) => ({ equipment, quantity: Number(q) })) })}>Enregistrer</Button>}
+            {manage && <Button variant="primary" icon={Save} disabled={!ok || busy} onClick={() => onSave({ floor: f.floor, code: f.code.trim(), name: f.name.trim() || null, room_type: f.room_type, capacity: Number(f.capacity), status: f.status, travel_zone: f.travel_zone || null, equipment: Object.entries(eq).filter(([, q]) => Number(q) > 0).map(([equipment, q]) => ({ equipment, quantity: Number(q) })), priorities: Object.entries(priorities).filter(([, q]) => Number(q) > 0).map(([node, q]) => ({ node, priority: Number(q) })) })}>Enregistrer</Button>}
           </div>
         </div>
       </Card>

@@ -43,7 +43,7 @@ function Input({ c, value, onChange, id }: { c: Col; value: unknown; onChange: (
   return <input id={id} type={c.type === "number" ? "number" : c.type === "date" ? "date" : "text"} className={cn(inputClass, "h-9")} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
 }
 
-export function RefTable({ title, subtitle, icon, path, cols, manage, filter, sort, hint }: { title: string; subtitle?: string; icon: LucideIcon; path: string; cols: Col[]; manage: boolean; filter?: string; sort?: (a: Row, b: Row) => number; hint?: string }) {
+export function RefTable({ title, subtitle, icon, path, cols, manage, filter, sort, hint, onChanged }: { title: string; subtitle?: string; icon: LucideIcon; path: string; cols: Col[]; manage: boolean; filter?: string; sort?: (a: Row, b: Row) => number; hint?: string; onChanged?: () => void }) {
   const list = useApi<Row[]>(filter ? `${path}?${filter}` : path, true);
   const act = useAction();
   const [editing, setEditing] = useState<string | null>(null);
@@ -77,7 +77,7 @@ export function RefTable({ title, subtitle, icon, path, cols, manage, filter, so
                     <td className="px-2 py-2">
                       {editing === r.id ? (
                         <span className="flex gap-1">
-                          <button type="button" aria-label="Enregistrer" disabled={act.busy || !ok(draft)} onClick={() => act.run(async () => { await api(`${path}/${r.id}`, "PATCH", body(cols, draft)); setEditing(null); showToast("Enregistré."); list.reload(); })} className="inline-flex size-8 cursor-pointer items-center justify-center rounded text-emerald-700 hover:bg-emerald-50 disabled:opacity-40"><Check aria-hidden className="size-4" /></button>
+                          <button type="button" aria-label="Enregistrer" disabled={act.busy || !ok(draft)} onClick={() => act.run(async () => { await api(`${path}/${r.id}`, "PATCH", body(cols, draft)); setEditing(null); showToast("Enregistré."); list.reload(); onChanged?.(); })} className="inline-flex size-8 cursor-pointer items-center justify-center rounded text-emerald-700 hover:bg-emerald-50 disabled:opacity-40"><Check aria-hidden className="size-4" /></button>
                           <button type="button" aria-label="Annuler" onClick={() => setEditing(null)} className="inline-flex size-8 cursor-pointer items-center justify-center rounded text-muted hover:bg-surface"><X aria-hidden className="size-4" /></button>
                         </span>
                       ) : (
@@ -97,7 +97,7 @@ export function RefTable({ title, subtitle, icon, path, cols, manage, filter, so
       )}
       {hint && <p className="border-t border-line px-4 py-2 text-[12px] text-muted">{hint}</p>}
       <Modal open={!!adding} onClose={() => setAdding(null)} size="sm" title={`Ajouter : ${title.toLowerCase()}`}
-        footer={<><Button onClick={() => setAdding(null)}>Annuler</Button><Button variant="primary" disabled={act.busy || !adding || !ok(adding)} onClick={() => act.run(async () => { await api(path, "POST", body(cols, adding!)); setAdding(null); showToast("Ajouté."); list.reload(); })}>Ajouter</Button></>}>
+        footer={<><Button onClick={() => setAdding(null)}>Annuler</Button><Button variant="primary" disabled={act.busy || !adding || !ok(adding)} onClick={() => act.run(async () => { await api(path, "POST", body(cols, adding!)); setAdding(null); showToast("Ajouté."); list.reload(); onChanged?.(); })}>Ajouter</Button></>}>
         <div className="space-y-3">
           {adding && cols.map((c) => (
             <label key={c.key} className="block text-[13px] font-semibold text-ink" htmlFor={`new-${path}-${c.key}`}>
@@ -108,7 +108,7 @@ export function RefTable({ title, subtitle, icon, path, cols, manage, filter, so
         </div>
       </Modal>
       <Modal open={!!removing} onClose={() => setRemoving(null)} size="sm" title={`Supprimer « ${removing ? String(removing[cols[0].key]) : ""} » ?`}
-        footer={<><Button onClick={() => setRemoving(null)}>Annuler</Button><Button variant="danger" disabled={act.busy} onClick={() => act.run(async () => { await api(`${path}/${removing!.id}`, "DELETE"); setRemoving(null); showToast("Supprimé."); list.reload(); })}>Supprimer</Button></>}>
+        footer={<><Button onClick={() => setRemoving(null)}>Annuler</Button><Button variant="danger" disabled={act.busy} onClick={() => act.run(async () => { await api(`${path}/${removing!.id}`, "DELETE"); setRemoving(null); showToast("Supprimé."); list.reload(); onChanged?.(); })}>Supprimer</Button></>}>
         <p className="text-sm text-muted">Refusé s&apos;il est encore utilisé ailleurs ; le message dira par quoi.</p>
       </Modal>
     </Card>

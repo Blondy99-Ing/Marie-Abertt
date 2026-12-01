@@ -63,7 +63,7 @@ RESOURCES = [
     Res("assignments", M.TeachingAssignment, *ACA, readonly=("assigned_by",)),
     Res("teachers", M.Teacher, *RES), Res("availability", M.TeacherAvailability, *RES), Res("preferences", M.TeacherPreference, *RES), Res("workloads", M.TeacherWorkloadPolicy, *RES), Res("affiliations", M.TeacherAffiliation, *RES, scope="node_id"),
     Res("sites", M.Site, *RES), Res("buildings", M.Building, *RES), Res("floors", M.Floor, *RES), Res("room-types", M.RoomType, *RES), Res("equipment-types", M.EquipmentType, *RES),
-    Res("rooms", M.Room, *RES, links={"equipment": L(M.RoomEquipment, "room", "equipment", "quantity")}), Res("travel-zones", M.TravelZone, *RES), Res("travel-times", M.TravelTime, *RES),
+    Res("rooms", M.Room, *RES, links={"equipment": L(M.RoomEquipment, "room", "equipment", "quantity"), "priorities": L(M.RoomNodePriority, "room", "node", "priority")}), Res("travel-zones", M.TravelZone, *RES), Res("travel-times", M.TravelTime, *RES),
     Res("schedulable-resources", M.SchedulableResource, "resources.read", None, ops="r"),
     Res("calendars", M.CalendarPolicy, *CAL, links={"programs": L(M.CalendarPolicyProgram, "policy", "program")}),
     Res("calendar-slots", M.CalendarTimeSlot, *CAL, links={"modalities": L(M.CalendarTimeSlotModality, "slot", "modality")}), Res("calendar-exceptions", M.CalendarException, *CAL),
