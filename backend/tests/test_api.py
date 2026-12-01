@@ -811,6 +811,16 @@ def test_date_d_effet(world, plan):
     ad.patch(f"campaigns/{camp}", {"effective_from": "2026-11-30"})
     assert ad.post(f"campaigns/{camp}/runs", {"idempotency_key": "e0"}, ok=422)["code"] == "effective_date"
     ad.patch(f"campaigns/{camp}", {"effective_from": "2026-12-07"})
+    # Un autre profil ne doit jamais gonfler le nombre de semaines du profil
+    # retenu. Sans filtrage par policy, ses créneaux sans fermetures masquaient
+    # les vacances du calendrier général et produisaient des volumes incomplets
+    # seulement visibles au moment de soumettre la proposition.
+    root = ad.get("nodes", is_root="true")["results"][0]["id"]
+    parasite = ad.post("calendars", {"scope_node": root, "name": "Profil sans fermetures", "valid_from": "2026-10-01", "timezone": "Africa/Douala", "priority": -10})
+    source = ad.get("calendar-slots", limit=100)["results"]
+    for s in source:
+        if s["policy"] != parasite["id"]:
+            ad.post("calendar-slots", {"policy": parasite["id"], "weekday": s["weekday"], "start_time": s["start_time"], "end_time": s["end_time"], "slot_kind": s["slot_kind"], "label": s["label"], "modalities": s.get("modalities", [])})
     # une matière déjà entièrement assurée hors EduPlan n'est plus à planifier
     done = ad.get("demands", limit=200)["results"]
     x = next(d for d in done if d["required_minutes"] == 1800)
@@ -830,6 +840,7 @@ def test_date_d_effet(world, plan):
     assert {(o["session_id"], o["starts_at"]) for o in new if o["starts_at"] < "2026-12-06T23:00"} == old and len(old) > 200
     assert all(o["is_locked"] for o in new if o["starts_at"] < "2026-12-06T23:00")
     assert [c for c in pl.post(f"versions/{v}/conflicts", ok=200) if c["constraint_code"] == "demand_unplaced" and c["resolved_at"] is None] == []
+    ad.delete(f"calendars/{parasite['id']}")
     planning.today = lambda: date(2026, 10, 30)
 
 

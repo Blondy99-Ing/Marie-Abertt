@@ -140,15 +140,16 @@ def seed(cur: psycopg.Cursor, actor: uuid.UUID = ACTOR, base: bool = True, shift
 
 
 # ── lecture ──────────────────────────────────────────────────────
-def teaching_weeks(cur: psycopg.Cursor, start: date, end: date, tz: str, origin: date) -> int:
+def teaching_weeks(cur: psycopg.Cursor, policy: uuid.UUID, start: date, end: date, tz: str, origin: date) -> int:
     """Plus grand nombre de semaines que tout jour ouvré garantit, en comptant séparément les semaines A et B."""
     cur.execute("""
         SELECT s.weekday, mod((date_trunc('week', d)::date - date_trunc('week', %(o)s::date)::date) / 7, 2) AS b, count(DISTINCT d)
         FROM generate_series(%(a)s::date, %(e)s::date, interval '1 day') d
         JOIN calendar_time_slots s ON s.weekday = extract(isodow FROM d) AND s.slot_kind = 'teaching'
-        WHERE NOT EXISTS (SELECT 1 FROM calendar_exceptions x WHERE x.policy_id = s.policy_id AND x.kind <> 'opening'
+        WHERE s.policy_id = %(policy)s
+          AND NOT EXISTS (SELECT 1 FROM calendar_exceptions x WHERE x.policy_id = s.policy_id AND x.kind <> 'opening'
               AND tstzrange(x.starts_at, x.ends_at) && tstzrange((d::date + s.start_time) AT TIME ZONE %(tz)s, (d::date + s.end_time) AT TIME ZONE %(tz)s))
-        GROUP BY 1, 2""", {"a": start, "e": end, "tz": tz, "o": origin})
+        GROUP BY 1, 2""", {"policy": policy, "a": start, "e": end, "tz": tz, "o": origin})
     n: dict = defaultdict(dict)
     for wd, b, c in cur.fetchall():
         n[wd][int(b)] = c
@@ -171,7 +172,7 @@ def read_instance(cur: psycopg.Cursor, campaign: uuid.UUID, step: int = 15, base
         return t.hour * 60 + t.minute
 
     cur.execute("SELECT weekday, start_time, end_time FROM calendar_time_slots WHERE policy_id = %s AND slot_kind = 'teaching'", (policy,))
-    cal = Calendar(step, [Window(d, mn(a), mn(b)) for d, a, b in cur.fetchall()], teaching_weeks(cur, effective, end, tz, start))
+    cal = Calendar(step, [Window(d, mn(a), mn(b)) for d, a, b in cur.fetchall()], teaching_weeks(cur, policy, effective, end, tz, start))
     cur.execute("SELECT g.id, g.size_estimate, c.max_daily_minutes FROM planning_campaign_groups x JOIN atomic_groups g ON g.id = x.atomic_group_id JOIN cohorts c ON c.id = g.cohort_id WHERE x.campaign_id = %s", (campaign,))
     rows = cur.fetchall()
     groups = {str(i): n for i, n, _ in rows}
