@@ -1,12 +1,22 @@
-# EduPlan — plateforme de planification académique
+# EduPlan — plateforme de gestion académique et administrative
 
-> Projet logiciel en développement : configuration d'établissements, organisation pédagogique, génération d'emplois du temps et suivi des séances.
+> Projet SaaS en développement : partir de la planification des cours pour construire progressivement une gestion intégrée des établissements d'enseignement.
+>
+> **Établissement pilote prévu : Institut Universitaire Marie-Albert (IUMA)**, pour tester les parcours, recueillir les retours et consolider la solution. Cette phase n'est pas présentée comme un déploiement déjà réalisé.
 
 **État du dépôt :** le code est actuellement réparti sur plusieurs branches de travail. La branche `main` sert de point d'entrée documentaire ; elle ne correspond pas encore à une version intégrée et déployable du produit.
 
 ## Problème traité
 
 La construction manuelle des emplois du temps doit concilier enseignants, groupes d'étudiants, salles, volumes horaires, disponibilités et contraintes de calendrier. EduPlan explore une solution SaaS configurable pour plusieurs établissements.
+
+## Vision produit et progression
+
+La première phase porte sur la **gestion des emplois du temps** : structures académiques, enseignants, affectations, salles, contraintes, génération et validation des plannings. La feuille de route vise ensuite la **gestion des élèves et étudiants**, le **suivi des présences**, le **contrôle des cours effectivement assurés**, le **calcul des heures réalisées**, la **rémunération** et, progressivement, les **finances et autres processus administratifs**.
+
+Ces domaines futurs ne doivent pas être confondus avec les fonctionnalités actuellement intégrées. L'ambition est de relier un cours prévu à sa réalisation vérifiée et, lorsque les règles seront validées, à ses conséquences pédagogiques et financières.
+
+Le [Groupe Marie-Albert](https://groupemariealbert.com/) présente notamment l'Institut Universitaire Marie-Albert et plusieurs établissements scolaires. EduPlan est conçu pour être configurable et s'adapter à différentes structures.
 
 ## Composants existants
 
