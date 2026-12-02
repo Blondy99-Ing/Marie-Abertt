@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, CalendarDays, CircleCheck, GitBranch, Lock, LockOpen, RefreshCw, Save, Send, TriangleAlert, Undo2, X } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft, ArrowRight, CalendarDays, CircleCheck, Download, FileSpreadsheet, GitBranch, Lock, LockOpen, Printer, RefreshCw, Save, Send, TriangleAlert, Undo2, X } from "lucide-react";
+import { useMemo, useState } from "react";
 import { ActionBar, Badge, Button, ButtonLink, Callout, Card, CardHeader, EmptyState, Field, Modal, PageHeader, Select, inputClass } from "@/components/ui";
 import { PlanStepper } from "@/components/screens/steppers";
 import { ApiError, api } from "@/lib/api";
@@ -16,7 +16,10 @@ import { WeekGrid, WeekNav } from "./week-grid";
 interface Group {
   id: string;
   code: string;
+  cohort: string;
 }
+interface Cohort { id: string; code: string; label: string; level: string }
+interface Level { id: string; code: string; label: string; sort_order: number }
 interface Room {
   id: string;
   code: string;
@@ -106,7 +109,10 @@ function Editor({ version, period, onChanged, onFork }: { version: Version; peri
   const [week, setWeek] = useState(monday(first));
   const [group, setGroup] = useState("");
   const [sel, setSel] = useState<Occurrence | null>(null);
+  const [exporting, setExporting] = useState(false);
   const groups = useApi<Group[]>("atomic-groups", true);
+  const cohorts = useApi<Cohort[]>("cohorts", true);
+  const levels = useApi<Level[]>("levels", true);
   const gid = group || groups.data?.[0]?.id || "";
   const occ = useApi<Occurrence[]>(gid ? `versions/${version.id}/occurrences?from=${week}&to=${addDays(week, 6)}${gid === "all" ? "" : `&group=${gid}`}` : null);
   const conf = useApi<Conflict[]>(`versions/${version.id}/conflicts`);
@@ -134,7 +140,10 @@ function Editor({ version, period, onChanged, onFork }: { version: Version; peri
               <option value="all">Tous les groupes</option>
             </Select>
           </Field>
-          <WeekNav week={week} onChange={(w) => (setWeek(w), setSel(null))} min={period.starts_on} max={period.ends_on} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button icon={Download} onClick={() => setExporting(true)}>Éditer / exporter</Button>
+            <WeekNav week={week} onChange={(w) => (setWeek(w), setSel(null))} min={period.starts_on} max={period.ends_on} />
+          </div>
         </div>
         <div className="p-4">
           {occ.error && <Failure error={occ.error} retry={occ.reload} />}
@@ -143,6 +152,9 @@ function Editor({ version, period, onChanged, onFork }: { version: Version; peri
           {occ.data?.length === 0 && <p className="py-4 text-center text-sm text-muted">Aucune séance cette semaine.</p>}
         </div>
       </Card>
+      {exporting && groups.data && cohorts.data && levels.data && (
+        <TimetableExport version={version} period={period} groups={groups.data} cohorts={cohorts.data} levels={levels.data} tz={tz} onClose={() => setExporting(false)} />
+      )}
       <div className="space-y-5">
         {sel && <Session key={sel.id + sel.starts_at + sel.status + sel.is_locked} o={sel} tz={tz} edit={edit} onClose={() => setSel(null)} onSaved={(o) => (setSel(o), refresh())} />}
         <Card>
@@ -202,6 +214,76 @@ function Editor({ version, period, onChanged, onFork }: { version: Version; peri
         </Card>
       </div>
     </div>
+  );
+}
+
+function cycleOf(l: Level) {
+  const v = `${l.code} ${l.label}`.toLowerCase();
+  if (/\b(l[123]|licence)\b/.test(v)) return "Licence";
+  if (/\b(m[12]|master)\b/.test(v)) return "Master";
+  if (/ing[ée]nieur|^ing/.test(v)) return "Ingénieur";
+  return "Autres niveaux";
+}
+
+function csvCell(v: unknown) {
+  const s = String(v ?? "").replace(/^([=+\-@\t\r])/, "'$1").replaceAll('"', '""');
+  return `"${s}"`;
+}
+
+function saveCsv(name: string, rows: string[][]) {
+  const blob = new Blob(["\uFEFF" + rows.map((r) => r.map(csvCell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function TimetableExport({ version, period, groups, cohorts, levels, tz, onClose }: { version: Version; period: Period; groups: Group[]; cohorts: Cohort[]; levels: Level[]; tz: string; onClose: () => void }) {
+  const currentMonth = today(tz).slice(0, 7);
+  const month = currentMonth >= period.starts_on.slice(0, 7) && currentMonth <= period.ends_on.slice(0, 7) ? currentMonth : period.starts_on.slice(0, 7);
+  const [from, setFrom] = useState(`${month}-01`);
+  const monthEnd = new Date(`${month}-01T12:00:00`); monthEnd.setMonth(monthEnd.getMonth() + 1); monthEnd.setDate(0);
+  const [to, setTo] = useState(monthEnd.toISOString().slice(0, 10));
+  const cycles = useMemo(() => [...new Set(levels.map(cycleOf))], [levels]);
+  const [cycle, setCycle] = useState(cycles.includes("Licence") ? "Licence" : cycles[0] ?? "");
+  const cycleLevels = levels.filter((l) => cycleOf(l) === cycle).sort((a, b) => a.sort_order - b.sort_order);
+  const [levelIds, setLevelIds] = useState<string[]>(() => cycleLevels.map((l) => l.id));
+  const eligible = groups.filter((g) => levelIds.includes(cohorts.find((c) => c.id === g.cohort)?.level ?? ""));
+  const [groupIds, setGroupIds] = useState<string[]>([]);
+  const selectedGroups = groupIds.length ? eligible.filter((g) => groupIds.includes(g.id)) : eligible;
+  const occ = useApi<Occurrence[]>(from && to ? `versions/${version.id}/occurrences?from=${from}&to=${to}` : null);
+  const selected = (occ.data ?? []).filter((o) => o.groups.some((g) => selectedGroups.some((x) => x.id === g.id)));
+  const toggle = (set: (v: string[]) => void, values: string[], id: string) => set(values.includes(id) ? values.filter((x) => x !== id) : [...values, id]);
+  const changeCycle = (v: string) => { setCycle(v); setLevelIds(levels.filter((l) => cycleOf(l) === v).map((l) => l.id)); setGroupIds([]); };
+  const rows = selected.map((o) => {
+    const a = local(o.starts_at, tz), b = local(o.ends_at, tz);
+    return [a.date, a.time, b.time, o.course, o.modality, o.teachers.map((x) => x.name).join(", "), o.rooms.map((x) => x.code).join(", "), o.groups.map((x) => x.code).join(", "), o.status === "cancelled" ? "Annulée" : "Prévue"];
+  });
+  const title = `Emploi du temps — Cycle ${cycle} — ${shortDate(from)} au ${shortDate(to)}`;
+  const print = () => {
+    const w = window.open("", "_blank", "noopener,noreferrer");
+    if (!w) return showToast("Autorisez les fenêtres contextuelles pour créer le PDF.", "warning");
+    const esc = (s: unknown) => String(s ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
+    const body = rows.map((r) => `<tr>${r.map((x) => `<td>${esc(x)}</td>`).join("")}</tr>`).join("");
+    w.document.write(`<!doctype html><html lang="fr"><head><title>${esc(title)}</title><style>@page{size:A4 landscape;margin:12mm}body{font:11px Arial;color:#0b1f44}h1{font-size:20px;margin:0 0 4px}.meta{color:#52627a;margin:0 0 14px}table{width:100%;border-collapse:collapse}th{background:#0b2a55;color:white;text-align:left}th,td{border:1px solid #cbd8ea;padding:5px}tr:nth-child(even){background:#f3f7fd}</style></head><body><h1>${esc(title)}</h1><p class="meta">${selectedGroups.map((g) => g.code).join(", ")} · ${rows.length} séances · version ${version.version_no}</p><table><thead><tr>${["Date","Début","Fin","Matière","Type","Enseignant(s)","Salle","Groupe(s)","État"].map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table><script>window.onload=()=>window.print()<\/script></body></html>`);
+    w.document.close();
+  };
+  return (
+    <Modal open onClose={onClose} size="xl" title="Éditer et exporter les emplois du temps" footer={<><Button onClick={onClose}>Fermer</Button><Button icon={FileSpreadsheet} disabled={!rows.length} onClick={() => saveCsv(`emploi-du-temps-${cycle.toLowerCase()}-${from}-${to}.csv`, [["Date","Début","Fin","Matière","Type","Enseignant(s)","Salle","Groupe(s)","État"], ...rows])}>Excel (CSV)</Button><Button variant="primary" icon={Printer} disabled={!rows.length} onClick={print}>Imprimer / PDF</Button></>}>
+      <div className="space-y-5">
+        <Callout tone="blue" title="Export consolidé">Choisissez un cycle complet, quelques niveaux ou des groupes précis. Sans sélection de groupe, tous les groupes des niveaux cochés sont inclus.</Callout>
+        <div className="grid gap-4 md:grid-cols-3">
+          <Field label="Cycle" htmlFor="ex-cycle"><Select id="ex-cycle" value={cycle} onChange={(e) => changeCycle(e.target.value)}>{cycles.map((x) => <option key={x}>{x}</option>)}</Select></Field>
+          <Field label="Du" htmlFor="ex-from"><input id="ex-from" type="date" min={period.starts_on} max={to} className={inputClass} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label="Au" htmlFor="ex-to"><input id="ex-to" type="date" min={from} max={period.ends_on} className={inputClass} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        </div>
+        <section><h3 className="mb-2 font-bold text-ink">Niveaux du cycle</h3><div className="flex flex-wrap gap-2">{cycleLevels.map((l) => <label key={l.id} className={cn("cursor-pointer rounded-lg border px-3 py-2 text-sm font-semibold", levelIds.includes(l.id) ? "border-brand-500 bg-brand-50 text-brand-800" : "border-line text-muted")}><input className="mr-2" type="checkbox" checked={levelIds.includes(l.id)} onChange={() => { toggle(setLevelIds, levelIds, l.id); setGroupIds([]); }} />{l.label}</label>)}</div></section>
+        <section><div className="mb-2 flex items-center justify-between"><h3 className="font-bold text-ink">Groupes</h3><button type="button" className="text-sm font-semibold text-brand-600" onClick={() => setGroupIds(groupIds.length ? [] : eligible.map((g) => g.id))}>{groupIds.length ? "Utiliser tous les groupes" : "Sélectionner individuellement"}</button></div><div className="grid max-h-36 grid-cols-2 gap-2 overflow-y-auto rounded-xl border border-line p-3 md:grid-cols-4">{eligible.map((g) => <label key={g.id} className="text-sm"><input className="mr-2" type="checkbox" checked={!groupIds.length || groupIds.includes(g.id)} onChange={() => toggle(setGroupIds, groupIds.length ? groupIds : eligible.map((x) => x.id), g.id)} />{g.code}</label>)}</div></section>
+        <div className="rounded-xl bg-surface px-4 py-3 text-sm"><strong>{title}</strong><span className="ml-2 text-muted">{occ.loading ? "Chargement…" : `${rows.length} séances · ${selectedGroups.length} groupes`}</span></div>
+        {occ.error && <Failure error={occ.error} retry={occ.reload} />}
+      </div>
+    </Modal>
   );
 }
 
