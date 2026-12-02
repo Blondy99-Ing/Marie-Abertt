@@ -262,12 +262,25 @@ function TimetableExport({ version, period, groups, cohorts, levels, tz, onClose
   });
   const title = `Emploi du temps — Cycle ${cycle} — ${shortDate(from)} au ${shortDate(to)}`;
   const print = () => {
-    const w = window.open("", "_blank", "noopener,noreferrer");
-    if (!w) return showToast("Autorisez les fenêtres contextuelles pour créer le PDF.", "warning");
     const esc = (s: unknown) => String(s ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
     const body = rows.map((r) => `<tr>${r.map((x) => `<td>${esc(x)}</td>`).join("")}</tr>`).join("");
-    w.document.write(`<!doctype html><html lang="fr"><head><title>${esc(title)}</title><style>@page{size:A4 landscape;margin:12mm}body{font:11px Arial;color:#0b1f44}h1{font-size:20px;margin:0 0 4px}.meta{color:#52627a;margin:0 0 14px}table{width:100%;border-collapse:collapse}th{background:#0b2a55;color:white;text-align:left}th,td{border:1px solid #cbd8ea;padding:5px}tr:nth-child(even){background:#f3f7fd}</style></head><body><h1>${esc(title)}</h1><p class="meta">${selectedGroups.map((g) => g.code).join(", ")} · ${rows.length} séances · version ${version.version_no}</p><table><thead><tr>${["Date","Début","Fin","Matière","Type","Enseignant(s)","Salle","Groupe(s)","État"].map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table><script>window.onload=()=>window.print()<\/script></body></html>`);
-    w.document.close();
+    const frame = document.createElement("iframe");
+    frame.setAttribute("title", "Impression de l'emploi du temps");
+    Object.assign(frame.style, { position: "fixed", width: "1px", height: "1px", right: "0", bottom: "0", border: "0", opacity: "0" });
+    document.body.appendChild(frame);
+    const printDocument = frame.contentDocument;
+    if (!printDocument || !frame.contentWindow) {
+      frame.remove();
+      return showToast("Impossible de préparer le document à imprimer.", "warning");
+    }
+    printDocument.open();
+    printDocument.write(`<!doctype html><html lang="fr"><head><title>${esc(title)}</title><style>@page{size:A4 landscape;margin:12mm}body{font:11px Arial;color:#0b1f44}h1{font-size:20px;margin:0 0 4px}.meta{color:#52627a;margin:0 0 14px}table{width:100%;border-collapse:collapse}th{background:#0b2a55;color:white;text-align:left}th,td{border:1px solid #cbd8ea;padding:5px}tr:nth-child(even){background:#f3f7fd}</style></head><body><h1>${esc(title)}</h1><p class="meta">${selectedGroups.map((g) => g.code).join(", ")} · ${rows.length} séances · version ${version.version_no}</p><table><thead><tr>${["Date","Début","Fin","Matière","Type","Enseignant(s)","Salle","Groupe(s)","État"].map((x) => `<th>${x}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></body></html>`);
+    printDocument.close();
+    window.setTimeout(() => {
+      frame.contentWindow?.focus();
+      frame.contentWindow?.print();
+      window.setTimeout(() => frame.remove(), 1_000);
+    }, 100);
   };
   return (
     <Modal open onClose={onClose} size="xl" title="Éditer et exporter les emplois du temps" footer={<><Button onClick={onClose}>Fermer</Button><Button icon={FileSpreadsheet} disabled={!rows.length} onClick={() => saveCsv(`emploi-du-temps-${cycle.toLowerCase()}-${from}-${to}.csv`, [["Date","Début","Fin","Matière","Type","Enseignant(s)","Salle","Groupe(s)","État"], ...rows])}>Excel (CSV)</Button><Button variant="primary" icon={Printer} disabled={!rows.length} onClick={print}>Imprimer / PDF</Button></>}>
@@ -280,7 +293,7 @@ function TimetableExport({ version, period, groups, cohorts, levels, tz, onClose
         </div>
         <section><h3 className="mb-2 font-bold text-ink">Niveaux du cycle</h3><div className="flex flex-wrap gap-2">{cycleLevels.map((l) => <label key={l.id} className={cn("cursor-pointer rounded-lg border px-3 py-2 text-sm font-semibold", levelIds.includes(l.id) ? "border-brand-500 bg-brand-50 text-brand-800" : "border-line text-muted")}><input className="mr-2" type="checkbox" checked={levelIds.includes(l.id)} onChange={() => { toggle(setLevelIds, levelIds, l.id); setGroupIds([]); }} />{l.label}</label>)}</div></section>
         <section><div className="mb-2 flex items-center justify-between"><h3 className="font-bold text-ink">Groupes</h3><button type="button" className="text-sm font-semibold text-brand-600" onClick={() => setGroupIds(groupIds.length ? [] : eligible.map((g) => g.id))}>{groupIds.length ? "Utiliser tous les groupes" : "Sélectionner individuellement"}</button></div><div className="grid max-h-36 grid-cols-2 gap-2 overflow-y-auto rounded-xl border border-line p-3 md:grid-cols-4">{eligible.map((g) => <label key={g.id} className="text-sm"><input className="mr-2" type="checkbox" checked={!groupIds.length || groupIds.includes(g.id)} onChange={() => toggle(setGroupIds, groupIds.length ? groupIds : eligible.map((x) => x.id), g.id)} />{g.code}</label>)}</div></section>
-        <div className="rounded-xl bg-surface px-4 py-3 text-sm"><strong>{title}</strong><span className="ml-2 text-muted">{occ.loading ? "Chargement…" : `${rows.length} séances · ${selectedGroups.length} groupes`}</span></div>
+        <div className="rounded-xl bg-surface px-4 py-3 text-sm"><strong>{title}</strong><span className="ml-2 text-muted">{occ.loading ? "Chargement…" : `${rows.length} séance${rows.length > 1 ? "s" : ""} · ${selectedGroups.length} groupe${selectedGroups.length > 1 ? "s" : ""}`}</span></div>
         {occ.error && <Failure error={occ.error} retry={occ.reload} />}
       </div>
     </Modal>
