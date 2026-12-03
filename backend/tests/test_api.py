@@ -701,11 +701,32 @@ def test_disponibilites_par_l_enseignant(world, plan):
     te = world["te"]
     body = {"valid_from": "2026-10-01", "available": [{"weekday": 1, "start": "07:00", "end": "13:30"}, {"weekday": 2, "start": "07:00", "end": "18:15"}], "preferences": [{"weekday": 2, "start": "07:00", "end": "11:15", "weight": 5}]}
     r = te.call("put", "me/availability", body, 200)
-    assert len(r["available"]) == 2 and r["preferences"][0]["weight"] == 5
+    assert len(r["available"]) == 2 and r["preferences"][0]["weight"] == 5 and r["slots"]
     te.call("put", "me/availability", {**body, "available": [*body["available"], {"weekday": 1, "start": "13:00", "end": "14:00"}]}, 400)
     te.call("put", "me/availability", {**body, "available": [{"weekday": 1, "start": "10:00", "end": "09:00"}]}, 400)
     assert len(te.get("me/availability")["available"]) == 2
     world["st"].get("me/availability", ok=403)
+
+
+def test_espace_enseignant_et_appel(world, plan):
+    ad, te = world["admin"], world["te"]
+    assert te.get("me/profile")["last_name"] == "Ndongo"
+    occ = te.get("timetable", **{"from": "2026-11-30", "to": "2026-12-05"})[0]
+    group = occ["groups"][0]["id"]
+    student = ad.post("students", {"registration_number": "26-GL-001", "first_name": "Kevin", "last_name": "Abessolo", "email": "kevin@test.fr", "status": "active"})
+    ad.post("student-enrollments", {"student": student["id"], "atomic_group": group, "valid_from": "2026-10-01"})
+    te.call("put", f"occurrences/{occ['id']}/attendance", [{"student": student["id"], "status": "present"}], 409)
+    old = sql(world, "SELECT starts_at, ends_at FROM course_occurrences WHERE id = %s", (occ["id"],))[0]
+    now = datetime.now(timezone.utc)
+    try:
+        sql(world, "UPDATE course_occurrences SET starts_at = %s, ends_at = %s WHERE id = %s", (now - timedelta(minutes=30), now + timedelta(minutes=30), occ["id"]))
+        roster = te.get(f"occurrences/{occ['id']}/attendance")
+        assert roster["students"][0]["registration_number"] == "26-GL-001" and not roster["closed"]
+        saved = te.call("put", f"occurrences/{occ['id']}/attendance", [{"student": student["id"], "status": "present"}], 200)
+        assert saved["closed"] and saved["students"][0]["status"] == "present"
+        world["st"].get(f"occurrences/{occ['id']}/attendance", ok=403)
+    finally:
+        sql(world, "UPDATE course_occurrences SET starts_at = %s, ends_at = %s WHERE id = %s", (*old, occ["id"]))
 
 
 def test_absence(world, plan):

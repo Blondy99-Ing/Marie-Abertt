@@ -35,6 +35,14 @@ export interface Workload {
   valid_from: string;
   valid_to: string | null;
 }
+export interface Preference {
+  id: string;
+  teacher: string;
+  weekday: number;
+  time_start: string;
+  time_end: string;
+  weight: number;
+}
 export interface Course {
   id: string;
   code: string;

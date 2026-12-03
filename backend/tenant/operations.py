@@ -1,6 +1,8 @@
 """Absences, changements après publication, constats."""
 from itertools import pairwise
+from datetime import timedelta
 
+from django.db import models
 from django.db.backends.postgresql.psycopg_any import DateTimeTZRange
 from django.utils import timezone
 from rest_framework import serializers
@@ -9,7 +11,7 @@ from rest_framework.response import Response
 from control.errors import Problem
 
 from .base import TenantView, audit, get, locked
-from .models import ApprovalStep, ChangeRequest, CourseOccurrence, OccurrenceGroup, OccurrenceResource, PlanningCampaign, ResourceBlock, SchedulableResource, SessionIdentity, Teacher, TeacherAvailability, TeacherPreference, TeachingDemand, TeachingDemandGroup, TimetableVersion
+from .models import ApprovalStep, AttendanceRecord, CalendarPolicy, CalendarTimeSlot, ChangeRequest, CourseOccurrence, OccurrenceGroup, OccurrenceResource, PlanningCampaign, ResourceBlock, SchedulableResource, SessionIdentity, StudentEnrollment, Teacher, TeacherAvailability, TeacherPreference, TeachingDemand, TeachingDemandGroup, TeachingGroupMember, TimetableVersion
 from .planning import change, create_steps, cursor, moment, recheck, request_node, resource
 from .timetable import occurrences, uuid_of
 
@@ -243,8 +245,11 @@ class MyAvailability(TenantView):
 
     def get(self, request):
         t = self.teacher(request)
+        policies = CalendarPolicy.objects.values_list("id", flat=True)
+        slots = CalendarTimeSlot.objects.filter(policy_id__in=policies, slot_kind="teaching").order_by("weekday", "start_time")
         return Response({"available": [{"weekday": a.weekday, "start": a.time_start, "end": a.time_end, "valid_from": a.valid_from, "valid_to": a.valid_to} for a in TeacherAvailability.objects.filter(teacher=t, effect="available").order_by("weekday", "time_start")],
-                         "preferences": [{"weekday": p.weekday, "start": p.time_start, "end": p.time_end, "weight": p.weight} for p in TeacherPreference.objects.filter(teacher=t).order_by("weekday", "time_start")]})
+                         "preferences": [{"weekday": p.weekday, "start": p.time_start, "end": p.time_end, "weight": p.weight} for p in TeacherPreference.objects.filter(teacher=t).order_by("weekday", "time_start")],
+                         "slots": [{"id": s.id, "weekday": s.weekday, "start": s.start_time, "end": s.end_time, "label": s.label} for s in slots]})
 
     def put(self, request):
         t = self.teacher(request)
@@ -257,6 +262,79 @@ class MyAvailability(TenantView):
         TeacherPreference.objects.bulk_create([TeacherPreference(teacher=t, weekday=w["weekday"], time_start=w["start"], time_end=w["end"], weight=w["weight"]) for w in d["preferences"]])
         audit(request, "availability", "teachers", t.id)
         return self.get(request)
+
+
+class MyProfile(TenantView):
+    """Profil professionnel du compte enseignant connecté."""
+
+    def get(self, request):
+        self.access.require_any("availability.self")
+        t = own_teacher(request.user.id)
+        if t is None:
+            raise Problem(403, "no_teacher", "Aucune fiche d'enseignant n'est liée à ce compte.")
+        return Response({"id": t.id, "employee_code": t.employee_code, "title": t.title, "first_name": t.first_name,
+                         "last_name": t.last_name, "grade": t.grade, "email": t.email, "phone": t.phone, "status": t.status})
+
+
+class AttendanceIn(serializers.Serializer):
+    student = serializers.UUIDField()
+    status = serializers.ChoiceField(("present", "absent"))
+    note = serializers.CharField(max_length=250, allow_blank=True, required=False)
+
+
+class Attendance(TenantView):
+    """Appel d'une occurrence publiée, limité à son enseignant ou au coordonnateur."""
+
+    def occurrence(self, request, pk, write=False):
+        o = CourseOccurrence.objects.select_related("version").filter(pk=pk, version__state="published", status="planned").first()
+        if o is None:
+            raise Problem(404, "not_found", "Séance publiée inconnue.")
+        t = own_teacher(request.user.id)
+        mine = bool(t and OccurrenceResource.objects.filter(occurrence=o, resource__teacher=t).exists())
+        if mine:
+            self.access.require_any("attendance.self")
+        else:
+            self.access.require("operations.manage", o.version.campaign.owner_node_id)
+        if write and not (o.starts_at - timedelta(minutes=15) <= timezone.now() <= o.ends_at + timedelta(hours=2)):
+            raise Problem(409, "attendance_window", "L'appel est ouvert 15 minutes avant le cours et jusqu'à 2 heures après sa fin.")
+        return o
+
+    @staticmethod
+    def roster(o):
+        groups = OccurrenceGroup.objects.filter(occurrence=o).values_list("teaching_group_id", flat=True)
+        atomic = TeachingGroupMember.objects.filter(teaching_group_id__in=groups).values_list("atomic_group_id", flat=True)
+        day = o.starts_at.date()
+        return StudentEnrollment.objects.select_related("student", "atomic_group").filter(
+            atomic_group_id__in=atomic, student__status="active", valid_from__lte=day
+        ).filter(models.Q(valid_to__isnull=True) | models.Q(valid_to__gte=day)).order_by("student_id", "atomic_group__code").distinct("student_id")
+
+    def get(self, request, pk):
+        o = self.occurrence(request, pk)
+        saved = {r.student_id: r for r in AttendanceRecord.objects.filter(occurrence=o)}
+        students = []
+        for e in self.roster(o):
+            r = saved.get(e.student_id)
+            students.append({"id": e.student_id, "registration_number": e.student.registration_number,
+                             "first_name": e.student.first_name, "last_name": e.student.last_name,
+                             "group": e.atomic_group.code, "status": r.status if r else None, "note": r.note if r else ""})
+        return Response({"occurrence": o.id, "starts_at": o.starts_at, "ends_at": o.ends_at, "students": students,
+                         "closed": bool(students) and all(x["status"] for x in students)})
+
+    def put(self, request, pk):
+        o = self.occurrence(request, pk, write=True)
+        serializer = AttendanceIn(data=request.data, many=True)
+        serializer.is_valid(raise_exception=True)
+        roster = {e.student_id for e in self.roster(o)}
+        given = serializer.validated_data
+        ids = [x["student"] for x in given]
+        if len(ids) != len(set(ids)) or set(ids) != roster:
+            raise Problem(422, "roster", "L'appel doit contenir exactement les étudiants inscrits à cette séance.")
+        for row in given:
+            AttendanceRecord.objects.update_or_create(occurrence=o, student_id=row["student"], defaults={
+                "status": row["status"], "note": row.get("note") or None, "marked_by": request.user.id, "marked_at": timezone.now()
+            })
+        audit(request, "attendance", "occurrences", o.id, present=sum(x["status"] == "present" for x in given), total=len(given))
+        return self.get(request, pk)
 
 
 class Execution(TenantView):

@@ -40,7 +40,7 @@ import { Avatar, Button, Modal, Tabs } from "@/components/ui";
 import { NAV_BOTTOM, NAV_DISABLED, NAV_GROUPS, NAV_TOP, isActive, type NavItem } from "./nav";
 
 /** Écrans reliés à l'API. Les autres affichent des données fictives, et le disent. */
-const LIVE = ["/auth/callback", "/", "/planification/campagne", "/planification/diagnostic", "/planification/propositions", "/planification/publication", "/exploitation/suivi", "/ressources/enseignants", "/ressources/enseignants/nouveau", "/ressources/matieres", "/ressources/affectations", "/configuration/identite", "/configuration/organisation", "/configuration/pedagogie", "/configuration/infrastructures", "/configuration/infrastructures/salles-en-lot", "/configuration/infrastructures/salle", "/configuration/regles", "/maquettes"];
+const LIVE = ["/auth/callback", "/", "/enseignant", "/planification/campagne", "/planification/diagnostic", "/planification/propositions", "/planification/publication", "/exploitation/suivi", "/ressources/enseignants", "/ressources/enseignants/nouveau", "/ressources/matieres", "/ressources/affectations", "/configuration/identite", "/configuration/organisation", "/configuration/pedagogie", "/configuration/infrastructures", "/configuration/infrastructures/salles-en-lot", "/configuration/infrastructures/salle", "/configuration/regles", "/maquettes"];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const session = useSession();
@@ -65,12 +65,19 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function Shell({ children, connected }: { children: ReactNode; connected: boolean }) {
   const pathname = normalizePath(usePathname() || "/");
+  const router = useRouter();
+  const session = useSession();
   const [navOpen, setNavOpen] = useState(false);
   const [mockupOpen, setMockupOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const screen = findScreen(pathname);
   const hydrated = useStore((s) => s.hydrated);
   const rev = useStore((s) => s.rev);
+  const teacherOnly = Boolean(session.me?.teacher && !session.me.permissions["organization.read"]);
+
+  useEffect(() => {
+    if (teacherOnly && pathname !== "/enseignant/") router.replace("/enseignant/");
+  }, [pathname, router, teacherOnly]);
 
   // Referme la navigation mobile et le panneau maquette à chaque changement d'écran.
   const [prevPath, setPrevPath] = useState(pathname);
@@ -145,6 +152,7 @@ function Sidebar({ pathname, open, onClose }: { pathname: string; open: boolean;
   const org = useStore((s) => s.org);
   const session = useSession();
   const [collapsed, setCollapsed] = useState<string[]>([]);
+  const teacherOnly = Boolean(session.me?.teacher && !session.me.permissions["organization.read"]);
 
   return (
     <aside
@@ -170,11 +178,11 @@ function Sidebar({ pathname, open, onClose }: { pathname: string; open: boolean;
       </div>
 
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
-        {NAV_TOP.map((item) => (
+        {(teacherOnly ? [{ label: "Mon espace enseignant", href: "/enseignant/", icon: GraduationCap, match: "/enseignant" }] : NAV_TOP).map((item) => (
           <NavLink key={item.href} item={item} active={isActive(pathname, item)} />
         ))}
 
-        {NAV_GROUPS.map((g) => {
+        {!teacherOnly && NAV_GROUPS.map((g) => {
           const isCollapsed = collapsed.includes(g.label);
           const GIcon = g.icon;
           const groupActive = g.items.some((i) => isActive(pathname, i));
@@ -204,7 +212,7 @@ function Sidebar({ pathname, open, onClose }: { pathname: string; open: boolean;
           );
         })}
 
-        <div className="mt-3 border-t border-navy-800 pt-3">
+        {!teacherOnly && <div className="mt-3 border-t border-navy-800 pt-3">
           {NAV_BOTTOM.map((item) => (
             <NavLink key={item.href} item={item} active={isActive(pathname, item)} />
           ))}
@@ -220,7 +228,7 @@ function Sidebar({ pathname, open, onClose }: { pathname: string; open: boolean;
               {label}
             </span>
           ))}
-        </div>
+        </div>}
       </nav>
 
       {session.status === "demo" && <SidebarProgress />}

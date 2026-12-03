@@ -1,0 +1,88 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { CalendarDays, Check, Clock3, GraduationCap, Save, UserCheck, UserRound, X } from "lucide-react";
+import { api } from "@/lib/api";
+import { useSession } from "@/lib/session";
+import { showToast } from "@/lib/store";
+import { addDays, local, longDate, today } from "@/lib/time";
+import { useAction, useApi } from "@/lib/use-api";
+import { Avatar, Badge, Button, Card, CardHeader, Modal, PageHeader, Tabs } from "@/components/ui";
+import { Failure, Loading, type Occurrence } from "./common";
+
+interface Profile { id: string; employee_code: string | null; title: string | null; first_name: string; last_name: string; grade: string | null; email: string | null; phone: string | null; status: string }
+interface Slot { id: string; weekday: number; start: string; end: string; label: string | null }
+interface AvailabilityData { available: Array<{ weekday: number; start: string; end: string }>; preferences: Array<{ weekday: number; start: string; end: string; weight: number }>; slots: Slot[] }
+type Choice = "none" | "available" | "preferred";
+interface Student { id: string; registration_number: string; first_name: string; last_name: string; group: string; status: "present" | "absent" | null; note: string }
+interface AttendanceData { occurrence: string; starts_at: string; ends_at: string; students: Student[]; closed: boolean }
+
+const DAYS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+const hm = (x: string) => x.slice(0, 5);
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+const name = (p: Profile) => [p.title, p.last_name, p.first_name].filter(Boolean).join(" ");
+
+export function TeacherPortal() {
+  const profile = useApi<Profile>("me/profile");
+  const [tab, setTab] = useState("planning");
+  return (
+    <div className="mx-auto max-w-6xl space-y-5 pb-20 md:pb-6">
+      <PageHeader icon={GraduationCap} title="Mon espace enseignant" subtitle="Planning, disponibilités, préférences et appel des étudiants." />
+      <Tabs label="Sections de l'espace enseignant" value={tab} onChange={setTab} tabs={[
+        { id: "planning", label: "Mes cours", icon: CalendarDays },
+        { id: "availability", label: "Disponibilités", icon: Clock3 },
+        { id: "profile", label: "Mon profil", icon: UserRound },
+      ]} />
+      {profile.loading && <Loading />}
+      {profile.error && <Failure error={profile.error} retry={profile.reload} />}
+      {profile.data && tab === "planning" && <MyClasses />}
+      {profile.data && tab === "availability" && <MyAvailability />}
+      {profile.data && tab === "profile" && <MyProfile profile={profile.data} />}
+    </div>
+  );
+}
+
+function MyProfile({ profile }: { profile: Profile }) {
+  return <Card className="p-5"><div className="flex flex-col items-center gap-5 sm:flex-row sm:items-start"><Avatar name={name(profile)} size="xl" /><div className="min-w-0"><h2 className="text-xl font-extrabold text-ink">{name(profile)}</h2><p className="text-muted">{profile.grade ?? "Enseignant"}</p><dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-muted">Matricule</dt><dd className="font-semibold">{profile.employee_code ?? "Non renseigné"}</dd></div><div><dt className="text-muted">Statut</dt><dd><Badge tone="green">{profile.status === "active" ? "Actif" : profile.status}</Badge></dd></div><div><dt className="text-muted">Courriel</dt><dd className="font-semibold">{profile.email ?? "Non renseigné"}</dd></div><div><dt className="text-muted">Téléphone</dt><dd className="font-semibold">{profile.phone ?? "Non renseigné"}</dd></div></dl></div></div></Card>;
+}
+
+function MyAvailability() {
+  const saved = useApi<AvailabilityData>("me/availability");
+  const [draft, setDraft] = useState<Record<string, Choice> | null>(null);
+  const action = useAction();
+  const teaching = [...new Map((saved.data?.slots ?? []).map((s) => [`${s.weekday}-${hm(s.start)}-${hm(s.end)}`, s])).values()]
+    .sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
+  const values = draft ?? Object.fromEntries(teaching.map((s) => {
+    const preferred = saved.data?.preferences.some((p) => p.weekday === s.weekday && hm(p.start) <= hm(s.start) && hm(p.end) >= hm(s.end));
+    const available = saved.data?.available.some((p) => p.weekday === s.weekday && hm(p.start) <= hm(s.start) && hm(p.end) >= hm(s.end));
+    return [s.id, preferred ? "preferred" : available ? "available" : "none"];
+  }));
+  if (saved.loading && !saved.data) return <Loading />;
+  if (saved.error) return <Failure error={saved.error} retry={saved.reload} />;
+  return <Card><CardHeader icon={Clock3} title="Mes disponibilités et préférences" subtitle="Les créneaux proviennent de la configuration pédagogique de votre établissement." /><div className="space-y-4 p-4 md:p-5">
+    <div className="flex flex-wrap gap-3 text-xs"><Badge tone="gray">Indisponible</Badge><Badge tone="green">Disponible</Badge><Badge tone="violet">Préféré</Badge></div>
+    {!teaching.length && <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900">Aucun créneau d’enseignement n’est configuré.</p>}
+    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{teaching.map((s) => { const v = values[s.id] ?? "none"; return <button key={s.id} type="button" onClick={() => setDraft({ ...values, [s.id]: v === "none" ? "available" : v === "available" ? "preferred" : "none" })} className={`rounded-xl border p-3 text-left transition ${v === "preferred" ? "border-violet-300 bg-violet-50" : v === "available" ? "border-emerald-300 bg-emerald-50" : "border-line bg-slate-50"}`}><span className="block font-bold text-ink">{DAYS[s.weekday - 1]} · {hm(s.start)}–{hm(s.end)}</span><span className="text-xs text-muted">{s.label || "Cours"} · {v === "preferred" ? "Préféré" : v === "available" ? "Disponible" : "Indisponible"}</span></button>; })}</div>
+    <Button variant="primary" icon={Save} disabled={action.busy || !teaching.length} onClick={() => action.run(async () => { const selected = teaching.filter((s) => values[s.id] !== "none"); await api("me/availability", "PUT", { valid_from: ymd(new Date()), available: selected.map((s) => ({ weekday: s.weekday, start: hm(s.start), end: hm(s.end) })), preferences: selected.filter((s) => values[s.id] === "preferred").map((s) => ({ weekday: s.weekday, start: hm(s.start), end: hm(s.end), weight: 5 })) }); setDraft(null); saved.reload(); showToast("Disponibilités et préférences enregistrées."); })}>Enregistrer</Button>
+  </div></Card>;
+}
+
+function MyClasses() {
+  const tz = useSession().me?.timezone ?? "Africa/Douala";
+  const now = today(tz);
+  const classes = useApi<Occurrence[]>(`timetable?from=${addDays(now, -1)}&to=${addDays(now, 14)}`);
+  const [selected, setSelected] = useState<Occurrence | null>(null);
+  if (classes.loading) return <Loading />;
+  if (classes.error) return <Failure error={classes.error} retry={classes.reload} />;
+  return <><Card><CardHeader icon={CalendarDays} title="Mes prochains cours" subtitle="Planning publié des deux prochaines semaines." /><div className="divide-y divide-line">{(classes.data ?? []).map((o) => { const start = local(o.starts_at, tz); const end = local(o.ends_at, tz); return <article key={o.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center"><div className="min-w-0 flex-1"><p className="font-bold text-ink">{o.course} <Badge tone="blue">{o.modality}</Badge></p><p className="mt-1 text-sm text-muted">{longDate(start.date)} · {start.time}–{end.time}</p><p className="text-xs text-muted">{o.groups.map((g) => g.code).join(", ")} · {o.rooms.map((r) => r.code).join(", ") || "Salle à confirmer"}</p></div><Button icon={UserCheck} onClick={() => setSelected(o)}>Faire l’appel</Button></article>; })}{!classes.data?.length && <p className="p-5 text-sm text-muted">Aucun cours publié sur cette période.</p>}</div></Card>{selected && <Attendance occurrence={selected} onClose={() => setSelected(null)} />}</>;
+}
+
+function Attendance({ occurrence, onClose }: { occurrence: Occurrence; onClose: () => void }) {
+  const data = useApi<AttendanceData>(`occurrences/${occurrence.id}/attendance`);
+  const [draft, setDraft] = useState<Record<string, "present" | "absent">>({});
+  const action = useAction();
+  const statuses = useMemo(() => Object.fromEntries((data.data?.students ?? []).map((s) => [s.id, draft[s.id] ?? s.status ?? "present"])), [data.data, draft]);
+  return <Modal open title={`Appel — ${occurrence.course}`} onClose={onClose} footer={<><Button onClick={onClose}>Fermer</Button><Button variant="primary" icon={Save} disabled={action.busy || !data.data?.students.length} onClick={() => action.run(async () => { await api(`occurrences/${occurrence.id}/attendance`, "PUT", data.data!.students.map((s) => ({ student: s.id, status: statuses[s.id], note: s.note }))); showToast("Appel enregistré."); data.reload(); })}>Enregistrer l’appel</Button></>}>
+    {data.loading && <Loading />}{data.error && <Failure error={data.error} retry={data.reload} />}{data.data && <div className="space-y-3"><p className="text-sm text-muted">{data.data.students.length} étudiant(s) inscrit(s). Touchez un statut pour le modifier.</p>{data.data.students.map((s) => { const present = statuses[s.id] === "present"; return <div key={s.id} className="flex items-center gap-3 rounded-xl border border-line p-3"><Avatar name={`${s.first_name} ${s.last_name}`} size="sm"/><div className="min-w-0 flex-1"><p className="truncate font-semibold text-ink">{s.last_name} {s.first_name}</p><p className="text-xs text-muted">{s.registration_number} · {s.group}</p></div><button type="button" onClick={() => setDraft({ ...draft, [s.id]: present ? "absent" : "present" })} className={`inline-flex min-h-10 items-center gap-1 rounded-lg px-3 text-sm font-bold ${present ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700"}`}>{present ? <Check className="size-4"/> : <X className="size-4"/>}{present ? "Présent" : "Absent"}</button></div>; })}{!data.data.students.length && <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900">Aucun étudiant inscrit dans les groupes de cette séance.</p>}</div>}
+  </Modal>;
+}

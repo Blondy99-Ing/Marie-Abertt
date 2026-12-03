@@ -11,7 +11,7 @@ import { showToast } from "@/lib/store";
 import { hours, today } from "@/lib/time";
 import { useAction, useApi } from "@/lib/use-api";
 import { Failure, Loading } from "./common";
-import { covered, useCalendarShape, loadByTeacher, teacherName, useReference, weeksOf, type Assignment, type Availability, type Demand, type Shape, type Teacher, type Workload } from "./resources";
+import { covered, useCalendarShape, loadByTeacher, teacherName, useReference, weeksOf, type Assignment, type Availability, type Demand, type Preference, type Shape, type Teacher, type Workload } from "./resources";
 
 const STATUS: Record<Teacher["status"], [string, Tone]> = { active: ["Actif", "green"], pending: ["En attente", "orange"], inactive: ["Inactif", "gray"] };
 
@@ -22,6 +22,7 @@ export function LiveEnseignants() {
   const ref = useReference();
   const shape = useCalendarShape();
   const avail = useApi<Availability[]>("availability", true);
+  const preferences = useApi<Preference[]>("preferences", true);
   const loads = useApi<Workload[]>("workloads", true);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
@@ -45,6 +46,7 @@ export function LiveEnseignants() {
   const reload = () => {
     ref.reload();
     avail.reload();
+    preferences.reload();
     loads.reload();
   };
   const all = rows.length === (ref.teachers.data ?? []).length ? rows : null;
@@ -130,11 +132,12 @@ export function LiveEnseignants() {
         </Card>
         {current && shape ? (
           <TeacherPanel
-            key={current.t.id + shape.halves.map((h) => h.start + h.end).join()}
+            key={current.t.id + shape.halves.map((h) => h.start + h.end).join() + (preferences.data ?? []).filter((p) => p.teacher === current.t.id).map((p) => p.id).join()}
             shape={shape}
             t={current.t}
             workload={current.w}
             avail={(avail.data ?? []).filter((a) => a.teacher === current.t.id)}
+            preferences={(preferences.data ?? []).filter((p) => p.teacher === current.t.id)}
             minutes={current.minutes}
             weeks={weeks}
             manage={manage}
@@ -157,6 +160,7 @@ function TeacherPanel({
   t,
   workload,
   avail,
+  preferences,
   minutes,
   weeks,
   manage,
@@ -170,6 +174,7 @@ function TeacherPanel({
   t: Teacher;
   workload?: Workload;
   avail: Availability[];
+  preferences: Preference[];
   minutes: number;
   weeks: number;
   manage: boolean;
@@ -186,6 +191,7 @@ function TeacherPanel({
   const [weekly, setWeekly] = useState(workload ? String(workload.max_weekly_minutes / 60) : "");
   const [daily, setDaily] = useState(workload ? String(workload.max_daily_minutes / 60) : "");
   const [grid, setGrid] = useState(() => new Set(shape.days.flatMap((_, i) => shape.halves.filter((h) => covered(avail, i + 1, h.start, h.end)).map((h) => `${i + 1}${h.key}`))));
+  const [preferred, setPreferred] = useState(() => new Set(shape.days.flatMap((_, i) => shape.halves.filter((h) => preferences.some((p) => p.weekday === i + 1 && p.time_start.slice(0, 5) <= h.start && p.time_end.slice(0, 5) >= h.end && p.weight > 0)).map((h) => `${i + 1}${h.key}`))));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
   const dirty = form.title !== (t.title ?? "") || form.first_name !== t.first_name || form.last_name !== t.last_name || form.grade !== (t.grade ?? "") || form.email !== (t.email ?? "") || form.phone !== (t.phone ?? "") || form.status !== t.status;
@@ -212,16 +218,19 @@ function TeacherPanel({
       // les plages « indisponible » saisies ailleurs sont conservées ; la grille remplace les plages « disponible »
       const from = avail.find((a) => a.effect === "available")?.valid_from ?? today(tz);
       for (const a of avail.filter((x) => x.effect === "available")) await api(`availability/${a.id}`, "DELETE");
+      for (const p of preferences) await api(`preferences/${p.id}`, "DELETE");
       for (const k of grid) {
         const h = shape.halves.find((x) => k.endsWith(x.key))!;
         await api("availability", "POST", { teacher: t.id, weekday: Number(k.slice(0, -h.key.length)), time_start: h.start, time_end: h.end, effect: "available", valid_from: from });
+        if (preferred.has(k)) await api("preferences", "POST", { teacher: t.id, weekday: Number(k.slice(0, -h.key.length)), time_start: h.start, time_end: h.end, weight: 5 });
       }
-      showToast(grid.size ? "Disponibilités enregistrées." : "Aucune disponibilité : l'enseignant ne pourra pas être planifié.", grid.size ? "success" : "warning");
+      showToast(grid.size ? "Disponibilités et préférences enregistrées." : "Aucune disponibilité : l'enseignant ne pourra pas être planifié.", grid.size ? "success" : "warning");
       onChanged();
     });
   const gridDirty = (() => {
     const before = new Set(shape.days.flatMap((_, i) => shape.halves.filter((h) => covered(avail, i + 1, h.start, h.end)).map((h) => `${i + 1}${h.key}`)));
-    return before.size !== grid.size || [...grid].some((k) => !before.has(k));
+    const beforePreferred = new Set(shape.days.flatMap((_, i) => shape.halves.filter((h) => preferences.some((p) => p.weekday === i + 1 && p.time_start.slice(0, 5) <= h.start && p.time_end.slice(0, 5) >= h.end && p.weight > 0)).map((h) => `${i + 1}${h.key}`)));
+    return before.size !== grid.size || [...grid].some((k) => !before.has(k)) || beforePreferred.size !== preferred.size || [...preferred].some((k) => !beforePreferred.has(k));
   })();
 
   return (
@@ -314,25 +323,21 @@ function TeacherPanel({
                   {shape.halves.map((h) => {
                     const k = `${i + 1}${h.key}`;
                     const on = grid.has(k);
+                    const pref = preferred.has(k);
                     return (
                       <td key={h.key} className="py-1 pr-2">
                         <button
                           type="button"
                           aria-pressed={on}
-                          aria-label={`${d} ${h.label.toLowerCase()} : ${on ? "disponible" : "indisponible"}`}
+                          aria-label={`${d} ${h.label.toLowerCase()} : ${pref ? "préféré" : on ? "disponible" : "indisponible"}`}
                           disabled={!manage}
                           onClick={() =>
                             // à partir de l'état courant : des clics rapprochés ne s'annulent pas
-                            setGrid((prev) => {
-                              const n = new Set(prev);
-                              if (n.has(k)) n.delete(k);
-                              else n.add(k);
-                              return n;
-                            })
+                            { if (!on) setGrid((prev) => new Set(prev).add(k)); else if (!pref) setPreferred((prev) => new Set(prev).add(k)); else { setPreferred((prev) => { const n = new Set(prev); n.delete(k); return n; }); setGrid((prev) => { const n = new Set(prev); n.delete(k); return n; }); } }
                           }
-                          className={cn("h-9 w-full cursor-pointer rounded-md border text-[12px] font-semibold disabled:cursor-default", on ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-line bg-surface text-muted")}
+                          className={cn("h-9 w-full cursor-pointer rounded-md border text-[12px] font-semibold disabled:cursor-default", pref ? "border-violet-300 bg-violet-50 text-violet-800" : on ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-line bg-surface text-muted")}
                         >
-                          {on ? "Disponible" : "—"}
+                          {pref ? "Préféré" : on ? "Disponible" : "—"}
                         </button>
                       </td>
                     );
@@ -343,7 +348,7 @@ function TeacherPanel({
           </table>
           {manage && (
             <Button size="sm" icon={Save} disabled={act.busy || !gridDirty} onClick={saveGrid}>
-              Enregistrer les disponibilités
+              Enregistrer disponibilités et préférences
             </Button>
           )}
         </section>

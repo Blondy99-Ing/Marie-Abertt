@@ -7,7 +7,7 @@ PERMISSIONS = {
     "resources.read": "Voir enseignants et salles", "resources.manage": "Modifier enseignants et salles", "availability.self": "Déclarer ses disponibilités",
     "imports.manage": "Importer des fichiers", "planning.read": "Voir les campagnes", "planning.manage": "Préparer et ajuster les plannings",
     "planning.approve": "Approuver", "planning.publish": "Publier", "operations.manage": "Gérer absences, rattrapages et constats",
-    "changes.request": "Demander un changement", "timetable.read": "Voir tous les plannings publiés", "timetable.self": "Voir son planning publié", "audit.read": "Voir le journal",
+    "changes.request": "Demander un changement", "timetable.read": "Voir tous les plannings publiés", "timetable.self": "Voir son planning publié", "attendance.self": "Faire l'appel de ses cours", "audit.read": "Voir le journal",
 }
 ROLES = {
     "admin": ("Administrateur", list(PERMISSIONS)),
@@ -15,7 +15,7 @@ ROLES = {
     "planificateur": ("Planificateur", ["organization.read", "academics.read", "resources.read", "resources.manage", "calendar.manage", "imports.manage", "planning.read", "planning.manage", "operations.manage", "changes.request", "timetable.read"]),
     "responsable": ("Responsable pédagogique", ["organization.read", "academics.read", "resources.read", "planning.read", "planning.approve", "timetable.read"]),
     "direction": ("Direction académique", ["organization.read", "academics.read", "resources.read", "planning.read", "planning.approve", "planning.publish", "timetable.read"]),
-    "enseignant": ("Enseignant", ["availability.self", "changes.request", "timetable.self"]),
+    "enseignant": ("Enseignant", ["availability.self", "changes.request", "timetable.self", "attendance.self"]),
     "apprenant": ("Apprenant", ["timetable.self"]),
 }
 CONSTRAINTS = {"demand_unplaced": "hard", "resource_overlap": "hard", "official_overlap": "hard", "resource_blocked": "hard", "room_capacity": "hard"}

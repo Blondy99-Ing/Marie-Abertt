@@ -58,7 +58,7 @@ RESOURCES = [
     Res("requirements", M.CourseRequirement, *ACA, scope="curriculum_course__unit__" + UNIT, links={"room_types": L(M.RequirementRoomType, "course_requirement", "room_type"), "equipment": L(M.RequirementEquipment, "course_requirement", "equipment", "min_quantity")}),
     Res("cohorts", M.Cohort, *ACA, scope="owner_node_id"), Res("offerings", M.CurriculumTermOffering, *ACA, scope="cohort__owner_node_id", readonly=("program_version_id", "level_id", "academic_year_id")),
     Res("atomic-groups", M.AtomicGroup, *ACA, scope="cohort__owner_node_id"), Res("teaching-groups", M.TeachingGroup, *ACA, links={"members": L(M.TeachingGroupMember, "teaching_group", "atomic_group")}),
-    Res("student-access", M.StudentGroupAccess, "users.manage", "users.manage"),
+    Res("student-access", M.StudentGroupAccess, "users.manage", "users.manage"), Res("students", M.Student, "academics.read", "academics.manage"), Res("student-enrollments", M.StudentEnrollment, "academics.read", "academics.manage"),
     Res("demands", M.TeachingDemand, *ACA, readonly=("status",), links={"coverages": L(M.DemandCoverage, "demand", "offering", "course_requirement"), "groups": L(M.TeachingDemandGroup, "demand", "teaching_group"), "room_types": L(M.DemandRoomType, "demand", "room_type")}),
     Res("assignments", M.TeachingAssignment, *ACA, readonly=("assigned_by",)),
     Res("teachers", M.Teacher, *RES), Res("availability", M.TeacherAvailability, *RES), Res("preferences", M.TeacherPreference, *RES), Res("workloads", M.TeacherWorkloadPolicy, *RES), Res("affiliations", M.TeacherAffiliation, *RES, scope="node_id"),
