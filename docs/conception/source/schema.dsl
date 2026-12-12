@@ -819,3 +819,33 @@ state varchar(10) {valid,rejected,applied} : Résultat
 raw jsonb : Contenu lu
 errors jsonb =[] : Erreurs
 u job_id, row_no : une ligne, un résultat
+
+## Étudiants et présences
+# students : Étudiant connu de l'établissement, indépendamment de son compte de connexion.
+id uuid pk : Étudiant
+global_user_id uuid? : Compte lié, s'il existe
+registration_number varchar(80) : Matricule
+first_name varchar(120) : Prénom
+last_name varchar(120) : Nom
+email varchar(254)? : Courriel
+status varchar(16) {active,inactive} =active : Situation
+! UNIQUE (registration_number) : un matricule désigne un étudiant
+# student_enrollments : Inscription datée d'un étudiant dans un groupe élémentaire.
+id uuid pk : Inscription
+student_id uuid ->students : Étudiant
+atomic_group_id uuid ->atomic_groups : Groupe
+valid_from date : Début
+valid_to date? : Fin
+! CHECK (valid_to IS NULL OR valid_to >= valid_from) : période cohérente
+! UNIQUE (student_id, atomic_group_id, valid_from) : pas de doublon
+i atomic_group_id, valid_from, valid_to : liste d'appel d'un groupe
+# attendance_records : Présence relevée pour une séance.
+id uuid pk : Relevé
+occurrence_id uuid ->course_occurrences : Séance
+student_id uuid ->students : Étudiant
+status varchar(16) {present,absent} : Constat
+marked_by uuid : Auteur du relevé
+marked_at timestamptz =now : Moment du relevé
+note varchar(250)? : Remarque
+! UNIQUE (occurrence_id, student_id) : un constat par étudiant et par séance
+i occurrence_id : relevés d'une séance

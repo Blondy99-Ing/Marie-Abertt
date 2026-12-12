@@ -490,38 +490,6 @@ class StudentGroupAccess(models.Model):
         db_table = "student_group_access"
 
 
-class Student(models.Model):
-    """Étudiant connu de l'établissement, indépendamment de son compte de connexion."""
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
-    global_user_id = models.UUIDField(null=True, blank=True)
-    registration_number = models.CharField(max_length=80, unique=True)
-    first_name = models.CharField(max_length=120)
-    last_name = models.CharField(max_length=120)
-    email = models.CharField(max_length=254, null=True, blank=True)
-    status = models.CharField(max_length=16, default='active', choices=[('active', 'active'), ('inactive', 'inactive')])
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        managed = False
-        db_table = "students"
-
-
-class StudentEnrollment(models.Model):
-    """Inscription datée d'un étudiant dans un groupe élémentaire."""
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
-    student = models.ForeignKey("Student", models.DO_NOTHING, db_column='student_id', related_name='+')
-    atomic_group = models.ForeignKey("AtomicGroup", models.DO_NOTHING, db_column='atomic_group_id', related_name='+')
-    valid_from = models.DateField()
-    valid_to = models.DateField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        managed = False
-        db_table = "student_enrollments"
-
-
 class TeachingDemand(models.Model):
     """Besoin à planifier : une même séance pour tous ses groupes."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)
@@ -1182,23 +1150,6 @@ class OccurrenceGroup(models.Model):
         db_table = "occurrence_groups"
 
 
-class AttendanceRecord(models.Model):
-    """Présence d'un étudiant à une occurrence précise."""
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
-    occurrence = models.ForeignKey("CourseOccurrence", models.DO_NOTHING, db_column='occurrence_id', related_name='+')
-    student = models.ForeignKey("Student", models.DO_NOTHING, db_column='student_id', related_name='+')
-    status = models.CharField(max_length=16, choices=[('present', 'present'), ('absent', 'absent')])
-    marked_by = models.UUIDField()
-    marked_at = models.DateTimeField(default=timezone.now)
-    note = models.CharField(max_length=250, null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        managed = False
-        db_table = "attendance_records"
-
-
 class OccurrenceResource(models.Model):
     """Enseignants et salles d'un placement ; l'horaire vient du placement."""
     pk = models.CompositePrimaryKey('occurrence_id', 'resource_id')
@@ -1339,3 +1290,52 @@ class ImportJobRow(models.Model):
     class Meta:
         managed = False
         db_table = "import_job_rows"
+
+
+class Student(models.Model):
+    """Étudiant connu de l'établissement, indépendamment de son compte de connexion."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    global_user_id = models.UUIDField(null=True, blank=True)
+    registration_number = models.CharField(max_length=80)
+    first_name = models.CharField(max_length=120)
+    last_name = models.CharField(max_length=120)
+    email = models.CharField(max_length=254, null=True, blank=True)
+    status = models.CharField(max_length=16, default='active', choices=[('active', 'active'), ('inactive', 'inactive')])
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "students"
+
+
+class StudentEnrollment(models.Model):
+    """Inscription datée d'un étudiant dans un groupe élémentaire."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    student = models.ForeignKey("Student", models.DO_NOTHING, db_column='student_id', related_name='+')
+    atomic_group = models.ForeignKey("AtomicGroup", models.DO_NOTHING, db_column='atomic_group_id', related_name='+')
+    valid_from = models.DateField()
+    valid_to = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "student_enrollments"
+
+
+class AttendanceRecord(models.Model):
+    """Présence relevée pour une séance."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    occurrence = models.ForeignKey("CourseOccurrence", models.DO_NOTHING, db_column='occurrence_id', related_name='+')
+    student = models.ForeignKey("Student", models.DO_NOTHING, db_column='student_id', related_name='+')
+    status = models.CharField(max_length=16, choices=[('present', 'present'), ('absent', 'absent')])
+    marked_by = models.UUIDField()
+    marked_at = models.DateTimeField(default=timezone.now)
+    note = models.CharField(max_length=250, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "attendance_records"

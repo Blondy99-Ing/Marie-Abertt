@@ -911,6 +911,44 @@ CREATE TABLE import_job_rows (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- Étudiant connu de l'établissement, indépendamment de son compte de connexion.
+CREATE TABLE students (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  global_user_id uuid,
+  registration_number varchar(80) NOT NULL,
+  first_name varchar(120) NOT NULL,
+  last_name varchar(120) NOT NULL,
+  email varchar(254),
+  status varchar(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+  UNIQUE (registration_number),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+-- Inscription datée d'un étudiant dans un groupe élémentaire.
+CREATE TABLE student_enrollments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  student_id uuid NOT NULL,
+  atomic_group_id uuid NOT NULL,
+  valid_from date NOT NULL,
+  valid_to date,
+  CHECK (valid_to IS NULL OR valid_to >= valid_from),
+  UNIQUE (student_id, atomic_group_id, valid_from),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+-- Présence relevée pour une séance.
+CREATE TABLE attendance_records (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  occurrence_id uuid NOT NULL,
+  student_id uuid NOT NULL,
+  status varchar(16) NOT NULL CHECK (status IN ('present', 'absent')),
+  marked_by uuid NOT NULL,
+  marked_at timestamptz NOT NULL DEFAULT now(),
+  note varchar(250),
+  UNIQUE (occurrence_id, student_id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
 
 CREATE UNIQUE INDEX ON tenant_settings (only_row);
 CREATE UNIQUE INDEX ON tenant_settings (root_node_id);
@@ -1093,6 +1131,10 @@ ALTER TABLE approval_steps ADD FOREIGN KEY (role_id) REFERENCES roles(id) ON DEL
 ALTER TABLE publication_events ADD FOREIGN KEY (version_id) REFERENCES timetable_versions(id) ON DELETE RESTRICT;
 ALTER TABLE publication_events ADD FOREIGN KEY (previous_version_id) REFERENCES timetable_versions(id) ON DELETE RESTRICT;
 ALTER TABLE import_job_rows ADD FOREIGN KEY (job_id) REFERENCES import_jobs(id) ON DELETE CASCADE;
+ALTER TABLE student_enrollments ADD FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE RESTRICT;
+ALTER TABLE student_enrollments ADD FOREIGN KEY (atomic_group_id) REFERENCES atomic_groups(id) ON DELETE RESTRICT;
+ALTER TABLE attendance_records ADD FOREIGN KEY (occurrence_id) REFERENCES course_occurrences(id) ON DELETE RESTRICT;
+ALTER TABLE attendance_records ADD FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE RESTRICT;
 
 ALTER TABLE curriculum_term_offerings ADD FOREIGN KEY (cohort_id, program_version_id, level_id) REFERENCES cohorts(id, program_version_id, level_id) ON DELETE RESTRICT;
 ALTER TABLE curriculum_term_offerings ADD FOREIGN KEY (curriculum_semester_id, program_version_id, level_id) REFERENCES curriculum_semesters(id, program_version_id, level_id) ON DELETE RESTRICT;
@@ -1200,6 +1242,9 @@ CREATE INDEX ON approval_steps (version_id);
 CREATE INDEX ON approval_steps (role_id);
 CREATE INDEX ON publication_events (version_id);
 CREATE INDEX ON publication_events (previous_version_id);
+CREATE INDEX ON student_enrollments (atomic_group_id, valid_from, valid_to);
+CREATE INDEX ON attendance_records (occurrence_id);
+CREATE INDEX ON attendance_records (student_id);
 
 -- EduPlan 4.2 : règles que de simples contraintes ne peuvent pas exprimer (base tenant).
 

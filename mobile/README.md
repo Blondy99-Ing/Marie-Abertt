@@ -21,6 +21,8 @@ flutter build apk --release --dart-define=EDUPLAN_API_URL=http://<IP-du-PC>:8088
 docker compose --profile wifi up -d --build --wait
 ```
 
+Compte d'essai : `python backend/tools/demo_teacher.py` crée `enseignant@eduplan.local`, relié à une fiche enseignant (mot de passe de démonstration, voir `backend/tools/demo.py`).
+
 Sur le téléphone (même Wi-Fi), ouvrir `http://<IP-du-PC>:8088` pour télécharger l'application. La passerelle ne relaie que l'API d'un établissement (`EDUPLAN_MOBILE_TENANT_HOST`) : ni console, ni Keycloak, ni base. HTTP non chiffré et comptes de démonstration : réseau de confiance uniquement.
 
 ## Lancement

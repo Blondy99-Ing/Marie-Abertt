@@ -3,6 +3,7 @@ import io
 import os
 import re
 import sys
+from types import SimpleNamespace
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -708,25 +709,28 @@ def test_disponibilites_par_l_enseignant(world, plan):
     world["st"].get("me/availability", ok=403)
 
 
-def test_espace_enseignant_et_appel(world, plan):
+def test_espace_enseignant_et_appel(world, plan, monkeypatch):
+    from tenant import operations
     ad, te = world["admin"], world["te"]
     assert te.get("me/profile")["last_name"] == "Ndongo"
     occ = te.get("timetable", **{"from": "2026-11-30", "to": "2026-12-05"})[0]
     group = occ["groups"][0]["id"]
     student = ad.post("students", {"registration_number": "26-GL-001", "first_name": "Kevin", "last_name": "Abessolo", "email": "kevin@test.fr", "status": "active"})
     ad.post("student-enrollments", {"student": student["id"], "atomic_group": group, "valid_from": "2026-10-01"})
-    te.call("put", f"occurrences/{occ['id']}/attendance", [{"student": student["id"], "status": "present"}], 409)
-    old = sql(world, "SELECT starts_at, ends_at FROM course_occurrences WHERE id = %s", (occ["id"],))[0]
-    now = datetime.now(timezone.utc)
-    try:
-        sql(world, "UPDATE course_occurrences SET starts_at = %s, ends_at = %s WHERE id = %s", (now - timedelta(minutes=30), now + timedelta(minutes=30), occ["id"]))
-        roster = te.get(f"occurrences/{occ['id']}/attendance")
-        assert roster["students"][0]["registration_number"] == "26-GL-001" and not roster["closed"]
-        saved = te.call("put", f"occurrences/{occ['id']}/attendance", [{"student": student["id"], "status": "present"}], 200)
-        assert saved["closed"] and saved["students"][0]["status"] == "present"
-        world["st"].get(f"occurrences/{occ['id']}/attendance", ok=403)
-    finally:
-        sql(world, "UPDATE course_occurrences SET starts_at = %s, ends_at = %s WHERE id = %s", (*old, occ["id"]))
+    present = [{"student": student["id"], "status": "present"}]
+    start = datetime.fromisoformat(occ["starts_at"].replace("Z", "+00:00"))
+
+    def at(moment):  # une séance publiée ne se modifie pas : on déplace l'horloge, pas la séance
+        monkeypatch.setattr(operations, "timezone", SimpleNamespace(now=lambda: moment))
+
+    at(start - timedelta(hours=1))
+    te.call("put", f"occurrences/{occ['id']}/attendance", present, 409)
+    at(start + timedelta(minutes=30))
+    roster = te.get(f"occurrences/{occ['id']}/attendance")
+    assert roster["students"][0]["registration_number"] == "26-GL-001" and not roster["closed"]
+    saved = te.call("put", f"occurrences/{occ['id']}/attendance", present, 200)
+    assert saved["closed"] and saved["students"][0]["status"] == "present"
+    world["st"].get(f"occurrences/{occ['id']}/attendance", ok=403)
 
 
 def test_absence(world, plan):
