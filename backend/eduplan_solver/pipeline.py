@@ -165,7 +165,9 @@ def read_instance(cur: psycopg.Cursor, campaign: uuid.UUID, step: int = 15, base
     cur.execute("SELECT p.id, p.starts_on, p.ends_on, c.effective_from FROM planning_campaigns c JOIN planning_periods p ON p.id = c.period_id WHERE c.id = %s", (campaign,))
     period, start, end, effective = cur.fetchone()
     effective = max(start, effective or start)
-    cur.execute("SELECT c.id, c.timezone FROM calendar_policies c JOIN organization_nodes n ON n.id = c.scope_node_id WHERE n.is_root ORDER BY c.priority DESC LIMIT 1")
+    # un profil réservé à certaines formations ne vaut pas pour tout l'établissement ; l'ordre départage toujours les égalités
+    cur.execute("""SELECT c.id, c.timezone FROM calendar_policies c JOIN organization_nodes n ON n.id = c.scope_node_id WHERE n.is_root
+        ORDER BY EXISTS (SELECT 1 FROM calendar_policy_programs x WHERE x.policy_id = c.id), c.priority DESC, c.created_at, c.id LIMIT 1""")
     policy, tz = cur.fetchone()
 
     def mn(t) -> int:

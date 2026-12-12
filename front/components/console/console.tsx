@@ -421,7 +421,7 @@ function Create({ onClose, onCreated }: { onClose: () => void; onCreated: (t: Te
   // une clé par formulaire : renvoyer après une coupure ne crée pas un second établissement
   const [key] = useState(() => `console-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const [made, setMade] = useState<Tenant | null>(null);
-  const [defaults, setDefaults] = useState(true);
+  const [defaults, setDefaults] = useState(false);
   const [applied, setApplied] = useState<string | null>(null);
   const act = useAction();
   const id = touched ? slug : slugify(name);

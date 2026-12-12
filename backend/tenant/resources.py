@@ -74,6 +74,22 @@ RESOURCES = [
 ]
 
 
+# Référentiels désignés par leur libellé à l'écran : avec deux homonymes (« pc » et « PC »), un cours peut exiger
+# l'exemplaire qu'aucune salle ne possède.
+UNIQUE_NAMES = {M.EquipmentType: "label", M.RoomType: "label", M.AcademicLevel: "label", M.TeachingModality: "name"}
+
+
+def check_unique(res: Res, data: dict, obj=None) -> None:
+    name = UNIQUE_NAMES.get(res.model)
+    for f in ("code", name) if name else ():
+        value = data.get(f)
+        # une valeur inchangée reste acceptée : un doublon ancien doit pouvoir être modifié pour être corrigé
+        if value is None or (obj and value.lower() == getattr(obj, f).lower()):
+            continue
+        if res.model.objects.filter(**{f + "__iexact": value}).exclude(pk=obj.pk if obj else None).exists():
+            raise Problem(409, "duplicate", f"« {value} » existe déjà.")
+
+
 def serializer_for(res: Res):
     meta = type("Meta", (), {"model": res.model, "fields": "__all__", "read_only_fields": ["id", "created_at", "updated_at", *[f.removesuffix("_id") if f.endswith("_id") and any(x.name == f.removesuffix("_id") for x in res.model._meta.fields) else f for f in res.readonly]]})
     return type(res.model.__name__ + "Serializer", (serializers.ModelSerializer,), {"Meta": meta})
@@ -197,6 +213,7 @@ class ListCreate(Collection):
             if s.validated_data.get("parent") is None:
                 raise Problem(422, "invalid", "Un nœud doit avoir un parent ; la racine existe déjà.")
             check_type(s.validated_data["parent"], s.validated_data["node_type"])
+        check_unique(self.res, s.validated_data)
         obj = s.save(**extra)
         write_links(self.res, obj, request.data)
         self.check_write(obj)
@@ -234,6 +251,7 @@ class Detail(Collection):
             raise Problem(422, "system_role", "Un rôle prédéfini ne se modifie pas.")
         s = self.serializer(obj, data=request.data, partial=True)
         s.is_valid(raise_exception=True)
+        check_unique(self.res, s.validated_data, self.one(pk, self.res.write))
         extra = {"row_version": obj.row_version + 1} if self.res.model is M.OrganizationNode else {}
         obj = s.save(**extra)
         write_links(self.res, obj, request.data)

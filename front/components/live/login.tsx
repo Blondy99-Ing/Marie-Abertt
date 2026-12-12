@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Button, Field, inputClass } from "@/components/ui";
 import { ApiError } from "@/lib/api";
+import { readable } from "@/lib/color";
 import { accept, login, useSession } from "@/lib/session";
 
 function Frame({ title, text, children }: { title: string; text: string; children: ReactNode }) {
   const { brand, branding, console: platform } = useSession();
-  const primary = branding.primary_color ?? "#6d35e8";
-  const accent = branding.accent_color ?? "#10275e";
+  // la couleur de l'établissement porte du texte : on l'assombrit si elle est trop claire
+  const primary = readable(branding.primary_color ?? "#6d35e8");
+  const accent = readable(branding.accent_color ?? "#10275e");
   const logo = branding.logo && (/^https:\/\//i.test(branding.logo) || branding.logo.startsWith("/")) ? branding.logo : "/logo-eduplan-default.png";
   const configuredBackground = branding.login_background && (/^https:\/\//i.test(branding.login_background) || branding.login_background.startsWith("/")) ? branding.login_background : null;
   const background = configuredBackground ?? "/login-campus-default.png";

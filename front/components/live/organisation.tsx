@@ -5,6 +5,7 @@ import { Archive, Building, ChevronRight, FolderTree, GitBranch, Palette, Plus, 
 import { useMemo, useState } from "react";
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Kpi, Modal, PageHeader, Select, inputClass } from "@/components/ui";
 import { api } from "@/lib/api";
+import { readable } from "@/lib/color";
 import { cn } from "@/lib/cn";
 import { can, useSession } from "@/lib/session";
 import { showToast } from "@/lib/store";
@@ -238,6 +239,7 @@ function IdentityForm({ s, manage, onSaved }: { s: Settings; manage: boolean; on
           <Field label="Couleur principale" htmlFor="ip"><input id="ip" type="color" className="h-11 w-full cursor-pointer rounded-lg border border-line bg-white p-1" value={primary} onChange={(e) => setPrimary(e.target.value)} disabled={!manage} /></Field>
           <Field label="Couleur d'accent" htmlFor="ia"><input id="ia" type="color" className="h-11 w-full cursor-pointer rounded-lg border border-line bg-white p-1" value={accent} onChange={(e) => setAccent(e.target.value)} disabled={!manage} /></Field>
         </div>
+        {(readable(primary) !== primary || readable(accent) !== accent) && <Callout tone="blue">Une de ces couleurs est trop claire pour du texte blanc : la page de connexion l&apos;affiche un peu plus foncée.</Callout>}
         <dl className="grid grid-cols-[140px_1fr] gap-y-1.5 text-sm">
           <dt className="text-muted">Adresse</dt><dd className="font-medium text-ink">{s.slug}.…</dd>
           <dt className="text-muted">Fuseau horaire</dt><dd className="font-medium text-ink">{s.timezone}</dd>
@@ -262,7 +264,7 @@ function IdentityForm({ s, manage, onSaved }: { s: Settings; manage: boolean; on
             <img src={logo || "/logo-eduplan-default.png"} alt="" className="h-12 max-w-44 object-contain" />
             <p className="font-extrabold text-white">{name || "—"}</p>
           </div>
-          <button type="button" tabIndex={-1} aria-hidden className="h-10 w-full rounded-lg font-bold text-white" style={{ background: primary }}>Se connecter</button>
+          <button type="button" tabIndex={-1} aria-hidden className="h-10 w-full rounded-lg font-bold text-white" style={{ background: readable(primary) }}>Se connecter</button>
           <p className="text-[12px] text-white/80">Aperçu de l&apos;écran de connexion</p>
         </div>
       </Card>

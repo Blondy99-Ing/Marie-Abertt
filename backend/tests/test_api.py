@@ -500,6 +500,17 @@ def test_salles_et_enseignants(world):
     ad.get("rooms/pas-un-uuid", ok=404)
 
 
+def test_pas_d_homonymes_dans_les_referentiels(world):
+    ad = world["admin"]
+    pc = ad.get("equipment-types", code="pc")["results"][0]
+    assert ad.post("equipment-types", {"code": "PC", "label": "Autre"}, ok=409)["code"] == "duplicate"
+    assert ad.post("equipment-types", {"code": "PC2", "label": pc["label"].upper()}, ok=409)["code"] == "duplicate"
+    new = ad.post("equipment-types", {"code": "TAB", "label": "Tableau"})
+    ad.patch(f"equipment-types/{new['id']}", {"code": "TAB", "label": "Tableau blanc"})
+    ad.patch(f"equipment-types/{new['id']}", {"label": pc["label"]}, ok=409)
+    ad.delete(f"equipment-types/{new['id']}")
+
+
 def test_maquette_publiee_figee(world):
     ad = world["admin"]
     q = ad.get("requirements")["results"][0]
@@ -852,6 +863,17 @@ def test_constat_et_passe_intouchable(world, plan):
     approve(plan, version=d)
     assert "passée" in plan["dir"].post(f"versions/{d}/publish", ok=422)["message"]
     assert world["admin"].get(f"versions/{plan['pub']}")["state"] == "published"
+
+
+def test_calendrier_reserve_a_une_formation(world, plan):
+    """Un profil limité à une formation ne remplace pas le calendrier général, même plus prioritaire."""
+    ad, camp = world["admin"], plan["camp"]
+    before = ad.get(f"campaigns/{camp}/diagnostic")
+    root, program = ad.get("nodes", is_root="true")["results"][0]["id"], ad.get("programs")["results"][0]["id"]
+    profile = ad.post("calendars", {"scope_node": root, "name": "Profil réservé", "valid_from": "2026-10-01", "timezone": "Africa/Douala", "priority": 10, "programs": [program]})
+    after = ad.get(f"campaigns/{camp}/diagnostic")
+    ad.delete(f"calendars/{profile['id']}")
+    assert (after["weeks"], after["blocking"]) == (before["weeks"], before["blocking"])
 
 
 def test_date_d_effet(world, plan):
