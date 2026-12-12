@@ -107,6 +107,20 @@ def test_regles_par_defaut(platform):
     assert next(m for m in a.get("modalities")["results"] if m["code"] == "CM")["name"] == "Cours en amphi"
 
 
+def test_regles_par_defaut_sans_doublon(platform):
+    """Un élément déjà saisi (autre casse ou même libellé) n'est pas recréé sous un second code."""
+    t = platform.post("tenants", {"name": "Doublons", "slug": "doublons", "admin_email": "a@doublons.test", "idempotency_key": "doublons"}, ok=202)
+    token = platform.post(f"tenants/{t['id']}/invite-admin", {"email": "a@doublons.test"})["token"]
+    a = Api("doublons.localhost")
+    a.post("auth/accept", {"token": token, "password": PW})
+    a = Api("doublons.localhost", "a@doublons.test")
+    a.post("equipment-types", {"code": "pc", "label": "Poste informatique"})
+    a.post("equipment-types", {"code": "vp", "label": "Vidéoprojecteur"})
+    made = a.post("settings/defaults", {}, ok=200)["created"]
+    assert made["équipements"] == 1  # le tableau seulement
+    assert {e["code"] for e in a.get("equipment-types")["results"]} == {"pc", "vp", "TABLEAU"}
+
+
 def test_profils_scolaires_reutilisables(world):
     """Un profil cible plusieurs cursus et chaque créneau limite librement ses modalités."""
     a = world["admin"]

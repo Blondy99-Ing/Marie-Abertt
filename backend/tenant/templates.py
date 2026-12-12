@@ -1,9 +1,13 @@
 """Règles par défaut « classiques » d'un établissement.
 
 Point de départ seulement : tout est modifiable ou supprimable ensuite depuis les écrans de configuration.
-Rejouable : n'ajoute que ce qui manque (repéré par son code), ne modifie ni ne supprime rien d'existant.
+Rejouable : n'ajoute que ce qui manque, ne modifie ni ne supprime rien d'existant. Un élément existe déjà si son
+code ou son libellé correspond (sans tenir compte de la casse) : sinon « pc » et « PC » coexisteraient, et un cours
+pourrait exiger l'exemplaire qu'aucune salle ne possède.
 """
 from datetime import date
+
+from django.db.models import Q
 
 from .models import (
     AcademicLevel, AcademicTerm, AcademicYear, CalendarPolicy, CalendarTimeSlot, EquipmentType, OrganizationNode,
@@ -46,10 +50,14 @@ def apply_classic(today: date | None = None) -> dict[str, int]:
         if created:
             made[key] = made.get(key, 0) + 1
 
-    types = {}
-    for code, label, cat in NODE_TYPES:
-        types[code], c = OrganizationNodeType.objects.get_or_create(code=code, defaults={"label": label, "category": cat})
-        count("types d'entités", c)
+    def add(key: str, model, code: str, field: str, label: str, **extra):
+        found = model.objects.filter(Q(code__iexact=code) | Q(**{f"{field}__iexact": label})).first()
+        if found:
+            return found
+        count(key, True)
+        return model.objects.create(code=code, **{field: label}, **extra)
+
+    types = {code: add("types d'entités", OrganizationNodeType, code, "label", label, category=cat) for code, label, cat in NODE_TYPES}
     root_type = OrganizationNode.objects.get(is_root=True).node_type
     types[root_type.code] = root_type
     for parent, children in NODE_RULES.items():
@@ -59,13 +67,13 @@ def apply_classic(today: date | None = None) -> dict[str, int]:
                 OrganizationTypeRule.objects.create(parent_type=p, child_type=types[child], allowed=True)
                 count("règles d'imbrication", True)
     for code, name, room in MODALITIES:
-        count("modalités", TeachingModality.objects.get_or_create(code=code, defaults={"name": name, "requires_room": room})[1])
+        add("modalités", TeachingModality, code, "name", name, requires_room=room)
     for code, label in ROOM_TYPES:
-        count("types de salle", RoomType.objects.get_or_create(code=code, defaults={"label": label})[1])
+        add("types de salle", RoomType, code, "label", label)
     for code, label in EQUIPMENT:
-        count("équipements", EquipmentType.objects.get_or_create(code=code, defaults={"label": label})[1])
+        add("équipements", EquipmentType, code, "label", label)
     for i, (code, label) in enumerate(LEVELS, 1):
-        count("niveaux", AcademicLevel.objects.get_or_create(code=code, defaults={"label": label, "sort_order": i})[1])
+        add("niveaux", AcademicLevel, code, "label", label, sort_order=i)
 
     start, end = school_year(today)
     code = f"{start.year}-{end.year}"
