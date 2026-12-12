@@ -53,10 +53,26 @@ async function resolveFile(urlPath) {
 }
 
 const api = process.env.API_ORIGIN ? new URL(process.env.API_ORIGIN) : null;
+// Passerelle mobile (réseau local) : l'hôte de l'établissement est imposé, seuls son API et le téléchargement de l'application sont servis.
+const tenantHost = process.env.TENANT_HOST || null;
+const apk = process.env.APK_FILE || null;
+
+async function gateway(req, res) {
+  const url = (req.url ?? "/").split("?")[0];
+  if (url.startsWith("/api/v1/")) return proxy(req, res);
+  const file = apk ? await exists(apk) : null;
+  if (url === "/eduplan.apk" && file) {
+    res.writeHead(200, { "content-type": "application/vnd.android.package-archive", "content-disposition": 'attachment; filename="eduplan.apk"', "cache-control": "no-cache" });
+    return res.end(await readFile(file));
+  }
+  res.writeHead(url === "/" ? 200 : 404, { "content-type": TYPES[".html"], "cache-control": "no-cache" });
+  res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EduPlan mobile</title><body style="font:18px system-ui;max-width:28rem;margin:3rem auto;padding:0 1rem"><h1>EduPlan</h1><p>Le serveur répond.</p>${file ? '<p><a href="/eduplan.apk" style="display:inline-block;background:#1d5ce5;color:#fff;padding:14px 22px;border-radius:10px;text-decoration:none">Télécharger l\'application Android</a></p>' : "<p>Application non disponible.</p>"}</body>`);
+}
 
 /** L'hôte d'origine est conservé : c'est lui qui désigne le client côté API. */
 function proxy(req, res) {
   const headers = { ...req.headers };
+  if (tenantHost) headers.host = tenantHost;
   for (const h of ["connection", "keep-alive", "upgrade", "transfer-encoding", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"]) delete headers[h];
   const up = httpRequest({ hostname: api.hostname, port: api.port || 80, path: req.url, method: req.method, headers, timeout: 130_000 }, (r) => {
     const out = { ...r.headers };
@@ -75,6 +91,7 @@ function proxy(req, res) {
 }
 
 createServer(async (req, res) => {
+  if (tenantHost && api) return gateway(req, res);
   if (api && /^\/(api|control)\/v1\//.test(req.url ?? "")) return proxy(req, res); // control : servi par l'API sur l'hôte de contrôle seulement
   const file = await resolveFile(req.url ?? "/").catch(() => null); // adresse mal formée
   if (!file) {

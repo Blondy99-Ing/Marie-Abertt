@@ -104,6 +104,19 @@ services:
     ports: ["127.0.0.1:${FRONT_PORT:-3200}:3100"]
     depends_on: {api: {condition: service_healthy}}
     mem_limit: 256m
+  # accès des téléphones du réseau local à l'application mobile : docker compose --profile wifi up -d
+  mobile-gateway:
+    profiles: ["wifi"]
+    build: ./front
+    image: eduplan-front
+    environment:
+      API_ORIGIN: http://api:8000
+      TENANT_HOST: ${EDUPLAN_MOBILE_TENANT_HOST:-marie-albert.localhost}
+      APK_FILE: /apk/eduplan.apk
+    volumes: [./dist/mobile:/apk:ro]
+    ports: ["${MOBILE_PORT:-8088}:3100"]
+    depends_on: {api: {condition: service_healthy}}
+    mem_limit: 128m
   solver:
     profiles: ["tools"]
     image: eduplan-backend
