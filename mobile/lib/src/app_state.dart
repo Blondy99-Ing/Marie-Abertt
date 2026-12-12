@@ -30,9 +30,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> login(String url, String email, String password) =>
+  Future<void> login(
+    String url,
+    String identifier,
+    String password, {
+    bool remember = true,
+  }) =>
       run(() async {
-        await api.login(url, email, password);
+        await api.login(url, identifier, password, remember: remember);
         await refresh();
         if (me?['teacher'] == null)
           throw const ApiException(

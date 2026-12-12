@@ -733,6 +733,19 @@ def test_espace_enseignant_et_appel(world, plan, monkeypatch):
     world["st"].get(f"occurrences/{occ['id']}/attendance", ok=403)
 
 
+def test_connexion_par_matricule(world, plan):
+    ad = world["admin"]
+    uid = world["te"].get("me")["id"]
+    t = next(x for x in ad.get("teachers")["results"] if x["last_name"] == "Ndongo")
+    ad.call("patch", f"teachers/{t['id']}", {"global_user_id": uid, "employee_code": "ENS-042"}, 200)
+    a = Api(world["host"])
+    r = a.post("auth/login", {"email": "ens-042", "password": PW}, ok=200)
+    assert r["access"]
+    for identifiant, mdp in (("ENS-042", "faux"), ("ENS-999", PW)):
+        assert a.post("auth/login", {"email": identifiant, "password": mdp}, ok=401)["message"] == "Identifiants incorrects."
+    Api(world["other_host"]).post("auth/login", {"email": "ENS-042", "password": PW}, ok=401)
+
+
 def test_absence(world, plan):
     ad, te, t = world["admin"], world["te"], world["t"]
     occ = next(o for o in te.get("timetable", **{"from": "2027-01-11", "to": "2027-01-31"}))

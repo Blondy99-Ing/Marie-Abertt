@@ -19,7 +19,12 @@ class ApiClient {
   final FlutterSecureStorage _storage;
   String? _access;
   String? _refresh;
-  String baseUrl = 'http://marie-albert.localhost:3200/api/v1';
+  String baseUrl = const String.fromEnvironment(
+    'EDUPLAN_API_URL',
+    defaultValue: 'http://marie-albert.localhost:3200/api/v1',
+  );
+  // « Se souvenir de moi » : sinon les jetons restent en mémoire et la fermeture déconnecte
+  bool _remember = true;
 
   Future<bool> restore() async {
     baseUrl = await _storage.read(key: 'api_url') ?? baseUrl;
@@ -28,13 +33,18 @@ class ApiClient {
     return _access != null;
   }
 
-  Future<void> login(String url, String email, String password) async {
+  Future<void> login(
+    String url,
+    String identifier,
+    String password, {
+    bool remember = true,
+  }) async {
     baseUrl = url.trim().replaceFirst(RegExp(r'/+$'), '');
     final data =
         await _request(
               'auth/login',
               'POST',
-              body: {'email': email.trim(), 'password': password},
+              body: {'email': identifier.trim(), 'password': password},
               authenticated: false,
             )
             as Map;
@@ -42,10 +52,16 @@ class ApiClient {
     _refresh = data['refresh'] as String?;
     if (_access == null || _refresh == null)
       throw const ApiException('Jetons de connexion absents.', code: 'tokens');
+    _remember = remember;
     await Future.wait([
       _storage.write(key: 'api_url', value: baseUrl),
-      _storage.write(key: 'access', value: _access),
-      _storage.write(key: 'refresh', value: _refresh),
+      if (remember) ...[
+        _storage.write(key: 'access', value: _access),
+        _storage.write(key: 'refresh', value: _refresh),
+      ] else ...[
+        _storage.delete(key: 'access'),
+        _storage.delete(key: 'refresh'),
+      ],
     ]);
   }
 
@@ -114,10 +130,12 @@ class ApiClient {
               as Map;
       _access = data['access'] as String?;
       _refresh = data['refresh'] as String? ?? _refresh;
-      await Future.wait([
-        _storage.write(key: 'access', value: _access),
-        _storage.write(key: 'refresh', value: _refresh),
-      ]);
+      if (_remember) {
+        await Future.wait([
+          _storage.write(key: 'access', value: _access),
+          _storage.write(key: 'refresh', value: _refresh),
+        ]);
+      }
       return _access != null;
     } catch (_) {
       return false;

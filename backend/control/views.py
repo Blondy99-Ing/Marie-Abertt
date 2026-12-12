@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 
 from . import auth, keycloak_admin, provisioning, tenancy
 from .errors import Problem
-from .models import ControlAuditEvent, ProvisioningJob, Tenant, TenantBranding, TenantDomain, TenantInvitation, TenantMembership
+from .models import ControlAuditEvent, ProvisioningJob, Tenant, TenantBranding, TenantDomain, TenantInvitation, TenantMembership, User
 
 
 class LoginThrottle(SimpleRateThrottle):
@@ -28,8 +28,20 @@ class LoginIpThrottle(SimpleRateThrottle):
         return f"login_ip:{self.get_ident(request)}"
 
 
+def email_of(request, identifier: str) -> str:
+    """« Email ou matricule » : dans un établissement, un matricule d'enseignant désigne le courriel de son compte.
+    Un matricule inconnu ou ambigu est laissé tel quel : la connexion échoue comme pour un courriel inconnu."""
+    if "@" in identifier or not request.tenant:
+        return identifier
+    from tenant.models import Teacher
+    with tenancy.use(tenancy.context_for(Tenant.objects.get(id=request.tenant.id))):
+        ids = list(Teacher.objects.filter(employee_code__iexact=identifier, global_user_id__isnull=False).values_list("global_user_id", flat=True)[:2])
+    user = User.objects.filter(id=ids[0]).first() if len(ids) == 1 else None
+    return user.email_normalized if user else identifier
+
+
 class Credentials(serializers.Serializer):
-    email = serializers.EmailField()
+    email = serializers.CharField(max_length=254)  # courriel, ou matricule dans un établissement
     password = serializers.CharField(max_length=200, trim_whitespace=False)
 
 
@@ -39,10 +51,11 @@ class Login(APIView):
     def post(self, request):
         s = Credentials(data=request.data)
         s.is_valid(raise_exception=True)
+        email = email_of(request, s.validated_data["email"].strip())
         if settings.AUTH_MODE in {"hybrid", "keycloak"}:
             try:
                 return Response(keycloak_admin.password_tokens(
-                    s.validated_data["email"], s.validated_data["password"],
+                    email, s.validated_data["password"],
                     request.tenant.slug if request.tenant else None,
                 ))
             except keycloak_admin.KeycloakCredentialsError:
@@ -52,7 +65,7 @@ class Login(APIView):
             except keycloak_admin.KeycloakError as e:
                 raise Problem(503, "identity_unavailable", "Le service d'identité est temporairement indisponible.") from e
         aud = auth.audience(request)
-        return Response(auth.tokens(auth.login(s.validated_data["email"], s.validated_data["password"], aud), aud))
+        return Response(auth.tokens(auth.login(email, s.validated_data["password"], aud), aud))
 
 
 class Refresh(APIView):
