@@ -73,6 +73,12 @@ class ApiClient {
     ]);
   }
 
+  // Brouillons d'appel : gardés sur le téléphone, le serveur n'en a pas.
+  Future<String?> readLocal(String key) => _storage.read(key: key);
+  Future<void> writeLocal(String key, String? value) => value == null
+      ? _storage.delete(key: key)
+      : _storage.write(key: key, value: value);
+
   Future<dynamic> get(String path) => _request(path, 'GET');
   Future<dynamic> put(String path, Object body) =>
       _request(path, 'PUT', body: body);

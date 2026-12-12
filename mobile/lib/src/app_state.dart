@@ -1,11 +1,16 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'api_client.dart';
+import 'teacher/models.dart';
 
 enum SessionStatus { loading, anonymous, ready }
 
 class AppState extends ChangeNotifier {
-  AppState(this.api);
+  AppState(this.api, {DateTime Function()? clock}) : now = clock ?? DateTime.now;
   final ApiClient api;
+  final DateTime Function() now;
+  final _rosters = <String, Map<String, dynamic>>{};
   SessionStatus status = SessionStatus.loading;
   Map<String, dynamic>? me;
   Map<String, dynamic>? profile;
@@ -48,12 +53,13 @@ class AppState extends ChangeNotifier {
       });
 
   Future<void> refresh() async {
-    final now = DateTime.now();
+    final today = now();
     final values = await Future.wait([
       api.get('me'),
       api.get('me/profile'),
       api.get(
-        'timetable?from=${date(now.subtract(const Duration(days: 1)))}&to=${date(now.add(const Duration(days: 14)))}',
+        // large fenêtre : la numérotation « séance n / N » porte sur le planning publié
+        'timetable?from=${date(today.subtract(const Duration(days: 180)))}&to=${date(today.add(const Duration(days: 365)))}',
       ),
       api.get('me/availability'),
     ]);
@@ -63,6 +69,7 @@ class AppState extends ChangeNotifier {
         .map((x) => Map<String, dynamic>.from(x as Map))
         .toList();
     availability = Map<String, dynamic>.from(values[3] as Map);
+    _rosters.clear();
     notifyListeners();
   }
 
@@ -99,19 +106,50 @@ class AppState extends ChangeNotifier {
     );
   });
 
-  Future<Map<String, dynamic>> attendance(String id) async =>
-      Map<String, dynamic>.from(
-        await api.get('occurrences/$id/attendance') as Map,
-      );
-  Future<void> saveAttendance(String id, List<Map<String, dynamic>> rows) =>
-      run(() async {
-        await api.put('occurrences/$id/attendance', rows);
-      });
+  List<Session> get sessions =>
+      courses.map(Session.fromJson).toList()
+        ..sort((a, b) => a.start.compareTo(b.start));
+
+  Future<Map<String, dynamic>> attendance(
+    String id, {
+    bool fresh = false,
+  }) async {
+    final cached = _rosters[id];
+    if (cached != null && !fresh) return cached;
+    return _rosters[id] = Map<String, dynamic>.from(
+      await api.get('occurrences/$id/attendance') as Map,
+    );
+  }
+
+  /// Ne rend la main qu'après confirmation du serveur.
+  Future<void> saveAttendance(
+    String id,
+    List<Map<String, dynamic>> rows,
+  ) async {
+    _rosters[id] = Map<String, dynamic>.from(
+      await api.put('occurrences/$id/attendance', rows) as Map,
+    );
+    await saveDraft(id, null);
+    notifyListeners();
+  }
+
+  String _draftKey(String id) => 'draft:${me?['id']}:$id';
+
+  Future<Map<String, String>?> readDraft(String id) async {
+    final raw = await api.readLocal(_draftKey(id));
+    return raw == null
+        ? null
+        : Map<String, String>.from(jsonDecode(raw) as Map);
+  }
+
+  Future<void> saveDraft(String id, Map<String, String>? marks) =>
+      api.writeLocal(_draftKey(id), marks == null ? null : jsonEncode(marks));
   Future<void> logout() async {
     await api.logout();
     status = SessionStatus.anonymous;
     me = profile = availability = null;
     courses = const [];
+    _rosters.clear();
     notifyListeners();
   }
 

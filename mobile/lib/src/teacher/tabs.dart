@@ -1,0 +1,344 @@
+/* Onglets Planning, Cours, Présences et Profil. */
+import 'package:flutter/material.dart';
+
+import '../app_state.dart';
+import '../theme.dart';
+import 'availability_page.dart';
+import 'models.dart';
+import 'widgets.dart';
+
+class _TabPage extends StatelessWidget {
+  const _TabPage({
+    required this.title,
+    required this.children,
+    required this.onRefresh,
+  });
+  final String title;
+  final List<Widget> children;
+  final Future<void> Function() onRefresh;
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: onRefresh,
+    child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: Ep.ink,
+          ),
+        ),
+        const SizedBox(height: 14),
+        ...children,
+      ],
+    ),
+  );
+}
+
+Widget _section(String text) => Padding(
+  padding: const EdgeInsets.only(top: 8, bottom: 8),
+  child: Text(
+    text,
+    style: const TextStyle(
+      fontSize: 16,
+      fontWeight: FontWeight.w700,
+      color: Ep.ink,
+    ),
+  ),
+);
+
+class PlanningTab extends StatelessWidget {
+  const PlanningTab({
+    super.key,
+    required this.state,
+    required this.day,
+    required this.onDay,
+    required this.onOpen,
+    required this.onRefresh,
+  });
+  final AppState state;
+
+  /// Un jour quelconque de la semaine affichée.
+  final DateTime day;
+  final ValueChanged<DateTime> onDay;
+  final ValueChanged<Session> onOpen;
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final monday = DateTime(day.year, day.month, day.day - (day.weekday - 1));
+    final next = DateTime(monday.year, monday.month, monday.day + 7);
+    final week = state.sessions
+        .where((s) => !s.start.isBefore(monday) && s.start.isBefore(next))
+        .toList();
+    return _TabPage(
+      title: 'Planning',
+      onRefresh: onRefresh,
+      children: [
+        EpCard(
+          padding: const EdgeInsets.all(4),
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: 'Semaine précédente',
+                onPressed: () => onDay(
+                  DateTime(monday.year, monday.month, monday.day - 7),
+                ),
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              Expanded(
+                child: Text(
+                  'Semaine du ${dayLabel(monday).substring(5)}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Semaine suivante',
+                onPressed: () => onDay(next),
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (week.isEmpty) const Notice('Aucun cours publié cette semaine.'),
+        for (var i = 0; i < week.length; i++) ...[
+          if (i == 0 || !sameDay(week[i].start, week[i - 1].start))
+            _section(dayLabel(week[i].start)),
+          SessionCard(
+            session: week[i],
+            now: state.now(),
+            onTap: () => onOpen(week[i]),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class CoursesTab extends StatelessWidget {
+  const CoursesTab({
+    super.key,
+    required this.state,
+    required this.onOpen,
+    required this.onRefresh,
+  });
+  final AppState state;
+  final ValueChanged<Session> onOpen;
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = state.now();
+    final series = <String, List<Session>>{};
+    for (final s in state.sessions.where((s) => !s.cancelled)) {
+      series.putIfAbsent('${s.demandId}|${s.groups}', () => []).add(s);
+    }
+    final rows = series.values.toList()
+      ..sort((a, b) => a.first.course.compareTo(b.first.course));
+    return _TabPage(
+      title: 'Mes cours',
+      onRefresh: onRefresh,
+      children: [
+        if (rows.isEmpty) const Notice('Aucun cours publié.'),
+        for (final list in rows)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: EpCard(
+              onTap: () => onOpen(
+                list.firstWhere(
+                  (s) => s.end.isAfter(now),
+                  orElse: () => list.last,
+                ),
+              ),
+              child: Row(
+                children: [
+                  SubjectTile(subjectIcon(list.first.modality)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          list.first.course,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: Ep.ink,
+                          ),
+                        ),
+                        Text(
+                          '${list.first.code} · ${list.first.modality} · ${list.first.groups}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: Ep.muted,
+                          ),
+                        ),
+                        Text(
+                          '${list.where((s) => s.end.isBefore(now)).length} séance(s) passée(s) sur ${list.length}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: Ep.royal,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, color: Ep.navy),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class AttendanceTab extends StatelessWidget {
+  const AttendanceTab({
+    super.key,
+    required this.state,
+    required this.onCall,
+    required this.onRefresh,
+  });
+  final AppState state;
+  final ValueChanged<Session> onCall;
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = state.now();
+    final all = state.sessions.where((s) => !s.cancelled).toList();
+    final open = all.where((s) => s.windowAt(now) == CallWindow.open).toList();
+    final past = all
+        .where((s) => s.windowAt(now) == CallWindow.after)
+        .toList()
+        .reversed
+        .take(10)
+        .toList();
+    final coming = all
+        .where((s) => s.windowAt(now) == CallWindow.before)
+        .take(3)
+        .toList();
+    Widget card(Session s) => SessionCard(
+      session: s,
+      now: now,
+      showDay: true,
+      onTap: () => onCall(s),
+    );
+    return _TabPage(
+      title: 'Présences',
+      onRefresh: onRefresh,
+      children: [
+        _section('Appel ouvert maintenant'),
+        if (open.isEmpty)
+          const Text(
+            'Aucune séance n’est ouverte à l’appel.',
+            style: TextStyle(color: Ep.muted),
+          ),
+        ...open.map(card),
+        if (coming.isNotEmpty) _section('À préparer'),
+        ...coming.map(card),
+        if (past.isNotEmpty) _section('Séances passées'),
+        ...past.map(card),
+      ],
+    );
+  }
+}
+
+class ProfileTab extends StatelessWidget {
+  const ProfileTab({super.key, required this.state, required this.onRefresh});
+  final AppState state;
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = state.profile ?? const <String, dynamic>{};
+    final full =
+        '${p['title'] ?? ''} ${p['first_name'] ?? ''} ${p['last_name'] ?? ''}'
+            .trim();
+    Widget info(IconData icon, String label, Object? value) => ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon, color: Ep.blue),
+      title: Text(
+        label,
+        style: const TextStyle(fontSize: 12, color: Ep.muted),
+      ),
+      subtitle: Text(
+        value?.toString().isNotEmpty == true
+            ? value.toString()
+            : 'Non renseigné',
+        style: const TextStyle(fontWeight: FontWeight.w700, color: Ep.ink),
+      ),
+    );
+    return _TabPage(
+      title: 'Profil',
+      onRefresh: onRefresh,
+      children: [
+        EpCard(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              CircleAvatar(
+                radius: 38,
+                backgroundColor: Ep.lightBlue,
+                child: Text(
+                  initialsOf(
+                    '${p['first_name'] ?? ''} ${p['last_name'] ?? ''}',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    color: Ep.royal,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                full,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w800,
+                  color: Ep.ink,
+                ),
+              ),
+              Text(
+                state.me?['tenant_name']?.toString() ?? '',
+                style: const TextStyle(color: Ep.muted),
+              ),
+              const SizedBox(height: 12),
+              info(Icons.badge_outlined, 'Matricule', p['employee_code']),
+              info(Icons.mail_outline_rounded, 'Courriel', state.me?['email']),
+              info(Icons.phone_outlined, 'Téléphone', p['phone']),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            epRoute<void>(
+              Scaffold(
+                appBar: AppBar(title: const Text('Mes disponibilités')),
+                body: AvailabilityPage(state: state),
+              ),
+            ),
+          ),
+          icon: const Icon(Icons.schedule_rounded),
+          label: const Text('Mes disponibilités'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: state.logout,
+          style: OutlinedButton.styleFrom(foregroundColor: Ep.error),
+          icon: const Icon(Icons.logout_rounded),
+          label: const Text('Se déconnecter'),
+        ),
+      ],
+    );
+  }
+}

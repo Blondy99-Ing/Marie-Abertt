@@ -6,12 +6,13 @@ l’appareil.
 
 ## Fonctionnalités
 
-- connexion directe par courriel et mot de passe ;
-- consultation des cours publiés ;
-- saisie des disponibilités et préférences selon les créneaux pédagogiques ;
-- consultation du profil enseignant ;
-- appel des étudiants, avec statut présent ou absent ;
-- choix de l’URL API pour tester un établissement ou un environnement local.
+- connexion par courriel ou matricule ;
+- **Accueil** : les cours du jour choisi, avec effectifs et volume horaire ;
+- **Détail du cours** : horaire, salle, rang de la séance, accès à l'appel ;
+- **Appel de présence** : recherche, filtre, sélection groupée, brouillon gardé sur le téléphone, validation confirmée par le serveur ;
+- onglets Planning (par semaine), Cours, Présences et Profil (dont les disponibilités).
+
+L'appel se valide de 15 minutes avant le cours à 2 heures après sa fin (règle du serveur). Avant, on peut préparer un brouillon. Ressources, évaluations, supports de cours et notifications ne sont pas encore gérés par EduPlan. Les heures affichées suivent le fuseau du téléphone.
 
 ## Sur un téléphone, par le Wi-Fi (PC serveur)
 
