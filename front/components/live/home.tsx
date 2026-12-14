@@ -1,7 +1,8 @@
 "use client";
 
 import { ArrowRight, CalendarCheck, CalendarRange, ListChecks, Send } from "lucide-react";
-import { ButtonLink, Card, CardHeader, PageHeader } from "@/components/ui";
+import Link from "next/link";
+import { ButtonLink, Card, CardHeader, IconTile, PageHeader } from "@/components/ui";
 import { can, useSession } from "@/lib/session";
 import { useApi, useCampaign } from "@/lib/use-api";
 import { CampaignBar, Loading, StateBadge, type Version } from "./common";
@@ -42,18 +43,16 @@ function Staff() {
       <CampaignBar c={c} />
       <div className="grid gap-4 md:grid-cols-2">
         {steps.map((s) => (
-          <Card key={s.href} className="p-5">
-            <div className="flex items-start gap-3">
-              <s.icon aria-hidden className="mt-0.5 size-5 text-brand-600" />
-              <div>
-                <h2 className="font-bold text-ink">{s.title}</h2>
-                <p className="text-sm text-muted">{s.text}</p>
-              </div>
-            </div>
-            <ButtonLink href={s.href} size="sm" variant="soft" iconRight={ArrowRight} className="mt-3">
-              Ouvrir
-            </ButtonLink>
-          </Card>
+          <Link key={s.href} href={s.href} className="group flex items-center gap-4 rounded-xl border border-line bg-white p-5 shadow-card hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-raised">
+            <IconTile icon={s.icon} size="lg" />
+            <span className="min-w-0 flex-1">
+              <span role="heading" aria-level={2} className="block font-bold text-ink">{s.title}</span>
+              <span className="block text-sm text-muted">{s.text}</span>
+            </span>
+            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-700 transition-[background-color,color,transform] duration-200 ease-soft group-hover:translate-x-0.5 group-hover:bg-brand-600 group-hover:text-white">
+              <ArrowRight aria-hidden className="size-4" />
+            </span>
+          </Link>
         ))}
       </div>
       <Card>

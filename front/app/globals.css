@@ -21,13 +21,25 @@
 
   --color-ink: #0f1b3d;
   --color-muted: #55627e;
-  --color-line: #e2e8f3;
-  --color-surface: #f4f7fc;
+  --color-line: #e3e8f2;
+  --color-surface: #f5f7fc;
 
   --font-sans: "Inter Variable", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
 
-  --shadow-card: 0 1px 2px rgb(15 27 61 / 0.05), 0 1px 1px rgb(15 27 61 / 0.03);
-  --shadow-pop: 0 18px 40px -12px rgb(15 27 61 / 0.28);
+  /* rayons : les éléments imbriqués restent concentriques */
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+
+  /* ombres en couches : un filet net, puis une diffusion douce */
+  --shadow-card: 0 1px 2px rgb(15 27 61 / 0.05), 0 6px 20px -12px rgb(15 27 61 / 0.14);
+  --shadow-raised: 0 2px 4px rgb(15 27 61 / 0.06), 0 16px 32px -14px rgb(15 27 61 / 0.24);
+  --shadow-pop: 0 0 0 1px rgb(15 27 61 / 0.04), 0 8px 16px -6px rgb(15 27 61 / 0.14), 0 28px 56px -16px rgb(15 27 61 / 0.32);
+  --shadow-button: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 1px 2px rgb(15 27 61 / 0.22);
+  --shadow-button-hover: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 8px 18px -8px rgb(29 92 224 / 0.6);
+
+  --ease-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 :root {
@@ -39,10 +51,46 @@ html {
 }
 
 body {
-  background: var(--color-surface);
+  background:
+    radial-gradient(1200px 420px at 75% -120px, rgb(29 92 224 / 0.07), transparent 70%) fixed,
+    var(--color-surface);
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+@layer base {
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  button,
+  a,
+  summary {
+    transition-property: background-color, border-color, color, box-shadow, opacity, transform;
+    transition-duration: 160ms;
+    transition-timing-function: var(--ease-soft);
+  }
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+  thead th {
+    letter-spacing: 0.04em;
+  }
+  tbody tr {
+    transition: background-color 140ms var(--ease-soft);
+  }
+  tbody tr:hover {
+    background-color: rgb(29 92 224 / 0.035);
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(85 98 126 / 0.28) transparent;
+  }
 }
 
 ::selection {
@@ -64,16 +112,30 @@ dialog::backdrop {
   backdrop-filter: blur(2px);
 }
 dialog[open] {
-  animation: pop-in 160ms ease-out;
+  animation: pop-in 220ms var(--ease-soft);
+}
+dialog[open]::backdrop {
+  animation: fade-in 220ms ease-out;
 }
 dialog.drawer[open] {
-  animation: slide-in 200ms ease-out;
+  animation: slide-in 260ms var(--ease-soft);
 }
 
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
 @keyframes pop-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.99);
+    transform: translateY(10px) scale(0.975);
   }
   to {
     opacity: 1;
@@ -101,7 +163,31 @@ dialog.drawer[open] {
   }
 }
 .animate-toast {
-  animation: toast-in 200ms ease-out;
+  animation: toast-in 240ms var(--ease-soft);
+}
+.animate-menu {
+  animation: pop-in 180ms var(--ease-soft);
+}
+.animate-rise {
+  animation: rise-in 420ms var(--ease-soft) backwards;
+}
+
+/* Entrée d'un écran : les blocs arrivent l'un après l'autre. « backwards » ne laisse aucun style une fois fini,
+   pour ne pas gêner les barres collantes. */
+#contenu > * > :not(dialog) {
+  animation: rise-in 420ms var(--ease-soft) backwards;
+}
+#contenu > * > :nth-child(2) {
+  animation-delay: 60ms;
+}
+#contenu > * > :nth-child(3) {
+  animation-delay: 120ms;
+}
+#contenu > * > :nth-child(4) {
+  animation-delay: 180ms;
+}
+#contenu > * > :nth-child(n + 5) {
+  animation-delay: 240ms;
 }
 
 /* Hachures « indisponible » de la grille de disponibilités */
@@ -117,10 +203,12 @@ dialog.drawer[open] {
   html {
     scroll-behavior: auto;
   }
-  dialog[open],
-  dialog.drawer[open],
-  .animate-toast {
-    animation: none;
+  *,
+  *::before,
+  *::after,
+  dialog::backdrop {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

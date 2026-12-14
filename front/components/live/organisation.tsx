@@ -49,7 +49,7 @@ export function LiveOrganisation() {
     const expanded = depth === 0 || open.has(n.id);
     return (
       <li key={n.id}>
-        <div className={cn("flex items-center gap-1 rounded-md pr-2", current?.id === n.id && "bg-brand-50")} style={{ paddingLeft: depth * 16 }}>
+        <div className={cn("flex items-center gap-1 rounded-lg pr-2 transition-colors duration-150", current?.id === n.id ? "bg-brand-50 ring-1 ring-inset ring-brand-200" : "hover:bg-surface")} style={{ paddingLeft: depth * 16 }}>
           {c.length > 0 && depth > 0 ? (
             <button type="button" aria-expanded={expanded} aria-label={`${expanded ? "Replier" : "Déplier"} ${n.name}`} onClick={() => toggle(n.id)} className="inline-flex size-7 cursor-pointer items-center justify-center rounded text-muted hover:bg-surface"><ChevronRight aria-hidden className={cn("size-4 transition-transform", expanded && "rotate-90")} /></button>
           ) : <span className="w-7" />}

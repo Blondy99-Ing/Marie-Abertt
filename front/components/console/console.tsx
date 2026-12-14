@@ -94,7 +94,7 @@ export function ConsoleApp() {
 
   return (
     <div className="min-h-dvh bg-surface">
-      <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-navy-950 px-4 py-3 text-white md:px-8">
+      <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-white/10 bg-linear-to-r from-navy-950 to-navy-800 px-4 py-3 text-white shadow-[0_10px_30px_-18px_rgb(7_21_52/0.8)] md:px-8">
         <span className="inline-flex size-9 items-center justify-center rounded-lg bg-brand-600">
           <GraduationCap aria-hidden className="size-5" />
         </span>

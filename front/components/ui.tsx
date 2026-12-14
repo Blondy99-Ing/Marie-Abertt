@@ -12,12 +12,12 @@ type Variant = "primary" | "secondary" | "ghost" | "danger" | "success" | "soft"
 type Size = "sm" | "md" | "lg";
 
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-brand-600 text-white hover:bg-brand-700 shadow-sm disabled:bg-brand-200 disabled:text-white",
-  secondary: "border border-line bg-white text-ink hover:border-brand-200 hover:bg-brand-50 disabled:text-muted/60",
+  primary: "bg-linear-to-b from-brand-600 to-brand-700 text-white shadow-button hover:shadow-button-hover hover:brightness-110 disabled:from-brand-200 disabled:to-brand-200 disabled:text-white disabled:shadow-none disabled:brightness-100",
+  secondary: "border border-line bg-white text-ink shadow-xs hover:border-brand-200 hover:bg-brand-50 hover:shadow-card disabled:text-muted/60 disabled:shadow-none",
   ghost: "text-muted hover:bg-brand-50 hover:text-ink",
-  danger: "border border-red-200 bg-white text-red-700 hover:bg-red-50",
-  success: "bg-emerald-700 text-white hover:bg-emerald-800",
-  soft: "border border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100",
+  danger: "border border-red-200 bg-white text-red-700 shadow-xs hover:border-red-300 hover:bg-red-50",
+  success: "bg-linear-to-b from-emerald-600 to-emerald-700 text-white shadow-button hover:brightness-110",
+  soft: "border border-brand-200 bg-brand-50 text-brand-700 hover:border-brand-600/40 hover:bg-brand-100",
 };
 const SIZES: Record<Size, string> = {
   sm: "min-h-9 px-3 text-[13px] gap-1.5",
@@ -27,7 +27,7 @@ const SIZES: Record<Size, string> = {
 
 export function buttonClass(variant: Variant = "secondary", size: Size = "md", extra?: string) {
   return cn(
-    "inline-flex cursor-pointer items-center justify-center rounded-lg font-semibold transition-colors duration-150 active:translate-y-px disabled:cursor-not-allowed disabled:active:translate-y-0",
+    "inline-flex cursor-pointer items-center justify-center rounded-lg font-semibold active:scale-[0.97] disabled:cursor-not-allowed disabled:active:scale-100",
     VARIANTS[variant],
     SIZES[size],
     extra,
@@ -112,7 +112,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset",
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset",
         BADGE[tone],
         className,
       )}
@@ -137,7 +137,7 @@ export function IconTile({ icon: Icon, tone = "blue", size = "md" }: { icon: Luc
   const box = size === "sm" ? "size-8 rounded-lg" : size === "lg" ? "size-12 rounded-xl" : "size-10 rounded-xl";
   const ic = size === "sm" ? "size-4" : size === "lg" ? "size-6" : "size-5";
   return (
-    <span className={cn("inline-flex shrink-0 items-center justify-center", box, TILE[tone])}>
+    <span className={cn("inline-flex shrink-0 items-center justify-center ring-1 ring-inset ring-current/10", box, TILE[tone])}>
       <Icon aria-hidden className={ic} />
     </span>
   );
@@ -159,7 +159,7 @@ export function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md"
 
 export function Card({ className, children, as: As = "section", id }: { className?: string; children: ReactNode; as?: "section" | "div" | "article" | "aside"; id?: string }) {
   return (
-    <As id={id} className={cn("rounded-xl border border-line bg-white shadow-card", className)}>
+    <As id={id} className={cn("rounded-xl border border-line bg-white shadow-card transition-[box-shadow,border-color] duration-200", className)}>
       {children}
     </As>
   );
@@ -185,8 +185,8 @@ export function CardHeader({
   return (
     <div className={cn("flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4", className)}>
       <div className="flex min-w-0 items-start gap-3">
-        {Icon && <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-brand-600" />}
-        <div className="min-w-0">
+        {Icon && <IconTile icon={Icon} size="sm" />}
+        <div className="min-w-0 self-center">
           <H className="text-[15px] font-bold leading-6 text-ink">{title}</H>
           {subtitle && <p className="mt-0.5 text-[13px] text-muted">{subtitle}</p>}
         </div>
@@ -212,7 +212,11 @@ export function PageHeader({
   return (
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="flex min-w-0 items-start gap-4">
-        {icon && <IconTile icon={icon} size="lg" />}
+        {icon && (
+          <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-brand-600 to-navy-800 text-white shadow-button">
+            {(() => { const I = icon; return <I aria-hidden className="size-6" />; })()}
+          </span>
+        )}
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-extrabold tracking-tight text-ink md:text-[26px]">{title}</h1>
@@ -248,7 +252,7 @@ export function SectionNumber({ n }: { n: number }) {
 /* ═══ Formulaires ════════════════════════════════════════════ */
 
 export const inputClass =
-  "w-full rounded-lg border border-line bg-white px-3 py-2.5 text-sm text-ink placeholder:text-muted/70 transition-colors focus:border-brand-600 focus:outline-none focus:ring-3 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-muted aria-invalid:border-red-400";
+  "w-full rounded-lg border border-line bg-white px-3 py-2.5 text-sm text-ink shadow-xs placeholder:text-muted/70 transition-[border-color,box-shadow,background-color] duration-150 hover:border-navy-200 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-100 disabled:bg-slate-50 disabled:text-muted disabled:shadow-none disabled:hover:border-line aria-invalid:border-red-400";
 
 export function Field({
   label,
@@ -410,7 +414,7 @@ export function ChoiceCard({
   return (
     <label
       className={cn(
-        "relative flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border px-3 py-3 text-center transition-colors",
+        "relative flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border px-3 py-3 text-center transition-[border-color,background-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:shadow-card",
         selected ? "border-brand-600 bg-brand-50 text-brand-700 ring-1 ring-brand-600" : "border-line bg-white text-ink hover:border-brand-200",
       )}
     >
@@ -475,8 +479,8 @@ export function Tabs({
             onClick={() => onChange(t.id)}
             onKeyDown={(e) => onKey(e, i)}
             className={cn(
-              "-mb-px inline-flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-sm font-semibold transition-colors",
-              active ? "border-brand-600 text-brand-700" : "border-transparent text-muted hover:text-ink",
+              "-mb-px inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-t-lg border-b-2 px-3.5 py-3 text-sm font-semibold",
+              active ? "border-brand-600 text-brand-700" : "border-transparent text-muted hover:border-navy-200 hover:bg-brand-50/70 hover:text-ink",
             )}
           >
             {Icon && <Icon aria-hidden className="size-4" />}
@@ -505,7 +509,7 @@ export function Stepper({
   className?: string;
 }) {
   return (
-    <nav aria-label="Étapes" className={cn("rounded-xl border border-line bg-white px-3 py-3 shadow-card md:px-5", className)}>
+    <nav aria-label="Étapes" className={cn("rounded-xl border border-line bg-white px-3 py-3 shadow-card md:px-5", className)} data-stepper>
       <ol className="flex items-center gap-2 overflow-x-auto">
         {steps.map((s, i) => {
           const done = i < current;
@@ -630,11 +634,11 @@ export function Kpi({
   extra?: ReactNode;
 }) {
   return (
-    <Card as="div" className="flex items-center gap-4 p-4">
+    <Card as="div" className="flex items-center gap-4 p-4 hover:border-brand-200 hover:shadow-raised">
       <IconTile icon={icon} tone={tone} size="lg" />
       <div className="min-w-0">
         <div className="flex flex-wrap items-baseline gap-2">
-          <span className="text-2xl font-extrabold leading-none tracking-tight text-ink">{value}</span>
+          <span className="text-2xl font-extrabold leading-none tracking-tight text-ink tabular-nums">{value}</span>
           {extra}
         </div>
         <p className="mt-1 text-[13px] text-muted">{label}</p>
@@ -645,8 +649,8 @@ export function Kpi({
 
 export function EmptyState({ icon: Icon, title, text, action }: { icon: LucideIcon; title: string; text: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-line bg-surface/60 px-6 py-10 text-center">
-      <Icon aria-hidden className="size-8 text-brand-600" />
+    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-navy-200 bg-white/70 px-6 py-10 text-center">
+      <IconTile icon={Icon} size="lg" />
       <p className="font-semibold text-ink">{title}</p>
       <p className="max-w-sm text-sm text-muted">{text}</p>
       {action && <div className="mt-2">{action}</div>}
@@ -744,7 +748,7 @@ export function Modal({
     >
       {open && (
         <div className={cn("flex flex-col", drawer ? "h-full" : "max-h-[calc(100dvh-2rem)]")}>
-          <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
+          <div className="flex items-start justify-between gap-4 border-b border-line bg-linear-to-b from-surface to-white px-6 py-4">
             <div>
               <h2 id={titleId} className="text-lg font-bold text-ink">
                 {title}
@@ -756,7 +760,7 @@ export function Modal({
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
-          {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line px-6 py-4">{footer}</div>}
+          {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-surface/70 px-6 py-4">{footer}</div>}
         </div>
       )}
     </dialog>
@@ -800,7 +804,7 @@ export function Menu({
         {label}
       </Button>
       {open && (
-        <div role="menu" className={cn("absolute z-30 mt-1.5 min-w-56 overflow-hidden rounded-xl border border-line bg-white py-1 shadow-pop", align === "right" ? "right-0" : "left-0")}>
+        <div role="menu" className={cn("animate-menu absolute z-30 mt-1.5 min-w-56 rounded-xl border border-line bg-white p-1 shadow-pop", align === "right" ? "right-0 origin-top-right" : "left-0 origin-top-left")}>
           {items.map((it) => {
             const Icon = it.icon;
             return (
@@ -812,7 +816,7 @@ export function Menu({
                   setOpen(false);
                   it.onSelect();
                 }}
-                className={cn("flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left text-sm hover:bg-brand-50", it.danger ? "text-red-700" : "text-ink")}
+                className={cn("flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-brand-50", it.danger ? "text-red-700 hover:bg-red-50" : "text-ink")}
               >
                 {Icon && <Icon aria-hidden className="size-4 text-muted" />}
                 {it.label}

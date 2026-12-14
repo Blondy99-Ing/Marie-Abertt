@@ -157,14 +157,14 @@ function Sidebar({ pathname, open, onClose }: { pathname: string; open: boolean;
   return (
     <aside
       className={cn(
-        "no-print fixed inset-y-0 left-0 z-40 flex w-[264px] flex-col bg-navy-950 text-navy-200 transition-transform duration-200 lg:translate-x-0",
-        open ? "translate-x-0" : "-translate-x-full",
+        "no-print fixed inset-y-0 left-0 z-40 flex w-[264px] flex-col border-r border-white/5 bg-linear-to-b from-navy-950 via-navy-950 to-navy-900 text-navy-200 transition-transform duration-300 ease-soft lg:translate-x-0 lg:shadow-[8px_0_32px_-20px_rgb(7_21_52/0.55)]",
+        open ? "translate-x-0 shadow-pop" : "-translate-x-full",
       )}
       aria-label="Navigation principale"
     >
-      <div className="flex items-center justify-between gap-2 px-5 pb-4 pt-5">
+      <div className="mb-3 flex items-center justify-between gap-2 border-b border-white/10 px-5 pb-4 pt-5">
         <Link href="/" className="flex items-center gap-2.5 text-white">
-          <span className="inline-flex size-10 items-center justify-center rounded-xl bg-brand-600">
+          <span className="inline-flex size-10 items-center justify-center rounded-xl bg-linear-to-br from-brand-600 to-brand-800 shadow-button ring-1 ring-white/15">
             <GraduationCap aria-hidden className="size-6" />
           </span>
           <span>
@@ -177,7 +177,7 @@ function Sidebar({ pathname, open, onClose }: { pathname: string; open: boolean;
         </button>
       </div>
 
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 pb-4 [scrollbar-color:rgb(255_255_255/0.16)_transparent]">
         {(teacherOnly ? [{ label: "Mon espace enseignant", href: "/enseignant/", icon: GraduationCap, match: "/enseignant" }] : NAV_TOP).map((item) => (
           <NavLink key={item.href} item={item} active={isActive(pathname, item)} />
         ))}
@@ -201,18 +201,22 @@ function Sidebar({ pathname, open, onClose }: { pathname: string; open: boolean;
                 <span className="flex-1 text-left">{g.label}</span>
                 <ChevronDown aria-hidden className={cn("size-4 transition-transform", isCollapsed && "-rotate-90")} />
               </button>
-              {!isCollapsed && (
-                <div className="mt-0.5 space-y-0.5 pl-3">
-                  {g.items.map((item) => (
-                    <NavLink key={item.href} item={item} active={isActive(pathname, item)} small />
-                  ))}
+              {/* la hauteur s'anime ; « inert » retire les liens repliés du clavier */}
+              <div className={cn("grid transition-[grid-template-rows,opacity] duration-300 ease-soft", isCollapsed ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]")} inert={isCollapsed}>
+                <div className="overflow-hidden">
+                  <div className="ml-5 mt-0.5 space-y-0.5 border-l border-white/10 pl-2">
+                    {g.items.map((item) => (
+                      <NavLink key={item.href} item={item} active={isActive(pathname, item)} small />
+                    ))}
+                  </div>
                 </div>
-              )}
+              </div>
             </div>
           );
         })}
 
-        {!teacherOnly && <div className="mt-3 border-t border-navy-800 pt-3">
+        {/* liens propres au prototype : hors de l'application connectée */}
+        {!teacherOnly && !session.me && <div className="mt-3 border-t border-navy-800 pt-3">
           {NAV_BOTTOM.map((item) => (
             <NavLink key={item.href} item={item} active={isActive(pathname, item)} />
           ))}
@@ -270,12 +274,12 @@ function NavLink({ item, active, small }: { item: NavItem; active: boolean; smal
       href={item.href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex items-center gap-3 rounded-lg px-3 transition-colors",
+        "group flex items-center gap-3 rounded-lg px-3",
         small ? "py-2 text-sm" : "py-2.5 text-[15px] font-semibold",
-        active ? "bg-brand-600 font-semibold text-white shadow-sm" : "text-navy-200 hover:bg-navy-800 hover:text-white",
+        active ? "bg-linear-to-r from-brand-600 to-brand-700 font-semibold text-white shadow-button" : "text-navy-200 hover:bg-white/8 hover:text-white",
       )}
     >
-      <Icon aria-hidden className={small ? "size-4" : "size-5"} />
+      <Icon aria-hidden className={cn("transition-transform duration-200 ease-soft group-hover:scale-110", small ? "size-4" : "size-5")} />
       {item.label}
     </Link>
   );
@@ -303,7 +307,7 @@ function Topbar({
   const phase = screen ? PHASES.find((p) => p.id === screen.phase) : undefined;
 
   return (
-    <header className="no-print sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-white/95 px-4 py-2.5 backdrop-blur md:px-8">
+    <header className="no-print sticky top-0 z-20 flex items-center gap-3 border-b border-line/80 bg-white/85 px-4 py-2.5 shadow-[0_4px_20px_-16px_rgb(15_27_61/0.35)] backdrop-blur-md md:px-8">
       <button type="button" onClick={onMenu} className="inline-flex size-11 cursor-pointer items-center justify-center rounded-lg text-ink hover:bg-brand-50 lg:hidden" aria-label="Ouvrir la navigation">
         <MenuIcon aria-hidden className="size-5" />
       </button>
@@ -314,7 +318,7 @@ function Topbar({
         className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-surface px-3 text-left text-sm text-muted transition-colors hover:border-brand-200 md:max-w-md"
       >
         <Search aria-hidden className="size-4 shrink-0" />
-        <span className="truncate">Rechercher un écran du parcours…</span>
+        <span className="truncate">{session.me ? "Rechercher un écran…" : "Rechercher un écran du parcours…"}</span>
         <kbd className="ml-auto hidden rounded border border-line bg-white px-1.5 py-0.5 text-[11px] font-semibold text-muted sm:inline">Ctrl + K</kbd>
       </button>
 
@@ -362,6 +366,9 @@ function Topbar({
 function AccountMenu({ email }: { email: string }) {
   return (
     <div className="flex items-center gap-2 border-l border-line pl-2 sm:pl-3">
+      <span className="hidden sm:inline-flex">
+        <Avatar name={email.split("@")[0].replace(/[._-]+/g, " ")} />
+      </span>
       <span className="hidden max-w-48 truncate text-sm font-semibold text-ink md:block" title={email}>
         {email}
       </span>
@@ -416,7 +423,7 @@ function SimulationMenu() {
         <ChevronDown aria-hidden className="size-4 text-muted" />
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 z-30 mt-1.5 w-72 overflow-hidden rounded-xl border border-line bg-white py-1 shadow-pop">
+        <div role="menu" className="animate-menu absolute right-0 z-30 mt-1.5 w-72 origin-top-right overflow-hidden rounded-xl border border-line bg-white py-1 shadow-pop">
           <div className="border-b border-line px-4 py-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">Simulation</p>
             <p className="mt-1 text-sm font-semibold text-ink">

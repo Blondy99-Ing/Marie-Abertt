@@ -11,7 +11,7 @@ import { accept, login, useSession } from "@/lib/session";
 function Frame({ title, text, children }: { title: string; text: string; children: ReactNode }) {
   const { brand, branding, console: platform } = useSession();
   // la couleur de l'établissement porte du texte : on l'assombrit si elle est trop claire
-  const primary = readable(branding.primary_color ?? "#6d35e8");
+  const primary = readable(branding.primary_color ?? "#1d5ce0");
   const accent = readable(branding.accent_color ?? "#10275e");
   const logo = branding.logo && (/^https:\/\//i.test(branding.logo) || branding.logo.startsWith("/")) ? branding.logo : "/logo-eduplan-default.png";
   const configuredBackground = branding.login_background && (/^https:\/\//i.test(branding.login_background) || branding.login_background.startsWith("/")) ? branding.login_background : null;
@@ -19,7 +19,7 @@ function Frame({ title, text, children }: { title: string; text: string; childre
   return (
     <main className="relative grid min-h-dvh overflow-hidden bg-[#f7f7fb] lg:h-dvh lg:grid-cols-[minmax(0,1.08fr)_minmax(0,.92fr)]" style={{ "--login-primary": primary, "--login-accent": accent } as CSSProperties}>
       <section className="login-visual relative hidden h-dvh min-w-0 overflow-hidden bg-cover bg-center px-9 py-7 text-white lg:flex lg:flex-col xl:px-12 xl:py-9" style={{ backgroundImage: `url("${background}")` }} aria-label={`Présentation ${brand}`}>
-        <div className="absolute inset-0 bg-gradient-to-b from-[#071534]/75 via-[#071534]/15 to-[#071534]/90" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#071534]/95 via-[#071534]/30 to-[#071534]/90" />
         <p className="login-kicker relative flex items-center gap-3 text-xs font-bold tracking-[.12em] text-white/85 xl:text-sm"><span className="h-0.5 w-10 bg-white/60" /> ESPACE NUMÉRIQUE DE L&apos;ÉTABLISSEMENT</p>
         <h1 className="login-visual-title relative mt-3 max-w-3xl text-4xl font-black leading-[1.02] xl:text-5xl">Bienvenue sur l’espace de <span className="text-white/80">{brand}</span></h1>
         <p className="login-visual-copy relative mt-3 max-w-2xl text-sm leading-6 text-white/90 xl:text-base">Planification académique, emplois du temps, organisation, campus, enseignants et analyses — tout dans une seule plateforme.</p>
@@ -31,8 +31,8 @@ function Frame({ title, text, children }: { title: string; text: string; childre
       </section>
 
       <section className="relative grid min-h-dvh min-w-0 place-items-center overflow-y-auto overflow-x-hidden px-5 py-6 sm:px-9 lg:h-dvh lg:min-h-0 lg:px-8 lg:py-4">
-        <div className="absolute -right-24 -top-24 size-72 rounded-full bg-violet-200/60 blur-2xl" />
-        <div className="login-card relative w-full max-w-[540px] rounded-[26px] border border-white/80 bg-white/95 p-6 shadow-[0_24px_65px_rgba(50,35,115,.16)] sm:p-8">
+        <div className="absolute -right-24 -top-24 size-72 rounded-full bg-brand-200/50 blur-2xl" />
+        <div className="login-card animate-rise relative w-full max-w-[540px] rounded-[26px] border border-white/80 bg-white/95 p-6 shadow-[0_24px_65px_rgba(15,27,61,.16)] sm:p-8">
           <div className="flex flex-col items-center text-center">
             {/* eslint-disable-next-line @next/next/no-img-element -- logo configurable servi par l'établissement. */}
             <img src={logo} alt={`Logo ${brand}`} className="max-h-20 max-w-[300px] object-contain" />
@@ -94,14 +94,14 @@ function PasswordForm() {
           <div className="relative"><Mail className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" /><input id="email" type="email" autoComplete="username" required placeholder="Entrez votre adresse e-mail" className={`${inputClass} pl-10`} value={email} onChange={(e) => setEmail(e.target.value)} /></div>
         </Field>
         <Field label="Mot de passe" htmlFor="password" required>
-          <div className="relative"><LockKeyhole className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" /><input id="password" type={visible ? "text" : "password"} autoComplete="current-password" required placeholder="Entrez votre mot de passe" className={`${inputClass} px-10`} value={password} onChange={(e) => setPassword(e.target.value)} /><button type="button" aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"} onClick={() => setVisible(!visible)} className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-muted hover:bg-violet-50 hover:text-violet-700">{visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div>
+          <div className="relative"><LockKeyhole className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" /><input id="password" type={visible ? "text" : "password"} autoComplete="current-password" required placeholder="Entrez votre mot de passe" className={`${inputClass} px-10`} value={password} onChange={(e) => setPassword(e.target.value)} /><button type="button" aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"} onClick={() => setVisible(!visible)} className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-muted hover:bg-brand-50 hover:text-brand-700">{visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div>
         </Field>
         {error && <Problem text={error} />}
         <Button type="submit" variant="primary" icon={LogIn} className="min-h-11 w-full border-0 text-base shadow-lg brightness-100 hover:brightness-90" style={{ background: "linear-gradient(110deg, var(--login-primary), var(--login-accent))" }} disabled={busy}>
           {busy ? "Connexion…" : "Se connecter"}
         </Button>
         <div className="flex items-center gap-3 pt-1 text-xs text-muted"><span className="h-px flex-1 bg-line" />ou<span className="h-px flex-1 bg-line" /></div>
-        <div className="login-help flex items-center gap-3 rounded-xl bg-violet-50/80 px-3 py-2.5 text-sm"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-white text-violet-700"><Headphones className="size-4" /></span><span><strong className="block text-ink">Besoin d’aide ?</strong><span className="text-[11px]">Contactez l’administrateur de votre établissement.</span></span></div>
+        <div className="login-help flex items-center gap-3 rounded-xl bg-brand-50/80 px-3 py-2.5 text-sm"><span className="grid size-8 shrink-0 place-items-center rounded-full bg-white text-brand-700"><Headphones className="size-4" /></span><span><strong className="block text-ink">Besoin d’aide ?</strong><span className="text-[11px]">Contactez l’administrateur de votre établissement.</span></span></div>
       </form>
     </>
   );
