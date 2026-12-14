@@ -29,6 +29,33 @@ Route<T> epRoute<T>(Widget page) => PageRouteBuilder<T>(
   },
 );
 
+/// Entrée en cascade : fondu et léger glissement, décalé selon [order].
+/// Rien ne bouge si le système demande à réduire les animations.
+class Reveal extends StatelessWidget {
+  const Reveal({super.key, required this.child, this.order = 0});
+  final Widget child;
+  final int order;
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    final delay = 55 * order.clamp(0, 6);
+    final total = 340 + delay;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: total),
+      curve: Interval(delay / total, 1, curve: Ep.curve),
+      builder: (_, v, child) => Opacity(
+        opacity: v.clamp(0, 1),
+        child: Transform.translate(
+          offset: Offset(0, 14 * (1 - v)),
+          child: child,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
 /// Carte blanche bordée ; touchable si [onTap].
 class EpCard extends StatefulWidget {
   const EpCard({
@@ -55,12 +82,14 @@ class _EpCardState extends State<EpCard> {
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(widget.radius);
     return AnimatedScale(
-      scale: down ? .985 : 1,
-      duration: const Duration(milliseconds: 110),
-      child: DecoratedBox(
+      scale: down ? .975 : 1,
+      duration: const Duration(milliseconds: 130),
+      curve: Ep.curve,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 130),
         decoration: BoxDecoration(
           borderRadius: radius,
-          boxShadow: Ep.cardShadow,
+          boxShadow: down ? Ep.pressedShadow : Ep.cardShadow,
         ),
         child: Material(
           color: Colors.white,
@@ -74,17 +103,28 @@ class _EpCardState extends State<EpCard> {
             onHighlightChanged: widget.onTap == null
                 ? null
                 : (v) => setState(() => down = v),
-            child: Container(
-              decoration: widget.accent == null
-                  ? null
-                  : BoxDecoration(
-                      border: Border(
-                        left: BorderSide(color: widget.accent!, width: 4),
+            child: widget.accent == null
+                ? Padding(padding: widget.padding, child: widget.child)
+                : Stack(
+                    children: [
+                      Padding(padding: widget.padding, child: widget.child),
+                      // repère de statut : une barre arrondie, détachée des coins
+                      Positioned(
+                        left: 0,
+                        top: 14,
+                        bottom: 14,
+                        child: Container(
+                          width: 4,
+                          decoration: BoxDecoration(
+                            color: widget.accent,
+                            borderRadius: const BorderRadius.horizontal(
+                              right: Radius.circular(4),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-              padding: widget.padding,
-              child: widget.child,
-            ),
+                    ],
+                  ),
           ),
         ),
       ),
@@ -110,6 +150,7 @@ class Pill extends StatelessWidget {
     decoration: BoxDecoration(
       color: background,
       borderRadius: BorderRadius.circular(999),
+      border: Border.all(color: color.withValues(alpha: .14)),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
@@ -171,10 +212,15 @@ class SubjectTile extends StatelessWidget {
     width: size,
     height: size,
     decoration: BoxDecoration(
-      color: background,
-      borderRadius: BorderRadius.circular(12),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color.lerp(background, Colors.white, .28)!, background],
+      ),
+      borderRadius: BorderRadius.circular(size * .28),
+      border: Border.all(color: color.withValues(alpha: .14)),
     ),
-    child: Icon(icon, color: color, size: size * .58),
+    child: Icon(icon, color: color, size: size * .56),
   );
 }
 
@@ -316,7 +362,7 @@ class SessionCard extends StatelessWidget {
   }
 }
 
-/// Onglets en capsule : actif sur fond blanc, souligné de bleu.
+/// Onglets en capsule : la pastille blanche glisse vers l'onglet choisi.
 class SegmentTabs extends StatelessWidget {
   const SegmentTabs({
     super.key,
@@ -329,52 +375,70 @@ class SegmentTabs extends StatelessWidget {
   final ValueChanged<int> onChanged;
   @override
   Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(4),
     decoration: BoxDecoration(
-      color: const Color(0xFFEEF3FF),
-      borderRadius: BorderRadius.circular(12),
+      color: const Color(0xFFEAF0FD),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: Ep.border),
     ),
-    child: Row(
+    child: Stack(
       children: [
-        for (var i = 0; i < labels.length; i++)
-          Expanded(
-            child: Semantics(
-              selected: i == index,
-              button: true,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => onChanged(i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  height: 44,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: i == index ? Colors.white : Colors.transparent,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border(
-                      bottom: BorderSide(
-                        color: i == index ? Ep.blue : Colors.transparent,
-                        width: 3,
-                      ),
-                    ),
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text(
-                        labels[i],
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: i == index ? const Color(0xFF063DAD) : Ep.navy,
+        Positioned.fill(
+          child: AnimatedAlign(
+            duration: const Duration(milliseconds: 260),
+            curve: Ep.curve,
+            alignment: Alignment(
+              labels.length < 2 ? 0 : -1 + 2 * index / (labels.length - 1),
+              0,
+            ),
+            child: FractionallySizedBox(
+              widthFactor: 1 / labels.length,
+              heightFactor: 1,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: Ep.pressedShadow,
+                ),
+              ),
+            ),
+          ),
+        ),
+        Row(
+          children: [
+            for (var i = 0; i < labels.length; i++)
+              Expanded(
+                child: Semantics(
+                  selected: i == index,
+                  button: true,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => onChanged(i),
+                    child: Container(
+                      height: 40,
+                      alignment: Alignment.center,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: AnimatedDefaultTextStyle(
+                            duration: const Duration(milliseconds: 200),
+                            style: TextStyle(
+                              fontFamily: 'Roboto',
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: i == index ? Ep.blue : Ep.muted,
+                            ),
+                            child: Text(labels[i]),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
+          ],
+        ),
       ],
     ),
   );
@@ -461,8 +525,22 @@ class _WavePainter extends CustomPainter {
     }
     Path edge(double lift) => Path()
       ..moveTo(0, h * (.08 + lift))
-      ..cubicTo(w * .18, h * (.75 + lift), w * .34, h * (.80 + lift), w * .5, h * (.80 + lift))
-      ..cubicTo(w * .70, h * (.80 + lift), w * .84, h * (.55 + lift), w, h * (.02 + lift))
+      ..cubicTo(
+        w * .18,
+        h * (.75 + lift),
+        w * .34,
+        h * (.80 + lift),
+        w * .5,
+        h * (.80 + lift),
+      )
+      ..cubicTo(
+        w * .70,
+        h * (.80 + lift),
+        w * .84,
+        h * (.55 + lift),
+        w,
+        h * (.02 + lift),
+      )
       ..lineTo(w, h)
       ..lineTo(0, h)
       ..close();

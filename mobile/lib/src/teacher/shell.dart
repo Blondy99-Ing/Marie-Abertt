@@ -26,9 +26,9 @@ class _TeacherShellState extends State<TeacherShell> {
       await widget.state.refresh();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Données non actualisées : $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Données non actualisées : $e')));
       }
     }
   }
@@ -45,9 +45,9 @@ class _TeacherShellState extends State<TeacherShell> {
     }
   }
 
-  void call(Session session) => Navigator.of(context).push(
-    epRoute<void>(AttendancePage(state: widget.state, session: session)),
-  );
+  void call(Session session) => Navigator.of(
+    context,
+  ).push(epRoute<void>(AttendancePage(state: widget.state, session: session)));
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +58,7 @@ class _TeacherShellState extends State<TeacherShell> {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
-            child: IndexedStack(
+            child: _TabFade(
               index: index,
               children: [
                 HomePage(
@@ -84,7 +84,9 @@ class _TeacherShellState extends State<TeacherShell> {
       ),
       bottomNavigationBar: DecoratedBox(
         decoration: const BoxDecoration(
+          color: Colors.white,
           border: Border(top: BorderSide(color: Ep.border)),
+          boxShadow: Ep.cardShadow,
         ),
         child: NavigationBarTheme(
           data: NavigationBarThemeData(
@@ -141,4 +143,50 @@ class _TeacherShellState extends State<TeacherShell> {
       ),
     );
   }
+}
+
+/// Les onglets gardent leur état ; celui qu'on ouvre apparaît en fondu.
+class _TabFade extends StatefulWidget {
+  const _TabFade({required this.index, required this.children});
+  final int index;
+  final List<Widget> children;
+  @override
+  State<_TabFade> createState() => _TabFadeState();
+}
+
+class _TabFadeState extends State<_TabFade>
+    with SingleTickerProviderStateMixin {
+  late final controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 240),
+    value: 1,
+  );
+  late final curved = CurvedAnimation(parent: controller, curve: Ep.curve);
+
+  @override
+  void didUpdateWidget(_TabFade old) {
+    super.didUpdateWidget(old);
+    if (old.index != widget.index && !MediaQuery.disableAnimationsOf(context)) {
+      controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    curved.dispose();
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: curved,
+    child: SlideTransition(
+      position: Tween(
+        begin: const Offset(0, .015),
+        end: Offset.zero,
+      ).animate(curved),
+      child: IndexedStack(index: widget.index, children: widget.children),
+    ),
+  );
 }

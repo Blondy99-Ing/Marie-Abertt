@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app_state.dart';
+import 'teacher/widgets.dart' show Reveal;
 
 const _navy = Color(0xFF07184A);
 const _blue = Color(0xFF0B57D0);
@@ -146,7 +147,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       width: width,
                       child: ConstrainedBox(
                         constraints: BoxConstraints(minHeight: size.maxHeight),
-                        child: IntrinsicHeight(child: _content(s)),
+                        child: Reveal(
+                          child: IntrinsicHeight(child: _content(s)),
+                        ),
                       ),
                     ),
                   ),

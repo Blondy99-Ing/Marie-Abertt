@@ -24,9 +24,7 @@ class _DetailPageState extends State<DetailPage> {
     final series = widget.state.sessions
         .where(
           (x) =>
-              x.demandId == s.demandId &&
-              x.groups == s.groups &&
-              !x.cancelled,
+              x.demandId == s.demandId && x.groups == s.groups && !x.cancelled,
         )
         .toList();
     return (series.indexWhere((x) => x.id == s.id) + 1, series.length);
@@ -81,7 +79,7 @@ class _DetailPageState extends State<DetailPage> {
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                   sliver: SliverList.list(
                     children: [
-                      _hero(),
+                      Reveal(child: _hero()),
                       const SizedBox(height: 16),
                       SegmentTabs(
                         labels: const [
@@ -110,9 +108,12 @@ class _DetailPageState extends State<DetailPage> {
                         },
                       ),
                       const SizedBox(height: 18),
-                      _PrimaryAction(
-                        label: 'Faire l’appel de présence',
-                        onTap: s.cancelled ? null : openAttendance,
+                      Reveal(
+                        order: 2,
+                        child: _PrimaryAction(
+                          label: 'Faire l’appel de présence',
+                          onTap: s.cancelled ? null : openAttendance,
+                        ),
                       ),
                       if (hint != null)
                         Padding(
@@ -126,21 +127,30 @@ class _DetailPageState extends State<DetailPage> {
                           ),
                         ),
                       const SizedBox(height: 10),
-                      _Action(
-                        Icons.fact_check_outlined,
-                        'Consulter les présences',
-                        () => openAttendance(summary: true),
+                      Reveal(
+                        order: 3,
+                        child: _Action(
+                          Icons.fact_check_outlined,
+                          'Consulter les présences',
+                          () => openAttendance(summary: true),
+                        ),
                       ),
-                      const _Action(
-                        Icons.upload_file_outlined,
-                        'Ajouter un support de cours',
-                        null,
-                        note: 'Bientôt',
+                      const Reveal(
+                        order: 4,
+                        child: _Action(
+                          Icons.upload_file_outlined,
+                          'Ajouter un support de cours',
+                          null,
+                          note: 'Bientôt',
+                        ),
                       ),
-                      _Action(
-                        Icons.calendar_month_outlined,
-                        'Voir le planning du cours',
-                        () => Navigator.of(context).pop(s.start),
+                      Reveal(
+                        order: 5,
+                        child: _Action(
+                          Icons.calendar_month_outlined,
+                          'Voir le planning du cours',
+                          () => Navigator.of(context).pop(s.start),
+                        ),
                       ),
                     ],
                   ),
@@ -163,81 +173,106 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget _hero() => Container(
-    padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+  /// Halo décoratif du bandeau.
+  Widget _halo(double size, double alpha) => Container(
+    width: size,
+    height: size,
     decoration: BoxDecoration(
-      gradient: Ep.heroGradient,
-      borderRadius: BorderRadius.circular(18),
-      boxShadow: Ep.cardShadow,
+      shape: BoxShape.circle,
+      color: Colors.white.withValues(alpha: alpha),
     ),
-    child: Column(
-      children: [
-        Row(
-          children: [
-            SubjectTile(
-              subjectIcon(s.modality),
-              size: 56,
-              background: const Color(0xFF1B4699),
-              color: Colors.white,
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.course,
-                    style: const TextStyle(
-                      fontSize: 21,
-                      height: 1.2,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${modalityLabel(s.modality)} · ${s.groups}',
-                    style: const TextStyle(fontSize: 14, color: Colors.white),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 12),
-          child: Divider(height: 1, color: Color(0x40FFFFFF)),
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: _white(Icons.calendar_today_outlined, dayLabel(s.start)),
-            ),
-            const SizedBox(width: 8),
-            Expanded(child: _white(Icons.access_time_rounded, span(s))),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(child: _white(Icons.location_on_outlined, s.roomLabel)),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FutureBuilder<Map<String, dynamic>>(
-                future: widget.state.attendance(s.id),
-                builder: (_, snap) {
-                  final n = (snap.data?['students'] as List?)?.length;
-                  return _white(
-                    Icons.groups_outlined,
-                    n == null ? 'Effectif…' : '$n étudiant${n > 1 ? 's' : ''}',
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ],
+  );
+
+  Widget _hero() => DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(22),
+      boxShadow: Ep.blueShadow,
     ),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(22),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(gradient: Ep.heroGradient),
+        child: Stack(
+          children: [
+            Positioned(top: -56, right: -34, child: _halo(160, .07)),
+            Positioned(bottom: -70, left: -40, child: _halo(150, .05)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+              child: _heroContent(),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _heroContent() => Column(
+    children: [
+      Row(
+        children: [
+          SubjectTile(
+            subjectIcon(s.modality),
+            size: 56,
+            background: const Color(0xFF1B4699),
+            color: Colors.white,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.course,
+                  style: const TextStyle(
+                    fontSize: 21,
+                    height: 1.2,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '${modalityLabel(s.modality)} · ${s.groups}',
+                  style: const TextStyle(fontSize: 14, color: Colors.white),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Divider(height: 1, color: Color(0x40FFFFFF)),
+      ),
+      Row(
+        children: [
+          Expanded(
+            child: _white(Icons.calendar_today_outlined, dayLabel(s.start)),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: _white(Icons.access_time_rounded, span(s))),
+        ],
+      ),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          Expanded(child: _white(Icons.location_on_outlined, s.roomLabel)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FutureBuilder<Map<String, dynamic>>(
+              future: widget.state.attendance(s.id),
+              builder: (_, snap) {
+                final n = (snap.data?['students'] as List?)?.length;
+                return _white(
+                  Icons.groups_outlined,
+                  n == null ? 'Effectif…' : '$n étudiant${n > 1 ? 's' : ''}',
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    ],
   );
 
   Widget _white(IconData icon, String text) =>
@@ -272,8 +307,8 @@ class _InfoRow extends StatelessWidget {
     constraints: const BoxConstraints(minHeight: 44),
     child: Row(
       children: [
-        Icon(icon, size: 20, color: Ep.blue),
-        const SizedBox(width: 14),
+        SubjectTile(icon, size: 30),
+        const SizedBox(width: 12),
         Expanded(
           flex: 2,
           child: Text(
@@ -290,53 +325,80 @@ class _InfoRow extends StatelessWidget {
   );
 }
 
-class _PrimaryAction extends StatelessWidget {
+class _PrimaryAction extends StatefulWidget {
   const _PrimaryAction({required this.label, required this.onTap});
   final String label;
   final VoidCallback? onTap;
   @override
-  Widget build(BuildContext context) => Opacity(
-    opacity: onTap == null ? .45 : 1,
-    child: Material(
-      color: Colors.transparent,
-      child: Ink(
-        height: 56,
-        decoration: BoxDecoration(
-          gradient: Ep.buttonGradient,
-          borderRadius: BorderRadius.circular(13),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(13),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.how_to_reg_outlined,
-                  color: Colors.white,
-                  size: 28,
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
+  State<_PrimaryAction> createState() => _PrimaryActionState();
+}
+
+class _PrimaryActionState extends State<_PrimaryAction> {
+  bool down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null;
+    final radius = BorderRadius.circular(16);
+    return Opacity(
+      opacity: enabled ? 1 : .45,
+      child: AnimatedScale(
+        scale: down ? .97 : 1,
+        duration: const Duration(milliseconds: 130),
+        curve: Ep.curve,
+        // l'ombre est hors du Material, qui la couperait en rectangle
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            boxShadow: enabled ? Ep.blueShadow : null,
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: Ink(
+              height: 56,
+              decoration: BoxDecoration(
+                gradient: Ep.buttonGradient,
+                borderRadius: radius,
+              ),
+              child: InkWell(
+                borderRadius: radius,
+                onTap: widget.onTap,
+                onHighlightChanged: (v) => setState(() => down = v),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.how_to_reg_outlined,
+                        color: Colors.white,
+                        size: 28,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          widget.label,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      const Icon(
+                        Icons.arrow_forward_rounded,
+                        color: Colors.white,
+                      ),
+                    ],
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, color: Colors.white),
-              ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Action extends StatelessWidget {

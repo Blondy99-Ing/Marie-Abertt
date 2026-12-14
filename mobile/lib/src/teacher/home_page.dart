@@ -127,28 +127,19 @@ class _HomePageState extends State<HomePage> {
                     ),
                   ],
                 ),
-                TweenAnimationBuilder<double>(
+                Padding(
+                  // la clé rejoue l'entrée à chaque changement de jour
                   key: ValueKey(day),
-                  tween: Tween(begin: 0, end: 1),
-                  duration: MediaQuery.disableAnimationsOf(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 220),
-                  builder: (_, v, child) => Opacity(
-                    opacity: v,
-                    child: Transform.translate(
-                      offset: Offset(0, 8 * (1 - v)),
-                      child: child,
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const SizedBox(height: 14),
-                        _kpis(today),
-                        const SizedBox(height: 22),
-                        const Text(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 14),
+                      Reveal(child: _kpis(today)),
+                      const SizedBox(height: 22),
+                      const Reveal(
+                        order: 1,
+                        child: Text(
                           'Mes cours du jour',
                           style: TextStyle(
                             fontSize: 20,
@@ -156,9 +147,12 @@ class _HomePageState extends State<HomePage> {
                             color: Ep.ink,
                           ),
                         ),
-                        const SizedBox(height: 10),
-                        if (today.isEmpty)
-                          Notice(
+                      ),
+                      const SizedBox(height: 10),
+                      if (today.isEmpty)
+                        Reveal(
+                          order: 2,
+                          child: Notice(
                             'Aucun cours programmé ce jour.',
                             icon: Icons.event_available_outlined,
                             action: next == null
@@ -168,16 +162,19 @@ class _HomePageState extends State<HomePage> {
                                 ? null
                                 : () => show(next.start),
                           ),
-                        for (final s in today)
-                          _CountedCard(
-                            key: ValueKey(s.id),
+                        ),
+                      for (var i = 0; i < today.length; i++)
+                        Reveal(
+                          key: ValueKey(today[i].id),
+                          order: 2 + i,
+                          child: _CountedCard(
                             state: widget.state,
-                            session: s,
+                            session: today[i],
                             now: now,
-                            onTap: () => widget.onOpen(s),
+                            onTap: () => widget.onOpen(today[i]),
                           ),
-                      ],
-                    ),
+                        ),
+                    ],
                   ),
                 ),
               ],
@@ -206,11 +203,7 @@ class _HomePageState extends State<HomePage> {
             },
             child: Row(
               children: [
-                const Icon(
-                  Icons.calendar_month_outlined,
-                  color: Ep.blue,
-                  size: 30,
-                ),
+                const SubjectTile(Icons.calendar_month_outlined, size: 42),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -295,7 +288,6 @@ class _HomePageState extends State<HomePage> {
 /// Carte d'une séance avec son effectif réel, lu sur la feuille d'appel.
 class _CountedCard extends StatelessWidget {
   const _CountedCard({
-    super.key,
     required this.state,
     required this.session,
     required this.now,
@@ -329,7 +321,14 @@ class _Stat extends StatelessWidget {
       fit: BoxFit.scaleDown,
       child: Row(
         children: [
-          Icon(icon, color: color, size: 30),
+          SubjectTile(
+            icon,
+            size: 36,
+            color: color,
+            background: color == Ep.blue
+                ? Ep.lightBlue
+                : const Color(0xFFFFF1D6),
+          ),
           const SizedBox(width: 8),
           Column(
             children: [
@@ -359,8 +358,12 @@ class _Header extends StatelessWidget {
   final VoidCallback onProfile;
   @override
   Widget build(BuildContext context) => Container(
-    color: Colors.white,
-    padding: const EdgeInsets.fromLTRB(16, 8, 14, 8),
+    decoration: const BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
+      boxShadow: Ep.cardShadow,
+    ),
+    padding: const EdgeInsets.fromLTRB(16, 8, 14, 10),
     child: Row(
       children: [
         Image.asset('assets/logo.png', width: 50, excludeFromSemantics: true),
@@ -395,9 +398,9 @@ class _Header extends StatelessWidget {
         ),
         IconButton(
           tooltip: 'Notifications',
-          onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Aucune notification.')),
-          ),
+          onPressed: () => ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Aucune notification.'))),
           icon: const Icon(
             Icons.notifications_none_rounded,
             color: Ep.navy,

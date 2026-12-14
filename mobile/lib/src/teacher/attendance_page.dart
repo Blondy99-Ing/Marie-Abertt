@@ -250,7 +250,12 @@ class _AttendancePageState extends State<AttendancePage> {
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                     sliver: SliverList.list(
                       children: [
-                        _summaryCard(),
+                        Reveal(
+                          child: EpCard(
+                            padding: const EdgeInsets.all(12),
+                            child: _summaryCard(),
+                          ),
+                        ),
                         const SizedBox(height: 12),
                         ..._banners(),
                         SegmentTabs(
@@ -366,12 +371,7 @@ class _AttendancePageState extends State<AttendancePage> {
 
   List<Widget> _banners() {
     final (String, Color, Color, IconData)? banner = s.cancelled
-        ? (
-            'Séance annulée.',
-            Ep.error,
-            Ep.errorBg,
-            Icons.event_busy_outlined,
-          )
+        ? ('Séance annulée.', Ep.error, Ep.errorBg, Icons.event_busy_outlined)
         : validated && !correcting
         ? (
             'Appel validé — lecture seule.',
@@ -521,11 +521,31 @@ class _AttendancePageState extends State<AttendancePage> {
     );
   }
 
-  Widget _row(Student student) => Container(
-    constraints: const BoxConstraints(minHeight: 60),
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: Ep.border)),
+  Widget _row(Student student) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Material(
+      // le contour prend la couleur de la présence saisie
+      color: Colors.white,
+      animationDuration: const Duration(milliseconds: 220),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: switch (student.mark) {
+            Mark.present => const Color(0xFFBFE6CD),
+            Mark.absent => const Color(0xFFF4C3CB),
+            Mark.unmarked => Ep.border,
+          },
+        ),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 60),
+        child: _rowContent(student),
+      ),
     ),
+  );
+
+  Widget _rowContent(Student student) => Padding(
+    padding: const EdgeInsets.only(right: 6),
     child: Row(
       children: [
         Checkbox(
@@ -583,7 +603,18 @@ class _AttendancePageState extends State<AttendancePage> {
             onTap: locked ? null : () => _choose(student),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(6, 10, 4, 10),
-              child: _markPill(student.mark),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                switchInCurve: Ep.curve,
+                transitionBuilder: (child, a) => ScaleTransition(
+                  scale: Tween<double>(begin: .8, end: 1).animate(a),
+                  child: FadeTransition(opacity: a, child: child),
+                ),
+                child: KeyedSubtree(
+                  key: ValueKey(student.mark),
+                  child: _markPill(student.mark),
+                ),
+              ),
             ),
           ),
         ),
@@ -693,9 +724,17 @@ class _AttendancePageState extends State<AttendancePage> {
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(top: BorderSide(color: Ep.border)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x1F122B61),
+            blurRadius: 20,
+            offset: Offset(0, -4),
+          ),
+        ],
       ),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       child: Column(
         children: [
           if (!locked && totals.unmarked > 0)
@@ -778,7 +817,8 @@ class _AttendancePageState extends State<AttendancePage> {
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
           decoration: BoxDecoration(
             color: background,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: color.withValues(alpha: .18)),
           ),
           child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -820,8 +860,6 @@ class _ButtonText extends StatelessWidget {
   const _ButtonText(this.text);
   final String text;
   @override
-  Widget build(BuildContext context) => FittedBox(
-    fit: BoxFit.scaleDown,
-    child: Text(text, maxLines: 1),
-  );
+  Widget build(BuildContext context) =>
+      FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1));
 }

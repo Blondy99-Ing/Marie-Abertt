@@ -10,7 +10,7 @@ abstract final class Ep {
   static const gold = Color(0xFFFFA91F);
   static const page = Color(0xFFF7F9FF);
   static const subtle = Color(0xFFF1F5FD);
-  static const border = Color(0xFFD5E0F4);
+  static const border = Color(0xFFDDE6F6);
   static const ink = Color(0xFF081947);
   static const muted = Color(0xFF566582);
   static const success = Color(0xFF168542);
@@ -29,9 +29,31 @@ abstract final class Ep {
   static const buttonGradient = LinearGradient(
     colors: [Color(0xFF0765F4), Color(0xFF0641B8)],
   );
+
+  /// Deux couches : un contact net, puis une diffusion large.
   static const cardShadow = [
-    BoxShadow(color: Color(0x14122B61), blurRadius: 18, offset: Offset(0, 5)),
+    BoxShadow(color: Color(0x0D122B61), blurRadius: 3, offset: Offset(0, 1)),
+    BoxShadow(
+      color: Color(0x1A122B61),
+      blurRadius: 22,
+      spreadRadius: -6,
+      offset: Offset(0, 10),
+    ),
   ];
+  static const pressedShadow = [
+    BoxShadow(color: Color(0x12122B61), blurRadius: 6, offset: Offset(0, 2)),
+  ];
+
+  /// Ombre teintée des surfaces bleues (bandeau, action principale).
+  static const blueShadow = [
+    BoxShadow(
+      color: Color(0x4D0A49C4),
+      blurRadius: 24,
+      spreadRadius: -8,
+      offset: Offset(0, 12),
+    ),
+  ];
+  static const curve = Cubic(.2, .8, .2, 1);
 }
 
 ThemeData eduTheme() {
@@ -88,6 +110,32 @@ ThemeData eduTheme() {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
       ),
     ),
-    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: Ep.navy,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 10,
+      shadowColor: const Color(0x40122B61),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Ep.border),
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+    ),
   );
 }
