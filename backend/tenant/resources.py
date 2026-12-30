@@ -60,7 +60,7 @@ RESOURCES = [
     Res("atomic-groups", M.AtomicGroup, *ACA, scope="cohort__owner_node_id"), Res("teaching-groups", M.TeachingGroup, *ACA, links={"members": L(M.TeachingGroupMember, "teaching_group", "atomic_group")}),
     Res("student-access", M.StudentGroupAccess, "users.manage", "users.manage"), Res("students", M.Student, "academics.read", "academics.manage"), Res("student-enrollments", M.StudentEnrollment, "academics.read", "academics.manage"),
     Res("demands", M.TeachingDemand, *ACA, readonly=("status",), links={"coverages": L(M.DemandCoverage, "demand", "offering", "course_requirement"), "groups": L(M.TeachingDemandGroup, "demand", "teaching_group"), "room_types": L(M.DemandRoomType, "demand", "room_type")}),
-    Res("assignments", M.TeachingAssignment, *ACA, readonly=("assigned_by",)),
+    Res("assignments", M.TeachingAssignment, "academics.read", "assignments.manage", readonly=("assigned_by",)),
     Res("teachers", M.Teacher, *RES), Res("availability", M.TeacherAvailability, *RES), Res("preferences", M.TeacherPreference, *RES), Res("workloads", M.TeacherWorkloadPolicy, *RES), Res("affiliations", M.TeacherAffiliation, *RES, scope="node_id"),
     Res("sites", M.Site, *RES), Res("buildings", M.Building, *RES), Res("floors", M.Floor, *RES), Res("room-types", M.RoomType, *RES), Res("equipment-types", M.EquipmentType, *RES),
     Res("rooms", M.Room, *RES, links={"equipment": L(M.RoomEquipment, "room", "equipment", "quantity"), "priorities": L(M.RoomNodePriority, "room", "node", "priority")}), Res("travel-zones", M.TravelZone, *RES), Res("travel-times", M.TravelTime, *RES),

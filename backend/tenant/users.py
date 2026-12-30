@@ -176,6 +176,27 @@ class Invitations(TenantView):
         return Response({"token": token, "expires_in_days": 7}, status=201)
 
 
+class InvitationDetail(TenantView):
+    """Annule une invitation non utilisée : son lien cesse de fonctionner."""
+
+    def delete(self, request, pk):
+        self.access.require("users.manage")
+        if not TenantInvitation.objects.filter(pk=pk, tenant_id=current().id, accepted_at=None, expires_at__gt=timezone.now()).update(expires_at=timezone.now()):
+            raise Problem(404, "not_found", "Invitation inconnue, expirée ou déjà utilisée.")
+        audit(request, "uninvite", "users", None)
+        return Response(status=204)
+
+
+def link_teacher(user) -> None:
+    """Relie le compte à la fiche d'enseignant de même courriel, s'il n'y a aucune ambiguïté."""
+    if Teacher.objects.filter(global_user_id=user.id).exists():
+        return
+    found = list(Teacher.objects.filter(email__iexact=user.email_normalized, global_user_id=None)[:2])
+    if len(found) == 1:
+        found[0].global_user_id = user.id
+        found[0].save()
+
+
 class AcceptInvitation(TenantView):
     authentication_classes, permission_classes, throttle_classes = [], [permissions.AllowAny], [LoginThrottle]
 
@@ -201,6 +222,8 @@ class AcceptInvitation(TenantView):
             node = OrganizationNode.objects.get(id=inv.scope_node_id) if inv.scope_node_id else OrganizationNode.objects.get(is_root=True)
             if not UserRoleAssignment.objects.filter(global_user_id=user.id, role=role, scope_node=node, valid_until=None).exists():
                 UserRoleAssignment.objects.create(global_user_id=user.id, role=role, scope_node=node, granted_by=inv.invited_by_id or user.id)
+            if role.code == "enseignant":
+                link_teacher(user)
             inv.accepted_at = timezone.now()
             inv.save()
         # même identité côté Keycloak : la personne se connecte ensuite par l'un ou l'autre selon le mode
@@ -223,7 +246,8 @@ class Members(TenantView):
         roles: dict = {}
         for r in rows("SELECT a.id, a.global_user_id u, r.code, a.scope_node_id n FROM user_role_assignments a JOIN roles r ON r.id = a.role_id WHERE a.valid_until IS NULL OR a.valid_until > now()"):
             roles.setdefault(r["u"], []).append({"id": r["id"], "role": r["code"], "node": r["n"]})
-        return Response([{"user": m.user_id, "email": m.user.email_normalized, "status": m.status, "roles": roles.get(m.user_id, [])} for m in TenantMembership.objects.select_related("user").filter(tenant_id=current().id).order_by("user__email_normalized")])
+        teachers = dict(Teacher.objects.exclude(global_user_id=None).values_list("global_user_id", "id"))
+        return Response([{"user": m.user_id, "email": m.user.email_normalized, "status": m.status, "teacher": teachers.get(m.user_id), "roles": roles.get(m.user_id, [])} for m in TenantMembership.objects.select_related("user").filter(tenant_id=current().id).order_by("user__email_normalized")])
 
 
 class Revoke(TenantView):

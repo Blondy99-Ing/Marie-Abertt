@@ -180,9 +180,10 @@ def read_instance(cur: psycopg.Cursor, campaign: uuid.UUID, step: int = 15, base
     groups = {str(i): n for i, n, _ in rows}
     daily = {str(i): m for i, _, m in rows}
 
-    cur.execute("SELECT t.id, concat_ws(' ', t.title, t.last_name, t.first_name), w.max_daily_minutes, w.max_weekly_minutes FROM teachers t LEFT JOIN LATERAL (SELECT * FROM teacher_workload_policies p WHERE p.teacher_id = t.id AND p.valid_from <= %s ORDER BY valid_from DESC LIMIT 1) w ON true WHERE t.status = 'active'", (start,))
+    # charge et disponibilités valables à la date d'effet : un enseignant arrivé en cours de période doit pouvoir être planifié
+    cur.execute("SELECT t.id, concat_ws(' ', t.title, t.last_name, t.first_name), w.max_daily_minutes, w.max_weekly_minutes FROM teachers t LEFT JOIN LATERAL (SELECT * FROM teacher_workload_policies p WHERE p.teacher_id = t.id AND p.valid_from <= %s ORDER BY valid_from DESC LIMIT 1) w ON true WHERE t.status = 'active'", (effective,))
     teachers = {str(i): Teacher(str(i), n, None, [], d or 480, w or 1500) for i, n, d, w in cur.fetchall()}
-    cur.execute("SELECT teacher_id, weekday, time_start, time_end FROM teacher_availability WHERE effect = 'available' AND valid_from <= %s AND (valid_to IS NULL OR valid_to >= %s)", (start, end))
+    cur.execute("SELECT teacher_id, weekday, time_start, time_end FROM teacher_availability WHERE effect = 'available' AND valid_from <= %s AND (valid_to IS NULL OR valid_to >= %s)", (effective, end))
     for i, d, a, b in cur.fetchall():
         if str(i) in teachers:
             t = teachers[str(i)]

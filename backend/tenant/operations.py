@@ -279,13 +279,13 @@ class MyProfile(TenantView):
 class AttendanceIn(serializers.Serializer):
     student = serializers.UUIDField()
     status = serializers.ChoiceField(("present", "absent"))
-    note = serializers.CharField(max_length=250, allow_blank=True, required=False)
+    note = serializers.CharField(max_length=250, allow_blank=True, allow_null=True, required=False)
 
 
 class Attendance(TenantView):
     """Appel d'une occurrence publiée, limité à son enseignant ou au coordonnateur."""
 
-    def occurrence(self, request, pk, write=False):
+    def occurrence(self, request, pk):
         o = CourseOccurrence.objects.select_related("version").filter(pk=pk, version__state="published", status="planned").first()
         if o is None:
             raise Problem(404, "not_found", "Séance publiée inconnue.")
@@ -295,9 +295,19 @@ class Attendance(TenantView):
             self.access.require_any("attendance.self")
         else:
             self.access.require("operations.manage", o.version.campaign.owner_node_id)
-        if write and not (o.starts_at - timedelta(minutes=15) <= timezone.now() <= o.ends_at + timedelta(hours=2)):
-            raise Problem(409, "attendance_window", "L'appel est ouvert 15 minutes avant le cours et jusqu'à 2 heures après sa fin.")
         return o
+
+    def reason_if_late(self, o, reason) -> str | None:
+        """Refuse un appel hors délai, sauf correction motivée d'un coordonnateur une fois le cours passé."""
+        now = timezone.now()
+        if o.starts_at - timedelta(minutes=15) <= now <= o.ends_at + timedelta(hours=2):
+            return None
+        if now < o.starts_at or not self.access.has("operations.manage", o.version.campaign.owner_node_id):
+            raise Problem(409, "attendance_window", "L'appel est ouvert 15 minutes avant le cours et jusqu'à 2 heures après sa fin. Ensuite, demandez une correction à la scolarité.")
+        reason = reason.strip() if isinstance(reason, str) else ""
+        if not 3 <= len(reason) <= 250:
+            raise Problem(422, "reason", "Indiquez le motif de la correction (3 à 250 caractères).")
+        return reason
 
     @staticmethod
     def roster(o):
@@ -312,17 +322,21 @@ class Attendance(TenantView):
         o = self.occurrence(request, pk)
         saved = {r.student_id: r for r in AttendanceRecord.objects.filter(occurrence=o)}
         students = []
-        for e in self.roster(o):
+        # ordre alphabétique, comme une liste d'appel
+        for e in sorted(self.roster(o), key=lambda e: (e.student.last_name.casefold(), e.student.first_name.casefold())):
             r = saved.get(e.student_id)
             students.append({"id": e.student_id, "registration_number": e.student.registration_number,
                              "first_name": e.student.first_name, "last_name": e.student.last_name,
-                             "group": e.atomic_group.code, "status": r.status if r else None, "note": r.note if r else ""})
+                             "group": e.atomic_group.code, "status": r.status if r else None, "note": (r.note or "") if r else ""})
         return Response({"occurrence": o.id, "starts_at": o.starts_at, "ends_at": o.ends_at, "students": students,
                          "closed": bool(students) and all(x["status"] for x in students)})
 
     def put(self, request, pk):
-        o = self.occurrence(request, pk, write=True)
-        serializer = AttendanceIn(data=request.data, many=True)
+        """Corps : la liste des statuts, ou {students, reason} pour une correction après le délai."""
+        o = self.occurrence(request, pk)
+        late = isinstance(request.data, dict)
+        reason = self.reason_if_late(o, request.data.get("reason") if late else None)
+        serializer = AttendanceIn(data=request.data.get("students") if late else request.data, many=True)
         serializer.is_valid(raise_exception=True)
         roster = {e.student_id for e in self.roster(o)}
         given = serializer.validated_data
@@ -333,7 +347,7 @@ class Attendance(TenantView):
             AttendanceRecord.objects.update_or_create(occurrence=o, student_id=row["student"], defaults={
                 "status": row["status"], "note": row.get("note") or None, "marked_by": request.user.id, "marked_at": timezone.now()
             })
-        audit(request, "attendance", "occurrences", o.id, present=sum(x["status"] == "present" for x in given), total=len(given))
+        audit(request, "attendance", "occurrences", o.id, present=sum(x["status"] == "present" for x in given), total=len(given), **({"correction": reason} if reason else {}))
         return self.get(request, pk)
 
 

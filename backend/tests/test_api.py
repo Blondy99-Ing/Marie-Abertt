@@ -523,6 +523,16 @@ def test_maquette_publiee_figee(world):
     assert ad.post(f"program-versions/{v['id']}/publish", ok=422)["code"] == "incomplete"
 
 
+def test_affecter_sans_modifier_les_cursus(world):
+    ad = world["admin"]
+    pl = join(world, world["host"], "affecte@test.fr", "planificateur")
+    a = ad.get("assignments")["results"][0]
+    pl.patch(f"assignments/{a['id']}", {"status": a["status"]})
+    pl.post("courses", {"code": "INTERDIT", "name": "Interdit"}, ok=403)
+    direction = join(world, world["host"], "affecte2@test.fr", "direction")
+    direction.patch(f"assignments/{a['id']}", {"status": a["status"]}, ok=403)
+
+
 def test_import_excel(world):
     import openpyxl
     ad = world["admin"]
@@ -758,6 +768,87 @@ def test_espace_enseignant_et_appel(world, plan, monkeypatch):
     world["st"].get(f"occurrences/{occ['id']}/attendance", ok=403)
 
 
+def test_liste_d_etudiants_et_suivi_des_presences(world, plan, monkeypatch):
+    from tenant import attendance, operations
+    ad, te = world["admin"], world["te"]
+    occ = te.get("timetable", **{"from": "2026-12-07", "to": "2026-12-12"})[0]
+    group = occ["groups"][0]["id"]
+    row = {"registration_number": "26-IMP-1", "last_name": "Biloa", "first_name": "Esther", "email": ""}
+    # tout ou rien : la deuxième ligne est fausse, la première n'est pas créée non plus
+    bad = ad.post("students/import", {"group": group, "valid_from": "2026-10-01", "rows": [row, {**row, "last_name": "", "email": "x"}]}, ok=422)
+    assert bad["code"] == "rows" and bad["details"]["rows"][0]["row"] == 2 and len(bad["details"]["rows"][0]["errors"]) == 3
+    assert ad.get("students", registration_number="26-IMP-1")["count"] == 0
+    ad.post("students/import", {"group": group, "valid_from": "2026-10-01", "rows": ["x"]}, ok=422)
+    made = ad.post("students/import", {"group": group, "valid_from": "2026-10-01", "rows": [row, {**row, "registration_number": "26-IMP-2", "last_name": "Djomo"}]})
+    assert made == {"created": 2, "enrolled": 2}
+    again = ad.post("students/import", {"group": group, "valid_from": "2026-10-01", "rows": [row]}, ok=422)
+    assert "déjà inscrit" in again["details"]["rows"][0]["errors"][0]
+    te.post("students/import", {"group": group, "valid_from": "2026-10-01", "rows": [row]}, ok=403)
+
+    start = datetime.fromisoformat(occ["starts_at"].replace("Z", "+00:00"))
+
+    def at(moment):
+        for m in (attendance, operations):
+            monkeypatch.setattr(m, "timezone", SimpleNamespace(now=lambda: moment))
+
+    def seen():
+        o = ad.get("attendance", **{"from": "2026-12-07", "to": "2026-12-12"})
+        return next(x for x in o["sessions"] if x["id"] == occ["id"]), o["absences"]
+
+    at(start - timedelta(days=1))
+    assert seen()[0]["attendance"] == "upcoming"
+    at(start)
+    s, _ = seen()
+    roster = te.get(f"occurrences/{occ['id']}/attendance")["students"]
+    assert [x["last_name"] for x in roster] == sorted((x["last_name"] for x in roster), key=str.casefold)
+    assert s["attendance"] == "open" and s["expected"] == len(roster) >= 2 and s["present"] == 0
+    absent = next(x["id"] for x in roster if x["registration_number"] == "26-IMP-1")
+    te.call("put", f"occurrences/{occ['id']}/attendance", [{"student": x["id"], "status": "absent" if x["id"] == absent else "present"} for x in roster], 200)
+    s, absences = seen()
+    assert s["attendance"] == "done" and s["absent"] == 1 and s["present"] == len(roster) - 1
+    assert [(a["registration_number"], a["absent"]) for a in absences] == [("26-IMP-1", 1)] and absences[0]["missed_minutes"] > 0
+    # l'écran renvoie ce qu'il a reçu, notes vides comprises : un appel enregistré se modifie encore
+    again = te.get(f"occurrences/{occ['id']}/attendance")["students"]
+    assert all(x["note"] == "" for x in again)
+    te.call("put", f"occurrences/{occ['id']}/attendance", [{"student": x["id"], "status": x["status"], "note": n} for x, n in zip(again, [None] + [""] * len(again))], 200)
+    # délai passé : l'enseignant ne peut plus rien changer, la scolarité corrige avec un motif conservé au journal
+    at(start + timedelta(days=30))
+    url = f"occurrences/{occ['id']}/attendance"
+    fixed = [{"student": x["id"], "status": "present"} for x in roster]
+    te.call("put", url, fixed, 409)
+    te.call("put", url, {"students": fixed, "reason": "Erreur de saisie"}, 409)
+    assert ad.call("put", url, fixed, 422)["code"] == "reason"
+    ad.call("put", url, {"students": fixed, "reason": "  "}, 422)
+    ad.call("put", url, {"reason": "Erreur de saisie"}, 400)  # liste absente
+    plan["pl"].call("put", url, {"students": fixed, "reason": "Erreur de saisie"}, 200)
+    assert seen()[0]["absent"] == 0 and seen()[1] == []
+    assert any(e["details"].get("correction") == "Erreur de saisie" for e in ad.get("audit-events", subject_id=occ["id"])["results"])
+    at(start - timedelta(days=1))
+    ad.call("put", url, {"students": fixed, "reason": "Trop tôt"}, 409)
+    at(start + timedelta(days=30))
+    assert any(x["attendance"] in ("missing", "empty") for x in ad.get("attendance", **{"from": "2026-12-07", "to": "2026-12-12"})["sessions"])
+    ad.get("attendance", ok=422)
+    te.get("attendance", ok=403, **{"from": "2026-12-07", "to": "2026-12-12"})
+
+
+def test_invitation_relie_la_fiche_enseignant(world):
+    ad, host = world["admin"], world["host"]
+    t = ad.post("teachers", {"first_name": "Aline", "last_name": "Lien", "email": "Aline.Lien@test.fr", "status": "active"})
+    c = join(world, host, "aline.lien@test.fr", "enseignant")
+    assert c.get("me")["teacher"] == t["id"] and c.get("me/profile")["last_name"] == "Lien"
+    assert next(m for m in ad.get("members") if m["email"] == "aline.lien@test.fr")["teacher"] == t["id"]
+    # deux fiches de même courriel : personne n'est relié au hasard
+    for n in ("Un", "Deux"):
+        ad.post("teachers", {"first_name": n, "last_name": "Double", "email": "double@test.fr", "status": "active"})
+    assert join(world, host, "double@test.fr", "enseignant").get("me")["teacher"] is None
+    # une invitation annulée ne sert plus
+    token = ad.post("invitations", {"email": "annule@test.fr", "role": "enseignant"})["token"]
+    inv = next(i for i in ad.get("invitations") if i["email"] == "annule@test.fr")
+    ad.delete(f"invitations/{inv['id']}")
+    ad.delete(f"invitations/{inv['id']}", ok=404)
+    Api(host).post("auth/accept", {"token": token, "password": PW}, ok=422)
+
+
 def test_connexion_par_matricule(world, plan):
     ad = world["admin"]
     uid = world["te"].get("me")["id"]
@@ -885,6 +976,15 @@ def test_date_d_effet(world, plan):
     ad.patch(f"campaigns/{camp}", {"effective_from": "2026-11-30"})
     assert ad.post(f"campaigns/{camp}/runs", {"idempotency_key": "e0"}, ok=422)["code"] == "effective_date"
     ad.patch(f"campaigns/{camp}", {"effective_from": "2026-12-07"})
+    # un enseignant saisi en cours de période est planifiable dès que ses disponibilités précèdent la date d'effet
+    tid = world["t"]["id"]
+    blocked = lambda: tid in {f["subject"] for f in ad.get(f"campaigns/{camp}/diagnostic")["findings"] if f["code"] == "teacher_without_availability"}
+    windows = [w for w in ad.get("availability", limit=500)["results"] if w["teacher"] == tid and w["effect"] == "available"]
+    assert windows and not blocked()
+    for since, expected in (("2026-12-01", False), ("2026-12-08", True), (windows[0]["valid_from"], False)):
+        for w in windows:
+            ad.patch(f"availability/{w['id']}", {"valid_from": since})
+        assert blocked() is expected, since
     # Un autre profil ne doit jamais gonfler le nombre de semaines du profil
     # retenu. Sans filtrage par policy, ses créneaux sans fermetures masquaient
     # les vacances du calendrier général et produisaient des volumes incomplets

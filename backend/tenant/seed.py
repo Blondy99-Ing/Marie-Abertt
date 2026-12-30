@@ -3,7 +3,7 @@ from .models import ConstraintDefinition, OrganizationNode, OrganizationNodeType
 
 PERMISSIONS = {
     "organization.read": "Voir l'organisation", "organization.manage": "Modifier l'organisation", "users.manage": "Gérer utilisateurs et droits",
-    "calendar.manage": "Gérer les calendriers", "academics.read": "Voir la pédagogie", "academics.manage": "Modifier la pédagogie",
+    "calendar.manage": "Gérer les calendriers", "academics.read": "Voir la pédagogie", "academics.manage": "Modifier la pédagogie", "assignments.manage": "Affecter les enseignants aux cours",
     "resources.read": "Voir enseignants et salles", "resources.manage": "Modifier enseignants et salles", "availability.self": "Déclarer ses disponibilités",
     "imports.manage": "Importer des fichiers", "planning.read": "Voir les campagnes", "planning.manage": "Préparer et ajuster les plannings",
     "planning.approve": "Approuver", "planning.publish": "Publier", "operations.manage": "Gérer absences, rattrapages et constats",
@@ -11,8 +11,8 @@ PERMISSIONS = {
 }
 ROLES = {
     "admin": ("Administrateur", list(PERMISSIONS)),
-    "responsable_unite": ("Responsable d'unité", ["organization.read", "academics.read", "academics.manage", "resources.read", "resources.manage", "planning.read", "operations.manage", "changes.request", "timetable.read"]),
-    "planificateur": ("Planificateur", ["organization.read", "academics.read", "resources.read", "resources.manage", "calendar.manage", "imports.manage", "planning.read", "planning.manage", "operations.manage", "changes.request", "timetable.read"]),
+    "responsable_unite": ("Responsable d'unité", ["organization.read", "academics.read", "academics.manage", "assignments.manage", "resources.read", "resources.manage", "planning.read", "operations.manage", "changes.request", "timetable.read"]),
+    "planificateur": ("Planificateur", ["organization.read", "academics.read", "assignments.manage", "resources.read", "resources.manage", "calendar.manage", "imports.manage", "planning.read", "planning.manage", "operations.manage", "changes.request", "timetable.read"]),
     "responsable": ("Responsable pédagogique", ["organization.read", "academics.read", "resources.read", "planning.read", "planning.approve", "timetable.read"]),
     "direction": ("Direction académique", ["organization.read", "academics.read", "resources.read", "planning.read", "planning.approve", "planning.publish", "timetable.read"]),
     "enseignant": ("Enseignant", ["availability.self", "changes.request", "timetable.self", "attendance.self"]),
