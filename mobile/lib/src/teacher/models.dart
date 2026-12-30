@@ -17,6 +17,7 @@ class Session {
     required this.start,
     required this.end,
     this.cancelled = false,
+    this.missed = false,
   });
 
   factory Session.fromJson(Map<String, dynamic> j) {
@@ -34,12 +35,16 @@ class Session {
       start: DateTime.parse(j['starts_at'].toString()).toLocal(),
       end: DateTime.parse(j['ends_at'].toString()).toLocal(),
       cancelled: j['status'] == 'cancelled',
+      missed: j['execution_status'] == 'not_delivered',
     );
   }
 
   final String id, demandId, course, code, modality, room, groups;
   final DateTime start, end;
   final bool cancelled;
+
+  /// Constatée « non assurée » par l'établissement.
+  final bool missed;
 
   Duration get duration => end.difference(start);
   String get roomLabel => room.isEmpty ? 'Salle à confirmer' : 'Salle $room';
@@ -50,6 +55,18 @@ class Session {
     if (!now.isBefore(start)) return CourseStatus.inProgress;
     return CourseStatus.upcoming;
   }
+
+  /// Cours fait : terminé, ni annulé ni constaté non assuré.
+  bool doneAt(DateTime now) => !cancelled && !missed && now.isAfter(end);
+
+  /// Temps de cours déjà écoulé, et sa part de la durée (0 à 1).
+  Duration elapsed(DateTime now) => now.isBefore(start)
+      ? Duration.zero
+      : now.isAfter(end)
+      ? duration
+      : now.difference(start);
+  double progress(DateTime now) =>
+      duration.inSeconds <= 0 ? 0 : elapsed(now).inSeconds / duration.inSeconds;
 
   DateTime get callOpens => start.subtract(const Duration(minutes: 15));
   DateTime get callCloses => end.add(const Duration(hours: 2));
@@ -103,6 +120,23 @@ class Student {
   }
 }
 
+/// Résumé d'une feuille d'appel, pour les indicateurs du jour.
+class Roll {
+  Roll.fromJson(Map<String, dynamic> j)
+    : ids = {
+        for (final x in j['students'] as List) (x as Map)['id'].toString(),
+      },
+      present = (j['students'] as List)
+          .where((x) => (x as Map)['status'] == 'present')
+          .length,
+      closed = j['closed'] == true;
+
+  final Set<String> ids;
+  final int present;
+  final bool closed;
+  int get total => ids.length;
+}
+
 class Totals {
   Totals(Iterable<Student> students)
     : total = students.length,
@@ -137,6 +171,32 @@ const _months = [
   'déc.',
 ];
 
+const _fullDays = [
+  'Lundi',
+  'Mardi',
+  'Mercredi',
+  'Jeudi',
+  'Vendredi',
+  'Samedi',
+  'Dimanche',
+];
+const _fullMonths = [
+  'janvier',
+  'février',
+  'mars',
+  'avril',
+  'mai',
+  'juin',
+  'juillet',
+  'août',
+  'septembre',
+  'octobre',
+  'novembre',
+  'décembre',
+];
+
+String fullDay(DateTime d) =>
+    '${_fullDays[d.weekday - 1]} ${d.day} ${_fullMonths[d.month - 1]}';
 String dayLabel(DateTime d) =>
     '${_days[d.weekday - 1]} ${d.day} ${_months[d.month - 1]} ${d.year}';
 String shortDay(DateTime d) =>
@@ -149,8 +209,25 @@ bool sameDay(DateTime a, DateTime b) =>
 
 String hoursLabel(Duration d) {
   final m = d.inMinutes % 60;
-  return m == 0 ? '${d.inHours} h' : '${d.inHours} h ${m.toString().padLeft(2, '0')}';
+  return m == 0
+      ? '${d.inHours} h'
+      : '${d.inHours} h ${m.toString().padLeft(2, '0')}';
 }
+
+/// « 25 min » ou « 1 h 20 ». Un temps restant s'arrondit à la minute
+/// supérieure, un temps écoulé ([up] faux) à la minute inférieure.
+String countdown(Duration d, {bool up = true}) {
+  final m = up ? (d.inSeconds / 60).ceil() : d.inMinutes;
+  return m < 60 ? '$m min' : hoursLabel(Duration(minutes: m));
+}
+
+/// Prochain cours à commencer, dans un planning trié.
+Session? upcoming(List<Session> sorted, DateTime now) =>
+    sorted.where((s) => !s.cancelled && s.start.isAfter(now)).firstOrNull;
+
+/// Fin du dernier cours, qui n'est pas forcément celui commencé en dernier.
+DateTime dayEnd(List<Session> list) =>
+    list.map((s) => s.end).reduce((a, b) => a.isAfter(b) ? a : b);
 
 String modalityLabel(String code) => switch (code) {
   'CM' => 'Cours magistral',

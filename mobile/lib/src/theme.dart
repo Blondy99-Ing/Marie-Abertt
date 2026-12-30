@@ -20,6 +20,12 @@ abstract final class Ep {
   static const infoBg = Color(0xFFD9E8FF);
   static const neutralBg = Color(0xFFEDF1F9);
 
+  /// Texte secondaire sur fond marine (contraste ≥ 7).
+  static const onNavy = Color(0xFFC9D8F7);
+
+  /// Chiffres de même largeur : rien ne bouge quand une valeur change.
+  static const tabular = [FontFeature.tabularFigures()];
+
   static const heroGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
@@ -73,7 +79,7 @@ ThemeData eduTheme() {
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: Ep.page,
-    dividerColor: Ep.border,
+    dividerTheme: const DividerThemeData(color: Ep.border),
     appBarTheme: const AppBarTheme(
       backgroundColor: Ep.page,
       surfaceTintColor: Colors.transparent,

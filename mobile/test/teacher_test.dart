@@ -12,9 +12,10 @@ import 'package:http/testing.dart';
 
 /// Serveur minimal : 42 inscrits, dont les 28 premiers présents une fois notés.
 class FakeServer {
-  bool offline = false;
+  bool offline = false, attendanceDown = false;
   final saved = <String, String>{};
   int puts = 0;
+  List<Map<String, Object>> extra = const [];
 
   Map<String, dynamic> occurrence(String id, int hour, String course) => {
     'id': id,
@@ -61,10 +62,22 @@ class FakeServer {
       body = [
         occurrence('o1', 8, 'Analyse Mathématique I'),
         occurrence('o2', 10, 'Algèbre Linéaire'),
+        for (final (i, x) in extra.indexed)
+          {
+            ...occurrence('x$i', 8, 'Analyse Mathématique I'),
+            'starts_at': (x['day'] as DateTime).toUtc().toIso8601String(),
+            'ends_at': (x['day'] as DateTime)
+                .add(const Duration(hours: 2))
+                .toUtc()
+                .toIso8601String(),
+            'status': x['status'] ?? 'planned',
+            'execution_status': x['execution_status'] ?? 'planned',
+          },
       ];
     } else if (path == 'me/availability') {
       body = {'slots': [], 'available': [], 'preferences': []};
     } else if (path.endsWith('/attendance')) {
+      if (attendanceDown) return http.Response('{}', 500);
       if (request.method == 'PUT') {
         puts++;
         for (final row in jsonDecode(request.body) as List) {
@@ -83,12 +96,16 @@ Future<FakeServer> start(
   WidgetTester tester, {
   Size size = const Size(390, 844),
   DateTime? now,
+  bool attendanceDown = false,
+  List<Map<String, Object>> extra = const [],
 }) async {
   FlutterSecureStorage.setMockInitialValues({});
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final server = FakeServer();
+  final server = FakeServer()
+    ..attendanceDown = attendanceDown
+    ..extra = extra;
   final state = AppState(
     ApiClient(client: MockClient(server.handle)),
     clock: () => now ?? DateTime(2026, 12, 14, 8, 10),
@@ -141,6 +158,21 @@ Future<void> mark28and14(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Les quatre indicateurs, tels que lus par un lecteur d'écran.
+void kpis({required (int, int) today, required (int, int) month}) {
+  for (final (label, (total, done)) in [
+    ('Aujourd’hui', today),
+    ('Ce mois', month),
+  ]) {
+    expect(
+      find.bySemanticsLabel(
+        '$label : $total cours, dont $done fait${done > 1 ? 's' : ''}',
+      ),
+      findsOneWidget,
+    );
+  }
+}
+
 void main() {
   for (final size in const [
     Size(320, 568),
@@ -178,17 +210,88 @@ void main() {
     expect(find.text('Appel de présence'), findsOneWidget);
   });
 
-  testWidgets('accueil : totaux, état des séances, jour suivant', (
+  testWidgets('accueil : la journée en cours et ses indicateurs', (
     tester,
   ) async {
     await start(tester);
-    expect(find.text('84'), findsOneWidget); // 42 attendus × 2 séances
-    expect(find.text('3 h'), findsOneWidget);
+    expect(find.text('Lundi 14 décembre'), findsOneWidget);
+    expect(find.text('Fin du cours dans 1 h 20'), findsOneWidget);
+    expect(find.text('10 min sur 3 h'), findsOneWidget);
+    kpis(today: (2, 0), month: (2, 0));
     expect(find.text('En cours'), findsOneWidget);
-    expect(find.text('À venir'), findsOneWidget);
-    await tester.tap(find.byTooltip('Jour suivant'));
+    expect(find.text('Faire l’appel'), findsOneWidget); // le cours ouvert
+    expect(find.text('Appel dès 09:45'), findsOneWidget);
+    // les autres jours restent dans le planning
+    expect(find.byTooltip('Jour suivant'), findsNothing);
+    expect(find.byTooltip('Jour précédent'), findsNothing);
+  });
+
+  testWidgets('accueil : un appel validé met les indicateurs à jour', (
+    tester,
+  ) async {
+    await start(tester);
+    await tester.tap(find.text('Faire l’appel'));
     await tester.pumpAndSettle();
-    expect(find.text('Aucun cours programmé ce jour.'), findsOneWidget);
+    await tester.tap(find.text('Marquer tous présents'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Valider l’appel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Valider'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Appel fait · 42/42 présents'), findsWidgets);
+    expect(find.text('Faire l’appel'), findsNothing);
+  });
+
+  testWidgets('accueil : journée libre, prochain cours et planning', (
+    tester,
+  ) async {
+    await start(tester, now: DateTime(2026, 12, 13, 9));
+    expect(find.text('Aucun cours aujourd’hui'), findsOneWidget);
+    kpis(today: (0, 0), month: (2, 0));
+    expect(find.text('Analyse Mathématique I'), findsNothing);
+    expect(
+      find.textContaining('Prochain cours : lundi 14 décembre à 08:00'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Voir dans le planning'));
+    await tester.pumpAndSettle();
+    expect(find.text('Analyse Mathématique I'), findsOneWidget);
+  });
+
+  testWidgets('accueil : sans feuilles d’appel, aucun chiffre inventé', (
+    tester,
+  ) async {
+    await start(tester, attendanceDown: true);
+    kpis(today: (2, 0), month: (2, 0));
+    expect(find.textContaining('étudiant'), findsNothing);
+    expect(find.text('Analyse Mathématique I'), findsOneWidget);
+  });
+
+  testWidgets('accueil : le mois compte sans annulés ni non assurés', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      now: DateTime(2026, 12, 14, 19),
+      extra: [
+        {'day': DateTime(2026, 11, 30, 8)}, // autre mois
+        {'day': DateTime(2026, 12, 1, 8)}, // fait
+        {'day': DateTime(2026, 12, 2, 8), 'status': 'cancelled'},
+        {'day': DateTime(2026, 12, 3, 8), 'execution_status': 'not_delivered'},
+        {'day': DateTime(2026, 12, 21, 8)}, // à venir
+      ],
+    );
+    kpis(today: (2, 2), month: (5, 3));
+  });
+
+  testWidgets('accueil : soirée, appel oublié signalé', (tester) async {
+    await start(tester, now: DateTime(2026, 12, 14, 19));
+    expect(find.text('Journée terminée'), findsOneWidget);
+    kpis(today: (2, 2), month: (2, 2));
+    expect(find.text('Appel non fait'), findsNWidgets(2));
+    expect(find.text('Faire l’appel'), findsNothing);
   });
 
   testWidgets('appel : 28 présents, 14 absents, validé par le serveur', (

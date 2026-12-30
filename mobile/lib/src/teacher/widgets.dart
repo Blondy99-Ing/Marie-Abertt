@@ -63,13 +63,13 @@ class EpCard extends StatefulWidget {
     required this.child,
     this.onTap,
     this.padding = const EdgeInsets.all(14),
-    this.accent,
+    this.border = Ep.border,
     this.radius = 16,
   });
   final Widget child;
   final VoidCallback? onTap;
   final EdgeInsets padding;
-  final Color? accent;
+  final Color border;
   final double radius;
   @override
   State<EpCard> createState() => _EpCardState();
@@ -95,7 +95,7 @@ class _EpCardState extends State<EpCard> {
           color: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: radius,
-            side: const BorderSide(color: Ep.border),
+            side: BorderSide(color: widget.border),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -103,28 +103,7 @@ class _EpCardState extends State<EpCard> {
             onHighlightChanged: widget.onTap == null
                 ? null
                 : (v) => setState(() => down = v),
-            child: widget.accent == null
-                ? Padding(padding: widget.padding, child: widget.child)
-                : Stack(
-                    children: [
-                      Padding(padding: widget.padding, child: widget.child),
-                      // repère de statut : une barre arrondie, détachée des coins
-                      Positioned(
-                        left: 0,
-                        top: 14,
-                        bottom: 14,
-                        child: Container(
-                          width: 4,
-                          decoration: BoxDecoration(
-                            color: widget.accent,
-                            borderRadius: const BorderRadius.horizontal(
-                              right: Radius.circular(4),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+            child: Padding(padding: widget.padding, child: widget.child),
           ),
         ),
       ),
@@ -146,7 +125,7 @@ class Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedContainer(
     duration: const Duration(milliseconds: 140),
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
     decoration: BoxDecoration(
       color: background,
       borderRadius: BorderRadius.circular(999),
@@ -256,20 +235,18 @@ class Meta extends StatelessWidget {
   );
 }
 
-/// Carte d'une séance (écran A, et listes Planning / Présences).
+/// Carte d'une séance dans les listes Planning et Présences.
 class SessionCard extends StatelessWidget {
   const SessionCard({
     super.key,
     required this.session,
     required this.now,
     required this.onTap,
-    this.students,
     this.showDay = false,
   });
   final Session session;
   final DateTime now;
   final VoidCallback onTap;
-  final int? students;
   final bool showDay;
 
   @override
@@ -282,79 +259,68 @@ class SessionCard extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 10),
       child: EpCard(
         onTap: onTap,
-        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-        accent: switch (status) {
-          CourseStatus.upcoming => Ep.gold,
-          CourseStatus.inProgress => Ep.blue,
-          CourseStatus.completed => const Color(0xFF9AA8C4),
-          CourseStatus.cancelled => Ep.error,
-        },
+        padding: const EdgeInsets.fromLTRB(14, 13, 8, 13),
+        border: status == CourseStatus.inProgress
+            ? const Color(0xFF8DB4F7)
+            : Ep.border,
         child: Row(
           children: [
             SubjectTile(subjectIcon(session.modality)),
-            const SizedBox(width: 12),
+            const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // la salle passe à la ligne plutôt que d'être tronquée
-                  SizedBox(
-                    width: double.infinity,
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        Meta(
-                          Icons.access_time_rounded,
-                          time,
-                          color: Ep.blue,
-                          weight: FontWeight.w700,
-                        ),
-                        Pill(
-                          session.roomLabel,
-                          icon: Icons.location_on_outlined,
-                          background: Ep.subtle,
-                        ),
-                      ],
+                  Text(
+                    time,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Ep.blue,
+                      fontFeatures: Ep.tabular,
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 3),
                   Text(
                     session.course,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 16,
-                      height: 1.25,
+                      height: 1.3,
                       fontWeight: FontWeight.w700,
                       color: Ep.ink,
                     ),
                   ),
+                  const SizedBox(height: 1),
                   Text(
                     '${modalityLabel(session.modality)} · ${session.groups}',
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12.5, color: Ep.muted),
+                    style: const TextStyle(fontSize: 13, color: Ep.muted),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
                       Expanded(
-                        child: students == null
-                            ? const SizedBox.shrink()
-                            : Meta(
-                                Icons.groups_outlined,
-                                '$students étudiant${students! > 1 ? 's' : ''}',
-                              ),
+                        child: Meta(
+                          Icons.location_on_outlined,
+                          session.roomLabel,
+                          color: Ep.ink,
+                          weight: FontWeight.w600,
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       statusPill(status),
                     ],
                   ),
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right_rounded, color: Ep.navy),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right_rounded, color: Color(0xFF8A9BC0)),
           ],
         ),
       ),
@@ -477,25 +443,22 @@ class Notice extends StatelessWidget {
   );
 }
 
-/// Vague bleue et or : haut droit de l'accueil (retournée) ou bas du détail.
+/// Vague bleue et or, au bas du détail.
 class Wave extends StatelessWidget {
-  const Wave({super.key, required this.height, this.top = false});
+  const Wave({super.key, required this.height});
   final double height;
-  final bool top;
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
     child: IgnorePointer(
       child: CustomPaint(
         size: Size(double.infinity, height),
-        painter: _WavePainter(top),
+        painter: _WavePainter(),
       ),
     ),
   );
 }
 
 class _WavePainter extends CustomPainter {
-  _WavePainter(this.top);
-  final bool top;
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
@@ -504,25 +467,6 @@ class _WavePainter extends CustomPainter {
       ..shader = const LinearGradient(
         colors: [Color(0xFF0761EA), Color(0xFF003CBB)],
       ).createShader(Offset.zero & size);
-    if (top) {
-      canvas.drawPath(
-        Path()
-          ..moveTo(w * .55, h)
-          ..cubicTo(w * .72, h * .9, w * .78, h * .05, w, 0)
-          ..lineTo(w, h)
-          ..close(),
-        gold,
-      );
-      canvas.drawPath(
-        Path()
-          ..moveTo(w * .68, h)
-          ..cubicTo(w * .82, h * .9, w * .86, h * .42, w, h * .34)
-          ..lineTo(w, h)
-          ..close(),
-        blue,
-      );
-      return;
-    }
     Path edge(double lift) => Path()
       ..moveTo(0, h * (.08 + lift))
       ..cubicTo(
@@ -549,5 +493,5 @@ class _WavePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_WavePainter old) => old.top != top;
+  bool shouldRepaint(_WavePainter old) => false;
 }

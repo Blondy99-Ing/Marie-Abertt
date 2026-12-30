@@ -7,7 +7,7 @@ l’appareil.
 ## Fonctionnalités
 
 - connexion par courriel ou matricule ;
-- **Accueil** : les cours du jour choisi, avec effectifs et volume horaire ;
+- **Accueil** : uniquement les cours du jour, avec le nombre de cours prévus et faits (aujourd’hui et ce mois) et l’appel à portée de main ;
 - **Détail du cours** : horaire, salle, rang de la séance, accès à l'appel ;
 - **Appel de présence** : recherche, filtre, sélection groupée, brouillon gardé sur le téléphone, validation confirmée par le serveur ;
 - onglets Planning (par semaine), Cours, Présences et Profil (dont les disponibilités).

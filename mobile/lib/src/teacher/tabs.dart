@@ -84,9 +84,8 @@ class PlanningTab extends StatelessWidget {
             children: [
               IconButton(
                 tooltip: 'Semaine précédente',
-                onPressed: () => onDay(
-                  DateTime(monday.year, monday.month, monday.day - 7),
-                ),
+                onPressed: () =>
+                    onDay(DateTime(monday.year, monday.month, monday.day - 7)),
                 icon: const Icon(Icons.chevron_left_rounded),
               ),
               Expanded(
@@ -178,17 +177,17 @@ class CoursesTab extends StatelessWidget {
                             color: Ep.muted,
                           ),
                         ),
-                        Text(
-                          '${list.where((s) => s.end.isBefore(now)).length} séance(s) passée(s) sur ${list.length}',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: Ep.royal,
-                          ),
+                        _Progress(
+                          list.where((s) => s.doneAt(now)).length,
+                          list.length,
                         ),
                       ],
                     ),
                   ),
-                  const Icon(Icons.chevron_right_rounded, color: Ep.navy),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: Color(0xFF8A9BC0),
+                  ),
                 ],
               ),
             ),
@@ -196,6 +195,39 @@ class CoursesTab extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Avancement d'un enseignement : séances passées sur le total publié.
+class _Progress extends StatelessWidget {
+  const _Progress(this.done, this.total);
+  final int done, total;
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const SizedBox(height: 10),
+      ExcludeSemantics(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: LinearProgressIndicator(
+            value: total == 0 ? 0 : done / total,
+            minHeight: 5,
+            color: Ep.blue,
+            backgroundColor: Ep.infoBg,
+          ),
+        ),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        '$done séance${done > 1 ? 's faites' : ' faite'} sur $total',
+        style: const TextStyle(
+          fontSize: 12.5,
+          color: Ep.muted,
+          fontFeatures: Ep.tabular,
+        ),
+      ),
+    ],
+  );
 }
 
 class AttendanceTab extends StatelessWidget {
@@ -263,11 +295,9 @@ class ProfileTab extends StatelessWidget {
             .trim();
     Widget info(IconData icon, String label, Object? value) => ListTile(
       contentPadding: EdgeInsets.zero,
+      visualDensity: const VisualDensity(vertical: -3),
       leading: Icon(icon, color: Ep.blue),
-      title: Text(
-        label,
-        style: const TextStyle(fontSize: 12, color: Ep.muted),
-      ),
+      title: Text(label, style: const TextStyle(fontSize: 12, color: Ep.muted)),
       subtitle: Text(
         value?.toString().isNotEmpty == true
             ? value.toString()

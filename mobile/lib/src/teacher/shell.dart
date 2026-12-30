@@ -64,6 +64,11 @@ class _TeacherShellState extends State<TeacherShell> {
                 HomePage(
                   state: state,
                   onOpen: open,
+                  onCall: call,
+                  onPlanning: (d) => setState(() {
+                    week = d;
+                    index = 1;
+                  }),
                   onProfile: () => setState(() => index = 4),
                   onRefresh: refresh,
                 ),
@@ -119,22 +124,27 @@ class _TeacherShellState extends State<TeacherShell> {
             destinations: const [
               NavigationDestination(
                 icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home_rounded),
                 label: 'Accueil',
               ),
               NavigationDestination(
                 icon: Icon(Icons.calendar_today_outlined),
+                selectedIcon: Icon(Icons.calendar_today_rounded),
                 label: 'Planning',
               ),
               NavigationDestination(
                 icon: Icon(Icons.library_books_outlined),
+                selectedIcon: Icon(Icons.library_books_rounded),
                 label: 'Cours',
               ),
               NavigationDestination(
                 icon: Icon(Icons.check_box_outlined),
+                selectedIcon: Icon(Icons.check_box_rounded),
                 label: 'Présences',
               ),
               NavigationDestination(
                 icon: Icon(Icons.person_outline_rounded),
+                selectedIcon: Icon(Icons.person_rounded),
                 label: 'Profil',
               ),
             ],
