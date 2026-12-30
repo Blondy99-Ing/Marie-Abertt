@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, CalendarCheck, CalendarRange, Check, ListChecks, ListTodo, Send } from "lucide-react";
+import { ArrowRight, CalendarCheck, CalendarRange, Check, ClipboardList, ListChecks, ListTodo, Send, UserCheck, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Badge, ButtonLink, Callout, Card, CardHeader, IconTile, PageHeader } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -8,6 +8,7 @@ import { can, useSession } from "@/lib/session";
 import { useApi, useCampaign } from "@/lib/use-api";
 import { CampaignBar, Loading, StateBadge, type Version } from "./common";
 import type { Assignment, Availability, Demand, Teacher } from "./resources";
+import { Tableau, viewsOf, type View } from "./tableau";
 import { pending, type Invitation, type Member } from "./utilisateurs";
 import { useState } from "react";
 
@@ -114,18 +115,48 @@ function Setup() {
   );
 }
 
+interface Shortcut { href: string; icon: LucideIcon; title: string; text: string }
+
+const SHORTCUTS: Record<"direction" | "unit", (Shortcut & { perm: string })[]> = {
+  direction: [
+    { perm: "planning.read", href: "/planification/publication/", icon: Send, title: "Validation et publication", text: "Relire, approuver et publier." },
+    { perm: "timetable.read", href: "/exploitation/suivi/", icon: CalendarCheck, title: "Suivi des cours", text: "Le planning officiel, semaine par semaine." },
+  ],
+  unit: [
+    { perm: "assignments.manage", href: "/ressources/affectations/", icon: ClipboardList, title: "Affectations", text: "Choisir l'enseignant de chaque cours." },
+    { perm: "resources.read", href: "/ressources/enseignants/", icon: Users, title: "Enseignants", text: "Charge et disponibilités." },
+    { perm: "timetable.read", href: "/exploitation/suivi/", icon: CalendarCheck, title: "Suivi des cours", text: "Confirmer les séances, déclarer une absence." },
+    { perm: "operations.manage", href: "/exploitation/presences/", icon: UserCheck, title: "Présences", text: "Appels faits et étudiants absents." },
+  ],
+};
+
+function Shortcuts({ items }: { items: Shortcut[] }) {
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {items.map((s) => (
+        <Link key={s.href} href={s.href} className="group flex items-center gap-4 rounded-xl border border-line bg-white p-5 shadow-card hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-raised">
+          <IconTile icon={s.icon} size="lg" />
+          <span className="min-w-0 flex-1">
+            <span role="heading" aria-level={2} className="block font-bold text-ink">{s.title}</span>
+            <span className="block text-sm text-muted">{s.text}</span>
+          </span>
+          <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-700 transition-[background-color,color,transform] duration-200 ease-soft group-hover:translate-x-0.5 group-hover:bg-brand-600 group-hover:text-white">
+            <ArrowRight aria-hidden className="size-4" />
+          </span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+/** Personnel : les chiffres de son profil, puis les écrans où agir. */
 function Staff() {
   const { me } = useSession();
-  const c = useCampaign();
-  const versions = useApi<Version[]>(c.campaign ? `versions?campaign=${c.campaign.id}` : null, true);
+  const views = viewsOf(me);
+  const [picked, setPicked] = useState<View | null>(null);
+  const view = picked ?? views[0]?.id ?? null;
   const queue = useApi<unknown[]>(can(me, "planning.approve") ? "approval-steps" : null);
   const waiting = queue.data?.length ?? 0;
-  const steps = [
-    { href: "/planification/campagne/", icon: CalendarRange, title: "Campagne", text: "Période, date d'effet et périmètre." },
-    { href: "/planification/diagnostic/", icon: ListChecks, title: "Diagnostic et calcul", text: "Corriger les blocages, générer des propositions." },
-    { href: "/planification/propositions/", icon: CalendarRange, title: "Propositions", text: "Comparer, ajuster, soumettre." },
-    { href: "/planification/publication/", icon: Send, title: "Validation et publication", text: waiting ? `${waiting} décision${waiting > 1 ? "s" : ""} vous attend${waiting > 1 ? "ent" : ""}.` : "Approuver et publier." },
-  ];
   return (
     <>
       {waiting > 0 && (
@@ -135,21 +166,25 @@ function Staff() {
           </ButtonLink>
         </Callout>
       )}
+      {view && <Tableau view={view} onView={setPicked} />}
+      {view === "direction" || view === "unit" ? <Shortcuts items={SHORTCUTS[view].filter((x) => can(me, x.perm))} /> : <Planner waiting={waiting} />}
+    </>
+  );
+}
+
+function Planner({ waiting }: { waiting: number }) {
+  const c = useCampaign();
+  const versions = useApi<Version[]>(c.campaign ? `versions?campaign=${c.campaign.id}` : null, true);
+  const steps = [
+    { href: "/planification/campagne/", icon: CalendarRange, title: "Campagne", text: "Période, date d'effet et périmètre." },
+    { href: "/planification/diagnostic/", icon: ListChecks, title: "Diagnostic et calcul", text: "Corriger les blocages, générer des propositions." },
+    { href: "/planification/propositions/", icon: CalendarRange, title: "Propositions", text: "Comparer, ajuster, soumettre." },
+    { href: "/planification/publication/", icon: Send, title: "Validation et publication", text: waiting ? `${waiting} décision${waiting > 1 ? "s" : ""} vous attend${waiting > 1 ? "ent" : ""}.` : "Approuver et publier." },
+  ];
+  return (
+    <>
       <CampaignBar c={c} />
-      <div className="grid gap-4 md:grid-cols-2">
-        {steps.map((s) => (
-          <Link key={s.href} href={s.href} className="group flex items-center gap-4 rounded-xl border border-line bg-white p-5 shadow-card hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-raised">
-            <IconTile icon={s.icon} size="lg" />
-            <span className="min-w-0 flex-1">
-              <span role="heading" aria-level={2} className="block font-bold text-ink">{s.title}</span>
-              <span className="block text-sm text-muted">{s.text}</span>
-            </span>
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-700 transition-[background-color,color,transform] duration-200 ease-soft group-hover:translate-x-0.5 group-hover:bg-brand-600 group-hover:text-white">
-              <ArrowRight aria-hidden className="size-4" />
-            </span>
-          </Link>
-        ))}
-      </div>
+      <Shortcuts items={steps} />
       <Card>
         <CardHeader title="Versions de la campagne" />
         {versions.loading && !versions.data ? (

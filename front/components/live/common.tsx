@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleAlert, LoaderCircle, RefreshCw } from "lucide-react";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { Badge, Button, Callout, Card, Field, Select, type Tone } from "@/components/ui";
 import type { ApiError } from "@/lib/api";
 import { useSession } from "@/lib/session";
@@ -9,7 +9,8 @@ import type { useCampaign } from "@/lib/use-api";
 
 /** Écran relié en mode connecté, écran simulé en mode démonstration. */
 export function Switch({ live, demo }: { live: ReactNode; demo: ReactNode }) {
-  return useSession().status === "ready" ? live : demo;
+  // Suspense : les écrans reliés lisent les paramètres de l'adresse
+  return useSession().status === "ready" ? <Suspense fallback={<Loading />}>{live}</Suspense> : demo;
 }
 
 export function Loading({ label = "Chargement…" }: { label?: string }) {

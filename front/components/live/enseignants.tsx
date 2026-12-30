@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarClock, CircleAlert, Clock, FileSpreadsheet, Plus, Save, Search, Smartphone, Trash2, UserPlus, Users } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Badge, Button, ButtonLink, Callout, Card, CardHeader, Checkbox, EmptyState, Field, Kpi, Modal, PageHeader, Select, Tabs, inputClass, type Tone } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -36,7 +36,8 @@ export function LiveEnseignants() {
   const [picked, setPicked] = useState<string | null>(() => (typeof window === "undefined" ? null : window.sessionStorage.getItem(OPEN)));
   useEffect(() => window.sessionStorage.removeItem(OPEN), []);
   const manage = can(me, "resources.manage");
-  const [periodId, setPeriodId] = useState("");
+  const params = useSearchParams();
+  const [periodId, setPeriodId] = useState(params.get("periode") ?? "");
   const period = ref.periods.data?.find((p) => p.id === periodId) ?? periodAt(ref.periods.data ?? undefined, today(me?.timezone ?? "Africa/Douala"));
   const assigned = useMemo(() => loadByTeacher(ref.assignments.data ?? [], ref.demands.data ?? [], period), [ref.assignments.data, ref.demands.data, period]);
   const weeks = weeksOf(period);

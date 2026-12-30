@@ -1,6 +1,7 @@
 "use client";
 
 import { CalendarCheck, CalendarX, Check, Download, Plus, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Modal, PageHeader, Select, inputClass } from "@/components/ui";
 import { api, download } from "@/lib/api";
@@ -26,7 +27,8 @@ const BLOCK: Record<string, string> = { absence: "Absence", maintenance: "Mainte
 export function LiveSuivi() {
   const { me } = useSession();
   const tz = me!.timezone;
-  const [week, setWeek] = useState(monday(today(tz)));
+  const params = useSearchParams();
+  const [week, setWeek] = useState(() => { const asked = params.get("semaine") ?? ""; return monday(/^\d{4}-\d{2}-\d{2}$/.test(asked) && !Number.isNaN(Date.parse(asked)) ? asked : today(tz)); });
   const q = `from=${week}&to=${addDays(week, 6)}`;
   const staff = can(me, "timetable.read");
   const groups = useApi<Array<{ id: string; code: string }>>(staff && can(me, "academics.read") ? "atomic-groups" : null, true);

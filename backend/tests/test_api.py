@@ -279,6 +279,33 @@ def test_assistant_nouvelle_formation(platform):
     ru.post("training-setup", body | {"name": "Réseaux"}, ok=403)
     assert "Câblage" in ru.post("training-setup", body | {"name": "Réseaux", "owner_node": unit, "semesters": [{"term": terms["S1"], "courses": [{"name": "Câblage", "minutes": {mods["CM"]: 60}}]}]}, ok=403)["message"]
     assert ru.post("training-setup", body | {"name": "Réseaux", "owner_node": unit}, ok=201)["demands"] == 4
+    # accueil : chacun voit les chiffres de son périmètre, avec la liste à traiter
+    per = next(x["id"] for x in a.get("periods")["results"] if "1" in x["name"].split()[1])
+    d = a.get("dashboard", view="planning", period=per)["data"]
+    assert (d["ready"]["value"], d["ready"]["total"], d["unplaced"]["value"], d["campaigns"]) == (0, 12, 3 * 3600, [])
+    assert d["unplaced"]["outside"] == 12 and "dans aucune campagne" in d["unplaced"]["items"][0]["detail"]
+    assert len(d["ready"]["items"]) == 12 and "aucun enseignant" in d["ready"]["items"][0]["detail"]
+    assert a.get("dashboard", view="unit", period=per)["data"]["missing"]["value"] == 12
+    mine = lambda: ru.get("dashboard", view="unit", period=per)["data"]
+    assert mine()["missing"]["value"] == 4 and mine()["over"] == {"value": 0, "items": [], "teachers": 0}
+    prof = a.post("teachers", {"first_name": "Ada", "last_name": "Ngo", "status": "active"})["id"]
+    a.post("workloads", {"teacher": prof, "max_weekly_minutes": 30, "max_daily_minutes": 30, "valid_from": "2020-01-01"})
+    cohort = next(c["id"] for c in a.get("cohorts")["results"] if c["owner_node"] == unit)
+    inside = {g["id"] for g in a.get("atomic-groups")["results"] if g["cohort"] == cohort}
+    tg = {g["id"] for g in a.get("teaching-groups")["results"] if {m["atomic_group"] if isinstance(m, dict) else m for m in g["members"]} & inside}
+    dem = next(x for x in a.get("demands")["results"] if set(x["groups"]) & tg and x["required_minutes"] == 1200)
+    asg = a.post("assignments", {"demand": dem["id"], "teacher": prof, "role": "lead", "assigned_minutes": 1200, "status": "proposed"})["id"]
+    assert (mine()["missing"]["value"], mine()["over"]["value"], mine()["over"]["teachers"]) == (3, 1, 1) and "Ngo Ada" == mine()["over"]["items"][0]["title"]
+    d = a.get("dashboard", view="planning", period=per)["data"]
+    assert d["ready"]["ready"] == 0 and any("à confirmer" in x["detail"] for x in d["ready"]["items"]) and d["no_availability"]["value"] == 1
+    a.patch(f"assignments/{asg}", {"status": "confirmed"})
+    assert a.get("dashboard", view="planning", period=per)["data"]["ready"]["ready"] == 1
+    d = a.get("dashboard", view="direction", period=per)["data"]
+    assert (d["published"], d["done"]["value"], d["lost"]["value"], d["attendance"]["value"], d["cohorts"]) == (False, None, 0, None, [])
+    for view in ("direction", "planning"):
+        ru.get("dashboard", view=view, ok=403)
+    a.get("dashboard", view="autre", ok=422)
+    a.get("dashboard", view="unit", period=root, ok=404)
 
 
 def test_annee_scolaire_decoupee(platform):
@@ -1029,6 +1056,8 @@ def test_absence(world, plan):
 
 def test_rattrapage(world, plan):
     ad, te, occ = world["admin"], world["te"], world["cancelled"]
+    lost = lambda: plan["dir"].get("dashboard", view="direction")["data"]["lost"]
+    assert lost()["value"] == 1 and lost()["items"][0]["date"] == datetime.fromisoformat(occ["starts_at"]).astimezone(timezone.utc).isoformat()
     room = occ["rooms"][0]["id"]
     sat = "2027-01-16T08:00:00+01:00"
     end = (datetime.fromisoformat(sat) + (datetime.fromisoformat(occ["ends_at"]) - datetime.fromisoformat(occ["starts_at"]))).isoformat()
@@ -1044,6 +1073,7 @@ def test_rattrapage(world, plan):
     r = plan["dir"].post(f"versions/{d['version']}/publish", ok=200)
     assert r["released"] == 0 and r["added"] == 1 + 1 + len(occ["groups"])
     assert sat[:10] in {o["starts_at"][:10] for o in te.get("timetable", **{"from": "2027-01-16", "to": "2027-01-16"})}
+    assert lost()["value"] == 0  # rattrapée
     plan["pub"] = d["version"]
 
 
@@ -1083,6 +1113,32 @@ def test_constat_et_passe_intouchable(world, plan):
     approve(plan, version=d)
     assert "passée" in plan["dir"].post(f"versions/{d}/publish", ok=422)["message"]
     assert world["admin"].get(f"versions/{plan['pub']}")["state"] == "published"
+
+
+def test_accueil_de_la_direction(world, plan, monkeypatch):
+    """Les chiffres se recoupent avec le planning officiel et la feuille d'appel."""
+    from tenant import dashboard
+    now = datetime(2026, 12, 14, tzinfo=timezone.utc)
+    monkeypatch.setattr(dashboard, "timezone", SimpleNamespace(now=lambda: now))
+    at = datetime.fromisoformat
+    seen = {}
+    for a, b in (("2026-10-01", "2026-11-15"), ("2026-11-16", "2026-11-30"), ("2026-12-01", "2026-12-14")):
+        seen |= {o["id"]: o for o in plan["dir"].get("timetable", **{"from": a, "to": b})}
+    past = [o for o in seen.values() if at(o["ends_at"]) <= now]
+    mn = lambda xs: sum((at(o["ends_at"]) - at(o["starts_at"])).total_seconds() / 60 for o in xs)
+    d = plan["dir"].get("dashboard", view="direction")["data"]
+    done = [o for o in past if o["execution_status"] == "delivered"]
+    assert done and d["published"] and (d["done"]["done"], d["done"]["planned"]) == (mn(done), mn(past))
+    assert d["done"]["unmarked"] == len([o for o in past if o["status"] == "planned" and o["execution_status"] == "planned"]) and len(d["done"]["items"]) == 100
+    assert d["attendance"] == {"value": 100, "present": d["attendance"]["marked"], "marked": d["attendance"]["marked"]} and d["attendance"]["marked"] >= 3
+    assert d["to_publish"]["value"] == sum(v["state"] == "approved" for v in world["admin"].get("versions", limit=500)["results"])
+    assert len(d["cohorts"]) > 1 and all(0 <= c["value"] <= 100 for c in d["cohorts"])
+    p = plan["pl"].get("dashboard", view="planning")["data"]
+    assert p["ready"]["value"] == 100 and (p["unplaced"]["value"], p["unplaced"]["outside"]) == (0, 0) and plan["camp"] in [c["id"] for c in p["campaigns"]]
+    u = world["admin"].get("dashboard", view="unit")["data"]
+    assert u["missing"]["value"] == 0 and 0 < u["rooms"]["value"] <= 100 and u["rooms"]["rooms"] == len(u["rooms"]["items"])
+    plan["resp"].get("dashboard", view="direction", ok=403)
+    world["te"].get("dashboard", view="direction", ok=403)
 
 
 def test_calendrier_reserve_a_une_formation(world, plan):

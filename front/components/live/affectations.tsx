@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, CircleAlert, ClipboardList, Clock, Plus, Search, Trash2, UserCheck, Users } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Badge, Button, Card, CardHeader, Checkbox, EmptyState, Field, Kpi, PageHeader, Select, inputClass } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -19,10 +20,11 @@ export function LiveAffectations() {
   const ref = useReference();
   const loads = useApi<Workload[]>("workloads", true);
   const manage = can(me, "assignments.manage");
-  const [periodId, setPeriodId] = useState("");
+  const params = useSearchParams();
+  const [periodId, setPeriodId] = useState(params.get("periode") ?? "");
   const [query, setQuery] = useState("");
   const [modality, setModality] = useState("");
-  const [onlyMissing, setOnlyMissing] = useState(false);
+  const [onlyMissing, setOnlyMissing] = useState(params.get("manquants") === "1");
   const [picked, setPicked] = useState<string | null>(null);
   const period = ref.periods.data?.find((p) => p.id === periodId) ?? periodAt(ref.periods.data ?? undefined, today(me?.timezone ?? "Africa/Douala"));
   const weeks = weeksOf(period);
