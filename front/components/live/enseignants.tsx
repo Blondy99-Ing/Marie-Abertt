@@ -1,9 +1,9 @@
 "use client";
 
-import { CalendarClock, CircleAlert, Clock, Plus, Save, Search, Trash2, UserPlus, Users } from "lucide-react";
+import { CalendarClock, CircleAlert, Clock, Plus, Save, Search, Smartphone, Trash2, UserPlus, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { Badge, Button, ButtonLink, Callout, Card, CardHeader, EmptyState, Field, Kpi, Modal, PageHeader, Select, inputClass, type Tone } from "@/components/ui";
+import { useEffect, useMemo, useState } from "react";
+import { Badge, Button, ButtonLink, Callout, Card, CardHeader, Checkbox, EmptyState, Field, Kpi, Modal, PageHeader, Select, Tabs, inputClass, type Tone } from "@/components/ui";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { can, useSession } from "@/lib/session";
@@ -12,6 +12,11 @@ import { hours, today } from "@/lib/time";
 import { useAction, useApi } from "@/lib/use-api";
 import { Failure, Loading } from "./common";
 import { covered, useCalendarShape, loadByTeacher, teacherName, useReference, weeksOf, type Assignment, type Availability, type Demand, type Preference, type Shape, type Teacher, type Workload } from "./resources";
+
+import { InviteDialog, pending, type Invitation } from "./utilisateurs";
+
+/** Fiche à ouvrir en revenant sur la liste (après une création). */
+const OPEN = "eduplan-teacher";
 
 const STATUS: Record<Teacher["status"], [string, Tone]> = { active: ["Actif", "green"], pending: ["En attente", "orange"], inactive: ["Inactif", "gray"] };
 
@@ -25,8 +30,11 @@ export function LiveEnseignants() {
   const preferences = useApi<Preference[]>("preferences", true);
   const loads = useApi<Workload[]>("workloads", true);
   const [query, setQuery] = useState("");
+  // gardé d'un enseignant à l'autre : on renseigne souvent la même chose pour tous
+  const [tab, setTab] = useState("fiche");
   const [status, setStatus] = useState("");
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(() => (typeof window === "undefined" ? null : window.sessionStorage.getItem(OPEN)));
+  useEffect(() => window.sessionStorage.removeItem(OPEN), []);
   const manage = can(me, "resources.manage");
   const assigned = useMemo(() => loadByTeacher(ref.assignments.data ?? []), [ref.assignments.data]);
   const period = ref.periods.data?.[0];
@@ -133,6 +141,8 @@ export function LiveEnseignants() {
         {current && shape ? (
           <TeacherPanel
             key={current.t.id + shape.halves.map((h) => h.start + h.end).join() + (preferences.data ?? []).filter((p) => p.teacher === current.t.id).map((p) => p.id).join()}
+            tab={tab}
+            onTab={setTab}
             shape={shape}
             t={current.t}
             workload={current.w}
@@ -156,6 +166,8 @@ export function LiveEnseignants() {
 }
 
 function TeacherPanel({
+  tab,
+  onTab,
   shape,
   t,
   workload,
@@ -170,6 +182,8 @@ function TeacherPanel({
   onChanged,
   onDeleted,
 }: {
+  tab: string;
+  onTab: (id: string) => void;
   shape: Shape;
   t: Teacher;
   workload?: Workload;
@@ -213,6 +227,7 @@ function TeacherPanel({
       showToast("Charge maximale enregistrée.");
       onChanged();
     });
+  const everyDay = () => setGrid(new Set(shape.days.flatMap((_, i) => shape.halves.map((h) => `${i + 1}${h.key}`))));
   const saveGrid = () =>
     act.run(async () => {
       // les plages « indisponible » saisies ailleurs sont conservées ; la grille remplace les plages « disponible »
@@ -234,9 +249,22 @@ function TeacherPanel({
   })();
 
   return (
-    <Card>
+    <Card className="xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
       <CardHeader icon={Users} title={teacherName(t)} subtitle={`${hours(minutes)} affectées sur la période, soit ${hours(Math.round(minutes / weeks))} par semaine`} />
+      <Tabs
+        label="Sections de la fiche"
+        className="px-3"
+        value={tab}
+        onChange={onTab}
+        tabs={[
+          { id: "fiche", label: dirty ? "Fiche •" : "Fiche" },
+          { id: "dispo", label: gridDirty ? "Disponibilités •" : "Disponibilités" },
+          { id: "cours", label: `Cours (${assignments.length})` },
+        ]}
+      />
       <div className="space-y-6 p-5">
+        {tab === "fiche" && (
+          <>
         <section aria-labelledby={`id-${t.id}`} className="space-y-3">
           <h3 id={`id-${t.id}`} className="text-sm font-bold text-ink">
             Identité
@@ -297,10 +325,35 @@ function TeacherPanel({
           )}
         </section>
 
-        <section aria-labelledby={`av-${t.id}`} className="space-y-3 border-t border-line pt-5">
-          <h3 id={`av-${t.id}`} className="text-sm font-bold text-ink">
-            Disponibilités habituelles
-          </h3>
+        {can(me, "users.manage") && <MobileAccess t={t} />}
+        {manage && (
+          <div className="border-t border-line pt-4">
+            <Button size="sm" variant="danger" icon={Trash2} disabled={act.busy} onClick={() => setConfirmDelete(true)}>
+              Supprimer l&apos;enseignant
+            </Button>
+          </div>
+        )}
+          </>
+        )}
+
+        {tab === "dispo" && (
+        <section aria-labelledby={`av-${t.id}`} className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 id={`av-${t.id}`} className="text-sm font-bold text-ink">
+              Disponibilités habituelles
+            </h3>
+            {manage && (
+              <span className="flex gap-1">
+                <Button size="sm" variant="ghost" onClick={everyDay}>
+                  Toute la semaine
+                </Button>
+                <Button size="sm" variant="ghost" disabled={!grid.size} onClick={() => (setGrid(new Set()), setPreferred(new Set()))}>
+                  Effacer
+                </Button>
+              </span>
+            )}
+          </div>
+          <p className="text-[13px] text-muted">Un clic : disponible. Deux clics : préféré. Trois clics : indisponible.</p>
           <table className="w-full text-[13px]">
             <thead>
               <tr>
@@ -352,8 +405,10 @@ function TeacherPanel({
             </Button>
           )}
         </section>
+        )}
 
-        <section aria-labelledby={`as-${t.id}`} className="space-y-2 border-t border-line pt-5">
+        {tab === "cours" && (
+        <section aria-labelledby={`as-${t.id}`} className="space-y-2">
           <h3 id={`as-${t.id}`} className="text-sm font-bold text-ink">
             Enseignements affectés
           </h3>
@@ -378,13 +433,6 @@ function TeacherPanel({
             </ul>
           )}
         </section>
-
-        {manage && (
-          <div className="border-t border-line pt-4">
-            <Button size="sm" variant="danger" icon={Trash2} disabled={act.busy} onClick={() => setConfirmDelete(true)}>
-              Supprimer l&apos;enseignant
-            </Button>
-          </div>
         )}
       </div>
       <Modal
@@ -418,10 +466,39 @@ function TeacherPanel({
   );
 }
 
+/** Compte de l'application mobile : relié, invité ou à créer. */
+function MobileAccess({ t }: { t: Teacher }) {
+  const invitations = useApi<Invitation[]>(t.global_user_id ? null : "invitations");
+  const [now] = useState(() => Date.now());
+  const [inviting, setInviting] = useState(false);
+  const waiting = pending(invitations.data, now).find((i) => i.role === "enseignant" && i.email === t.email?.toLowerCase());
+  return (
+    <section aria-labelledby={`mo-${t.id}`} className="space-y-2 border-t border-line pt-5">
+      <div className="flex items-center justify-between gap-2">
+        <h3 id={`mo-${t.id}`} className="text-sm font-bold text-ink">
+          Application mobile
+        </h3>
+        <Badge tone={t.global_user_id ? "green" : waiting ? "orange" : "gray"}>{t.global_user_id ? "Compte relié" : waiting ? "Invitation en attente" : "Aucun compte"}</Badge>
+      </div>
+      {!t.global_user_id && (
+        <>
+          <p className="text-[13px] text-muted">{t.email ? "Il verra ses cours, déclarera ses disponibilités et fera l'appel." : "Enregistrez d'abord un courriel dans sa fiche."}</p>
+          <Button size="sm" icon={Smartphone} disabled={!t.email} onClick={() => setInviting(true)}>
+            {waiting ? "Nouveau lien d'invitation" : "Donner accès"}
+          </Button>
+        </>
+      )}
+      {inviting && t.email && <InviteDialog fixed email={t.email} role="enseignant" onClose={() => setInviting(false)} onDone={invitations.reload} />}
+    </section>
+  );
+}
+
 export function LiveEnseignantNouveau() {
   const router = useRouter();
   const { me } = useSession();
   const act = useAction();
+  const shape = useCalendarShape();
+  const [always, setAlways] = useState(true);
   const [f, setF] = useState({ title: "", first_name: "", last_name: "", email: "", phone: "", grade: "", weekly: "20", daily: "6" });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   if (!can(me, "resources.manage"))
@@ -436,7 +513,7 @@ export function LiveEnseignantNouveau() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       {TITLES}
-      <PageHeader icon={UserPlus} title="Ajouter un enseignant" subtitle="Ses disponibilités se renseignent ensuite depuis sa fiche." />
+      <PageHeader icon={UserPlus} title="Ajouter un enseignant" subtitle="Identité, charge et disponibilités. Tout se modifie ensuite depuis sa fiche." />
       <Card className="space-y-4 p-5">
         <div className="grid gap-3 sm:grid-cols-[110px_1fr_1fr]">
           <Field label="Titre" htmlFor="nt">
@@ -468,18 +545,22 @@ export function LiveEnseignantNouveau() {
             <input id="nd" type="number" min={1} max={12} step={0.5} className={inputClass} value={f.daily} onChange={set("daily")} />
           </Field>
         </div>
+        <Checkbox checked={always} onChange={setAlways} label="Disponible sur toute la semaine de cours (à ajuster dans sa fiche)" />
         <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
           <ButtonLink href="/ressources/enseignants/">Annuler</ButtonLink>
           <Button
             variant="primary"
             icon={Plus}
-            disabled={!ok || act.busy}
+            disabled={!ok || !shape || act.busy}
             onClick={() =>
               act.run(async () => {
                 const blank = (v: string) => v.trim() || null;
                 const t = await api<Teacher>("teachers", "POST", { title: blank(f.title), first_name: f.first_name.trim(), last_name: f.last_name.trim(), email: blank(f.email), phone: blank(f.phone), grade: blank(f.grade), status: "active" });
                 await api("workloads", "POST", { teacher: t.id, max_weekly_minutes: Math.round(Number(f.weekly) * 60), max_daily_minutes: Math.round(Number(f.daily) * 60), valid_from: today(me?.timezone ?? "Africa/Douala") });
-                showToast(`${teacherName(t)} ajouté. Renseignez ses disponibilités.`);
+                if (always)
+                  await Promise.all(shape!.days.flatMap((_, i) => shape!.halves.map((h) => api("availability", "POST", { teacher: t.id, weekday: i + 1, time_start: h.start, time_end: h.end, effect: "available", valid_from: today(me?.timezone ?? "Africa/Douala") }))));
+                showToast(always ? `${teacherName(t)} ajouté.` : `${teacherName(t)} ajouté. Renseignez ses disponibilités.`);
+                window.sessionStorage.setItem(OPEN, t.id);
                 router.push("/ressources/enseignants/");
               })
             }

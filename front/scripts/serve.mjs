@@ -74,7 +74,8 @@ function proxy(req, res) {
   const headers = { ...req.headers };
   if (tenantHost) headers.host = tenantHost;
   for (const h of ["connection", "keep-alive", "upgrade", "transfer-encoding", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"]) delete headers[h];
-  const up = httpRequest({ hostname: api.hostname, port: api.port || 80, path: req.url, method: req.method, headers, timeout: 130_000 }, (r) => {
+  // une connexion par requête : réutiliser celles que Gunicorn ferme après 2 s donnait des 502 au hasard
+  const up = httpRequest({ hostname: api.hostname, port: api.port || 80, path: req.url, method: req.method, headers, agent: false, timeout: 130_000 }, (r) => {
     const out = { ...r.headers };
     delete out.connection;
     delete out["transfer-encoding"];
@@ -82,7 +83,8 @@ function proxy(req, res) {
     r.pipe(res);
   });
   up.on("timeout", () => up.destroy(new Error("délai dépassé")));
-  up.on("error", () => {
+  up.on("error", (e) => {
+    console.log(`relais ${req.method} ${(req.url ?? "").split("?")[0]} : ${e.message}`);
     if (res.headersSent) return res.destroy();
     res.writeHead(502, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ code: "unavailable", message: "Le serveur EduPlan ne répond pas.", details: null }));

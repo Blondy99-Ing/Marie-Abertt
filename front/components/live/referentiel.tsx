@@ -58,7 +58,7 @@ export function RefTable({ title, subtitle, icon, path, cols, manage, filter, so
       {list.error && <Failure error={list.error} retry={list.reload} />}
       {list.loading && !list.data ? <Loading /> : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[420px] text-left text-sm">
+          <table className={cn("w-full text-left text-sm", cols.length > 2 ? "min-w-[420px]" : "min-w-[260px]")}>
             <thead className="border-b border-line bg-surface/60 text-[12px] uppercase tracking-wide text-muted">
               <tr>
                 {cols.map((c) => <th key={c.key} scope="col" className="px-4 py-2 font-semibold" style={c.width ? { width: c.width } : undefined}>{c.label}</th>)}

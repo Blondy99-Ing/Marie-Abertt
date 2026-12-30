@@ -18,7 +18,7 @@ export function LiveAffectations() {
   const { me } = useSession();
   const ref = useReference();
   const loads = useApi<Workload[]>("workloads", true);
-  const manage = can(me, "academics.manage");
+  const manage = can(me, "assignments.manage");
   const [periodId, setPeriodId] = useState("");
   const [query, setQuery] = useState("");
   const [modality, setModality] = useState("");
@@ -171,6 +171,12 @@ export function LiveAffectations() {
               workloads={loads.data ?? []}
               weeks={weeks}
               onChanged={reload}
+              siblings={rows.filter((r) => r.missing && r.d.id !== current.d.id && r.d.course === current.d.course).map((r) => ({ d: r.d, need: r.need }))}
+              onAssigned={(done) => {
+                // le besoin suivant sans enseignant s'ouvre de lui-même
+                setPicked(rows.find((r) => r.missing && !done.includes(r.d.id))?.d.id ?? current.d.id);
+                reload();
+              }}
             />
           )}
           <Card>
@@ -213,6 +219,8 @@ function DemandPanel({
   workloads,
   weeks,
   onChanged,
+  siblings,
+  onAssigned,
 }: {
   d: Demand;
   need: number;
@@ -223,7 +231,11 @@ function DemandPanel({
   workloads: Workload[];
   weeks: number;
   onChanged: () => void;
+  /** autres besoins de la même matière, encore sans enseignant */
+  siblings: Array<{ d: Demand; need: number }>;
+  onAssigned: (demands: string[]) => void;
 }) {
+  const [whole, setWhole] = useState(false);
   const act = useAction();
   const lead = mine.filter((a) => a.role === "lead").reduce((s, a) => s + a.assigned_minutes, 0);
   const [teacher, setTeacher] = useState("");
@@ -321,6 +333,13 @@ function DemandPanel({
                 <input id="ah" type="number" min={0.5} step={0.5} className={inputClass} value={hrs} onChange={(e) => setHrs(e.target.value)} />
               </Field>
             </div>
+            {siblings.length > 0 && role === "lead" && (
+              <Checkbox
+                checked={whole}
+                onChange={setWhole}
+                label={`Lui confier aussi ${siblings.length > 1 ? `les ${siblings.length} autres besoins` : "l'autre besoin"} de cette matière (${siblings.map((x) => ref_.by.modality.get(x.d.modality)?.code).join(", ")})`}
+              />
+            )}
             <Button
               variant="primary"
               icon={teacher ? UserCheck : Plus}
@@ -328,9 +347,11 @@ function DemandPanel({
               onClick={() =>
                 act.run(async () => {
                   await api("assignments", "POST", { demand: d.id, teacher, role, assigned_minutes: minutes, status: "confirmed" });
-                  showToast("Affectation enregistrée.");
+                  const more = whole && role === "lead" ? siblings : [];
+                  for (const x of more) await api("assignments", "POST", { demand: x.d.id, teacher, role, assigned_minutes: x.need, status: "confirmed" });
+                  showToast(more.length ? `${more.length + 1} affectations enregistrées.` : "Affectation enregistrée.");
                   setTeacher("");
-                  onChanged();
+                  onAssigned([d.id, ...more.map((x) => x.d.id)]);
                 })
               }
             >

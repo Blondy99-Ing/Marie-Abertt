@@ -43,7 +43,9 @@ export function LivePedagogie() {
   const { me } = useSession();
   const p = usePeda();
   const manage = can(me, "academics.manage");
-  const [tab, setTab] = useState("promotions");
+  const [picked, setTab] = useState<string | null>(null);
+  // établissement neuf : on commence par la formation, sans laquelle rien d'autre ne se crée
+  const tab = picked ?? (p.programs.length ? "promotions" : "ref");
   // le calcul utilise l'effectif des groupes : c'est lui qui compte
   const students = p.groups.reduce((s, g) => s + g.size_estimate, 0);
   return (
@@ -56,7 +58,7 @@ export function LivePedagogie() {
         <Kpi icon={Users} tone="green" value={String(students)} label="Étudiants dans les groupes" />
         <Kpi icon={BookMarked} tone="orange" value={String(p.programs.filter((x) => x.status === "active").length)} label="Formations actives" />
       </div>
-      <Tabs tabs={[{ id: "promotions", label: "Promotions et groupes" }, { id: "cours", label: "Groupes de cours" }, { id: "cursus", label: "Cursus" }, { id: "ref", label: "Formations et référentiels" }]} value={tab} onChange={setTab} label="Sections de la pédagogie" />
+      <Tabs tabs={[{ id: "ref", label: "1. Formations et niveaux" }, { id: "cursus", label: "2. Cursus et matières" }, { id: "promotions", label: "3. Promotions et groupes" }, { id: "cours", label: "4. Groupes de cours" }]} value={tab} onChange={setTab} label="Sections de la pédagogie" />
       {p.loading ? <Loading /> : tab === "promotions" ? <Promotions p={p} manage={manage} /> : tab === "cours" ? <TeachingGroups p={p} manage={manage} /> : tab === "cursus" ? <Cursus manage={manage} /> : <Referentials p={p} manage={manage} />}
     </div>
   );
@@ -184,7 +186,9 @@ function CreateCohort({ p, onClose, onDone }: { p: P; onClose: () => void; onDon
   const act = useAction();
   const root = p.nodes.find((n) => n.is_root);
   const pv = p.versions.filter((v) => v.status !== "retired");
-  const [f, setF] = useState({ code: "", label: "", size: "30", year: p.years[0]?.id ?? "", version: pv[0]?.id ?? "", level: p.levels[0]?.id ?? "", node: root?.id ?? "" });
+  // une promotion suit par défaut le rattachement de sa formation
+  const ownerOf = (version: string) => p.programs.find((x) => x.id === pv.find((v) => v.id === version)?.program)?.owner_node ?? root?.id ?? p.nodes[0]?.id ?? "";
+  const [f, setF] = useState({ code: "", label: "", size: "30", year: p.years[0]?.id ?? "", version: pv[0]?.id ?? "", level: p.levels[0]?.id ?? "", node: ownerOf(pv[0]?.id ?? "") });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
   const progName = (v: ProgramVersion) => `${p.programs.find((x) => x.id === v.program)?.name ?? "?"} v${v.version_no}`;
   return (
@@ -196,7 +200,7 @@ function CreateCohort({ p, onClose, onDone }: { p: P; onClose: () => void; onDon
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Code" htmlFor="pc" required><input id="pc" className={inputClass} maxLength={60} value={f.code} onChange={set("code")} placeholder="GL1" /></Field>
         <Field label="Libellé" htmlFor="pl" required><input id="pl" className={inputClass} maxLength={150} value={f.label} onChange={set("label")} placeholder="Génie logiciel 1" /></Field>
-        <Field label="Formation" htmlFor="pv" required><Select id="pv" value={f.version} onChange={set("version")}>{pv.map((v) => <option key={v.id} value={v.id}>{progName(v)}</option>)}</Select></Field>
+        <Field label="Formation" htmlFor="pv" required><Select id="pv" value={f.version} onChange={(e) => setF((x) => ({ ...x, version: e.target.value, node: ownerOf(e.target.value) }))}>{pv.map((v) => <option key={v.id} value={v.id}>{progName(v)}</option>)}</Select></Field>
         <Field label="Niveau" htmlFor="pn" required><Select id="pn" value={f.level} onChange={set("level")}>{[...p.levels].sort((a, b) => a.sort_order - b.sort_order).map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}</Select></Field>
         <Field label="Année" htmlFor="py" required><Select id="py" value={f.year} onChange={set("year")}>{p.years.map((y) => <option key={y.id} value={y.id}>{yearName(y)}</option>)}</Select></Field>
         <Field label="Effectif estimé" htmlFor="ps"><input id="ps" type="number" min={0} className={inputClass} value={f.size} onChange={set("size")} /></Field>
@@ -262,7 +266,8 @@ function TGroupModal({ t, p, onClose, onDone }: { t: TGroup | null; p: P; onClos
 function Referentials({ p, manage }: { p: P; manage: boolean }) {
   const act = useAction();
   const [pg, setPg] = useState({ code: "", name: "" });
-  const root = p.nodes.find((n) => n.is_root);
+  const [node, setNode] = useState("");
+  const owner = node || (p.nodes.find((n) => n.is_root) ?? p.nodes[0])?.id;
   const STATUS: Record<ProgramVersion["status"], [string, "gray" | "green" | "navy"]> = { draft: ["Brouillon", "gray"], published: ["Publiée", "green"], retired: ["Retirée", "navy"] };
   return (
     <div className="grid items-start gap-5 lg:grid-cols-2">
@@ -280,15 +285,28 @@ function Referentials({ p, manage }: { p: P; manage: boolean }) {
                   </li>
                 ))}
               </ul>
+              {p.nodes.length > 1 && (
+                <label className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+                  Rattachée à
+                  {manage ? (
+                    <Select className="min-w-56" aria-label={`Rattachement de ${x.name}`} value={x.owner_node} disabled={act.busy} onChange={(e) => { const to = e.target.value; void act.run(async () => { await api(`programs/${x.id}`, "PATCH", { owner_node: to }); showToast("Rattachement enregistré."); p.reload(); }); }}>
+                      {p.nodes.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+                    </Select>
+                  ) : (
+                    <span className="font-semibold text-ink">{p.nodes.find((n) => n.id === x.owner_node)?.name ?? "—"}</span>
+                  )}
+                </label>
+              )}
             </li>
           ))}
         </ul>
-        {manage && root && (
+        {manage && owner && (
           <div className="flex flex-wrap items-end gap-2 border-t border-line p-4">
             <Field label="Code" htmlFor="pgc" className="w-28"><input id="pgc" className={inputClass} value={pg.code} onChange={(e) => setPg((x) => ({ ...x, code: e.target.value }))} /></Field>
             <Field label="Nouvelle formation" htmlFor="pgn" className="min-w-40 flex-1"><input id="pgn" className={inputClass} value={pg.name} onChange={(e) => setPg((x) => ({ ...x, name: e.target.value }))} /></Field>
+            {p.nodes.length > 1 && <Field label="Rattachement" htmlFor="pgo" className="min-w-40 flex-1"><Select id="pgo" value={owner} onChange={(e) => setNode(e.target.value)}>{p.nodes.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</Select></Field>}
             <Button size="sm" icon={Plus} disabled={act.busy || !pg.code.trim() || !pg.name.trim()} onClick={() => act.run(async () => {
-              const prog = await api<Program>("programs", "POST", { owner_node: root.id, code: pg.code.trim(), name: pg.name.trim(), status: "active" });
+              const prog = await api<Program>("programs", "POST", { owner_node: owner, code: pg.code.trim(), name: pg.name.trim(), status: "active" });
               await api("program-versions", "POST", { program: prog.id, version_no: 1 });
               setPg({ code: "", name: "" }); showToast("Formation créée avec une maquette v1 en brouillon."); p.reload();
             })}>Ajouter</Button>

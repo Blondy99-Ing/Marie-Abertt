@@ -53,7 +53,8 @@ export function LiveDiagnostic() {
   const c = useCampaign();
   const d = useApi<Diagnostic>(c.campaign ? `campaigns/${c.campaign.id}/diagnostic` : null);
   const [fix, setFix] = useState<Finding | null>(null);
-  const canFix = can(me, "academics.manage") && can(me, "resources.manage");
+  const canAssign = can(me, "assignments.manage") && can(me, "resources.read");
+  const canFree = can(me, "resources.manage");
   const manage = can(me, "planning.manage");
   return (
     <div className="mx-auto max-w-[1200px] space-y-5">
@@ -99,12 +100,12 @@ export function LiveDiagnostic() {
                     <li key={f.code + f.subject} className="flex flex-wrap items-center gap-3 px-5 py-3.5">
                       <Badge tone={f.severity === "error" ? "red" : "orange"}>{f.severity === "error" ? "Bloquant" : "Tension"}</Badge>
                       <p className="min-w-0 flex-1 text-sm text-ink">{f.message}</p>
-                      {canFix && f.code === "demand_without_teacher" && (
+                      {canAssign && f.code === "demand_without_teacher" && (
                         <Button size="sm" variant="soft" icon={UserPlus} onClick={() => setFix(f)}>
                           Affecter
                         </Button>
                       )}
-                      {canFix && f.code === "teacher_without_availability" && (
+                      {canFree && f.code === "teacher_without_availability" && (
                         <Button size="sm" variant="soft" onClick={() => setFix(f)}>
                           Renseigner
                         </Button>
@@ -113,7 +114,7 @@ export function LiveDiagnostic() {
                   ))}
                 </ul>
               )}
-              {!canFix && d.data.blocking > 0 && <p className="border-t border-line px-5 py-3 text-[13px] text-muted">Votre compte ne peut pas corriger ces points : transmettez-les à un administrateur.</p>}
+              {!canAssign && !canFree && d.data.blocking > 0 && <p className="border-t border-line px-5 py-3 text-[13px] text-muted">Votre compte ne peut pas corriger ces points : transmettez-les à un administrateur.</p>}
             </Card>
             <RunPanel key={c.campaign.id} campaign={c.campaign.id} blocking={d.data.blocking} disabled={!manage || d.data.started || d.data.demands === 0} manage={manage} />
           </div>

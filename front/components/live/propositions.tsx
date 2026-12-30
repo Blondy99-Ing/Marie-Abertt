@@ -32,12 +32,17 @@ interface Period {
 }
 
 export function LivePropositions() {
+  const { me } = useSession();
   const c = useCampaign();
   const versions = useApi<Version[]>(c.campaign ? `versions?campaign=${c.campaign.id}` : null, true);
   const periods = useApi<Period[]>("periods", true);
   const [picked, setPicked] = useState<string | null>(null);
   const list = [...(versions.data ?? [])].sort((a, b) => b.version_no - a.version_no);
-  const cur = list.find((v) => v.id === picked) ?? list.find((v) => v.state === "draft") ?? list[0];
+  // parmi les propositions d'un même calcul, la première est l'équilibrée
+  const lastDraft = list.find((v) => v.state === "draft");
+  // qui approuve sans planifier ouvre d'abord la version qui attend sa décision
+  const toReview = can(me, "planning.manage") ? undefined : list.find((v) => v.state === "submitted" || v.state === "approved");
+  const cur = list.find((v) => v.id === picked) ?? toReview ?? (lastDraft?.run ? list.filter((v) => v.state === "draft" && v.run === lastDraft.run).at(-1) : lastDraft) ?? list[0];
   const period = periods.data?.find((p) => p.id === c.campaign?.period);
   return (
     <div className="mx-auto max-w-[1600px] space-y-5">
@@ -66,7 +71,9 @@ export function LivePropositions() {
                 <span className={cn("mt-0.5 block text-[12px] font-semibold", v.coverage.optimality.status === "optimal" ? "text-emerald-700" : "text-blue-700")}>
                   {v.coverage.optimality.status === "optimal"
                     ? "Optimalité démontrée"
-                    : `Solution valide · écart ≤ ${(v.coverage.optimality.relative_gap * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`}
+                    : v.coverage.optimality.relative_gap <= 0.25
+                      ? `Solution valide · à ${(v.coverage.optimality.relative_gap * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} % au plus de l'optimum`
+                      : "Solution valide · un calcul plus long peut l'améliorer"}
                 </span>
               )}
               {v.coverage?.soft?.moved !== undefined && (
@@ -84,7 +91,7 @@ export function LivePropositions() {
           ))}
         </div>
       )}
-      {cur && period && <Editor key={cur.id} version={cur} period={period} onChanged={versions.reload} onFork={(id) => (setPicked(id), versions.reload())} />}
+      {cur && period && <Editor key={cur.id} version={cur} period={period} onChanged={() => (setPicked(cur.id), versions.reload())} onFork={(id) => (setPicked(id), versions.reload())} />}
       <ActionBar
         left={
           <ButtonLink href="/planification/diagnostic/" icon={ArrowLeft}>

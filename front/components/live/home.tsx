@@ -1,17 +1,22 @@
 "use client";
 
-import { ArrowRight, CalendarCheck, CalendarRange, ListChecks, Send } from "lucide-react";
+import { ArrowRight, CalendarCheck, CalendarRange, Check, ListChecks, ListTodo, Send } from "lucide-react";
 import Link from "next/link";
-import { ButtonLink, Card, CardHeader, IconTile, PageHeader } from "@/components/ui";
+import { Badge, ButtonLink, Callout, Card, CardHeader, IconTile, PageHeader } from "@/components/ui";
+import { cn } from "@/lib/cn";
 import { can, useSession } from "@/lib/session";
 import { useApi, useCampaign } from "@/lib/use-api";
 import { CampaignBar, Loading, StateBadge, type Version } from "./common";
+import type { Assignment, Availability, Demand, Teacher } from "./resources";
+import { pending, type Invitation, type Member } from "./utilisateurs";
+import { useState } from "react";
 
 export function LiveHome() {
   const { me } = useSession();
   return (
     <div className="mx-auto max-w-[1100px] space-y-5">
       <PageHeader icon={CalendarRange} title={me?.tenant_name ?? ""} subtitle={`Connecté : ${me?.email}`} />
+      {can(me, "organization.manage") && can(me, "users.manage") && <Setup />}
       {can(me, "planning.read") ? (
         <Staff />
       ) : (
@@ -23,6 +28,87 @@ export function LiveHome() {
         </Card>
       )}
     </div>
+  );
+}
+
+/** Mise en service : ce qui est fait, ce qui reste, dans l'ordre où chaque étape dépend de la précédente. */
+function Setup() {
+  const nodes = useApi<Array<{ is_root: boolean }>>("nodes", true);
+  const rooms = useApi<unknown[]>("rooms", true);
+  const versions = useApi<Array<{ status: string }>>("program-versions", true);
+  const groups = useApi<Array<{ id: string }>>("atomic-groups", true);
+  const demands = useApi<Demand[]>("demands", true);
+  const teachers = useApi<Teacher[]>("teachers", true);
+  const avail = useApi<Availability[]>("availability", true);
+  const assignments = useApi<Assignment[]>("assignments", true);
+  const enrollments = useApi<Array<{ atomic_group: string }>>("student-enrollments", true);
+  const exceptions = useApi<unknown[]>("calendar-exceptions", true);
+  const members = useApi<Member[]>("members");
+  const invitations = useApi<Invitation[]>("invitations");
+  const plans = useApi<Version[]>("versions", true);
+  const [now] = useState(() => Date.now());
+  const [all, setAll] = useState(false);
+  const reads = [nodes, rooms, versions, groups, demands, teachers, avail, assignments, enrollments, exceptions, members, invitations, plans];
+  if (reads.some((r) => r.error)) return null;
+  if (reads.some((r) => !r.data)) return <Loading label="Lecture de l'état de la configuration…" />;
+
+  const count = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+  const staffed = teachers.data!.filter((t) => t.status !== "inactive");
+  const free = staffed.filter((t) => avail.data!.some((a) => a.teacher === t.id && a.effect === "available")).length;
+  const given = new Set(assignments.data!.filter((a) => a.status !== "replaced").map((a) => a.demand));
+  const taught = demands.data!.filter((d) => given.has(d.id)).length;
+  const listed = new Set(enrollments.data!.map((e) => e.atomic_group));
+  const lists = groups.data!.filter((g) => listed.has(g.id)).length;
+  const roles = new Set([...members.data!.filter((m) => m.status === "active").flatMap((m) => m.roles.map((r) => r.role)), ...pending(invitations.data, now).map((i) => i.role)]);
+  const approvers = ["responsable", "direction"].filter((r) => roles.has(r)).length;
+  const published = plans.data!.some((v) => v.state === "published");
+  const steps = [
+    { title: "Organisation", text: "Départements, filières ou unités.", done: nodes.data!.some((n) => !n.is_root), info: count(nodes.data!.filter((n) => !n.is_root).length, "unité"), href: "/configuration/organisation/" },
+    { title: "Bâtiments et salles", text: "Capacité et type de chaque salle.", done: rooms.data!.length > 0, info: count(rooms.data!.length, "salle"), href: "/configuration/infrastructures/" },
+    { title: "Horaires, jours fériés et vacances", text: "Créneaux de cours et périodes sans cours.", done: exceptions.data!.length > 0, info: exceptions.data!.length ? count(exceptions.data!.length, "période sans cours", "périodes sans cours") : "aucun jour férié saisi", href: "/configuration/regles/" },
+    { title: "Formations et matières", text: "Cursus publié, avec les heures de chaque matière.", done: versions.data!.some((v) => v.status === "published"), info: count(versions.data!.filter((v) => v.status === "published").length, "cursus publié", "cursus publiés"), href: "/configuration/pedagogie/" },
+    { title: "Promotions et groupes", text: "Puis ouverture du semestre, qui crée les besoins.", done: groups.data!.length > 0 && demands.data!.length > 0, info: `${count(groups.data!.length, "groupe")}, ${count(demands.data!.length, "besoin")}`, href: "/configuration/pedagogie/" },
+    { title: "Enseignants", text: "Identité, charge maximale et disponibilités.", done: staffed.length > 0 && free === staffed.length, info: staffed.length ? `${free} sur ${staffed.length} avec disponibilités` : "aucun enseignant", href: "/ressources/enseignants/" },
+    { title: "Affectations", text: "Un enseignant pour chaque besoin.", done: demands.data!.length > 0 && taught === demands.data!.length, info: `${taught} sur ${demands.data!.length} besoins`, href: "/ressources/affectations/" },
+    { title: "Accès de l'équipe", text: "Au moins un responsable pédagogique et une direction, pour approuver.", done: approvers === 2, info: `${approvers} sur 2 approbateurs`, href: "/configuration/utilisateurs/" },
+    { title: "Étudiants", text: "La liste de chaque groupe, pour l'appel.", done: groups.data!.length > 0 && lists === groups.data!.length, info: `${lists} sur ${groups.data!.length} groupes`, href: "/ressources/etudiants/" },
+    { title: "Emploi du temps", text: "Campagne, calcul, validation et publication.", done: published, info: published ? "publié" : count(plans.data!.length, "version"), href: "/planification/campagne/" },
+  ];
+  const done = steps.filter((s) => s.done).length;
+  const next = steps.findIndex((s) => !s.done);
+  if (next < 0 && !all) return null;
+  return (
+    <Card>
+      <CardHeader
+        icon={ListTodo}
+        title="Mise en service"
+        subtitle={`Suivez l'ordre : chaque étape s'appuie sur la précédente.`}
+        right={<span className="text-sm font-bold tabular-nums text-ink">{done} / {steps.length}</span>}
+      />
+      <div className="mx-5 mt-4 h-1.5 overflow-hidden rounded-full bg-surface" role="progressbar" aria-label="Étapes terminées" aria-valuenow={done} aria-valuemin={0} aria-valuemax={steps.length}>
+        <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-500" style={{ width: `${(done / steps.length) * 100}%` }} />
+      </div>
+      <ol className="p-3">
+        {steps.map((s, i) => (all || !s.done) && (
+          <li key={s.title}>
+            <Link href={s.href} className={cn("flex min-h-14 items-center gap-4 rounded-lg px-3 py-2.5 hover:bg-brand-50/70", i === next && "bg-brand-50")}>
+              <span className={cn("inline-flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold", s.done ? "bg-emerald-600 text-white" : i === next ? "bg-brand-600 text-white" : "border-2 border-line text-muted")}>{s.done ? <Check aria-hidden className="size-4" /> : i + 1}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-ink">{s.title}</span>
+                <span className="block text-[13px] text-muted">{s.text}</span>
+              </span>
+              <span className="hidden text-[13px] tabular-nums text-muted sm:block">{s.info}</span>
+              {i === next && <Badge>À faire</Badge>}
+            </Link>
+          </li>
+        ))}
+      </ol>
+      {done > 0 && (
+        <button type="button" onClick={() => setAll(!all)} className="w-full cursor-pointer border-t border-line px-5 py-3 text-left text-[13px] font-semibold text-brand-700 hover:bg-surface">
+          {all ? "Masquer les étapes terminées" : `Afficher aussi ${done > 1 ? `les ${done} étapes terminées` : "l'étape terminée"}`}
+        </button>
+      )}
+    </Card>
   );
 }
 
@@ -40,6 +126,13 @@ function Staff() {
   ];
   return (
     <>
+      {waiting > 0 && (
+        <Callout tone="blue" icon={Send} title={`${waiting} emploi${waiting > 1 ? "s" : ""} du temps attend${waiting > 1 ? "ent" : ""} votre décision`}>
+          <ButtonLink href="/planification/publication/" size="sm" variant="primary" className="mt-1">
+            Relire et décider
+          </ButtonLink>
+        </Callout>
+      )}
       <CampaignBar c={c} />
       <div className="grid gap-4 md:grid-cols-2">
         {steps.map((s) => (

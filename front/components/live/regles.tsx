@@ -1,12 +1,13 @@
 "use client";
 
-import { BookOpen, CalendarOff, CalendarRange, Clock, Copy, Plus, Trash2 } from "lucide-react";
+import { BookOpen, CalendarCheck, CalendarOff, CalendarRange, Clock, Copy, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, Button, Callout, Card, CardHeader, Checkbox, EmptyState, Field, Kpi, Modal, PageHeader, Select, inputClass, type Tone } from "@/components/ui";
 import { api } from "@/lib/api";
 import { can, useSession } from "@/lib/session";
 import { showToast } from "@/lib/store";
-import { addDays, hours, instant, local, longDate } from "@/lib/time";
+import { holidays } from "@/lib/holidays";
+import { addDays, hours, instant, local, longDate, today } from "@/lib/time";
 import { useAction, useApi } from "@/lib/use-api";
 import { Failure, Loading } from "./common";
 
@@ -64,6 +65,7 @@ function PolicyView({ p, manage, programs, modalities, reloadPolicies }: { p: Po
   const act = useAction();
   const [adding, setAdding] = useState(false);
   const [addingX, setAddingX] = useState(false);
+  const [legal, setLegal] = useState(false);
   const [copy, setCopy] = useState(false);
   const [copyProfile, setCopyProfile] = useState(false);
   const byDay = useMemo(() => {
@@ -126,7 +128,7 @@ function PolicyView({ p, manage, programs, modalities, reloadPolicies }: { p: Po
         )}
       </Card>
       <Card>
-        <CardHeader icon={CalendarOff} title="Jours sans cours et exceptions" subtitle="Jours fériés, vacances, fermetures ; une ouverture exceptionnelle rend un jour enseigné." right={manage && <Button size="sm" variant="soft" icon={Plus} onClick={() => setAddingX(true)}>Ajouter</Button>} />
+        <CardHeader icon={CalendarOff} title="Jours sans cours et exceptions" subtitle="Jours fériés, vacances, fermetures ; une ouverture exceptionnelle rend un jour enseigné." right={manage && <div className="flex flex-wrap gap-2">{p.timezone === "Africa/Douala" && <Button size="sm" icon={CalendarCheck} onClick={() => setLegal(true)}>Jours fériés du Cameroun</Button>}<Button size="sm" variant="soft" icon={Plus} onClick={() => setAddingX(true)}>Ajouter</Button></div>} />
         {exceptions.loading && !exceptions.data ? <Loading /> : xs.length === 0 ? <p className="p-5 text-sm text-muted">Aucune exception.</p> : (
           <ul className="divide-y divide-line">
             {xs.map((x) => {
@@ -144,6 +146,7 @@ function PolicyView({ p, manage, programs, modalities, reloadPolicies }: { p: Po
         )}
       </Card>
       {adding && <AddSlot p={p} modalities={modalities} onClose={() => setAdding(false)} onDone={() => { setAdding(false); slots.reload(); }} />}
+      {legal && <LegalHolidays p={p} existing={exceptions.data ?? []} onClose={() => setLegal(false)} onDone={() => { setLegal(false); exceptions.reload(); }} />}
       {addingX && <AddException p={p} onClose={() => setAddingX(false)} onDone={() => { setAddingX(false); exceptions.reload(); }} />}
       <Modal open={copy} onClose={() => setCopy(false)} size="sm" title="Copier les créneaux du lundi ?"
         footer={<><Button onClick={() => setCopy(false)}>Annuler</Button><Button variant="primary" disabled={act.busy} onClick={() => act.run(async () => {
@@ -191,6 +194,44 @@ function AddSlot({ p, modalities, onClose, onDone }: { p: Policy; modalities: Mo
           <Field label="Nature" htmlFor="sk"><Select id="sk" value={kind} onChange={(e) => setKind(e.target.value as Slot["slot_kind"])}><option value="teaching">Cours</option><option value="break">Pause</option><option value="closed">Fermé</option></Select></Field>
           <Field label="Libellé" htmlFor="sl" optional><input id="sl" className={inputClass} maxLength={80} value={label} onChange={(e) => setLabel(e.target.value)} /></Field>
         </div>
+      </div>
+    </Modal>
+  );
+}
+
+function LegalHolidays({ p, existing, onClose, onDone }: { p: Policy; existing: Exception[]; onClose: () => void; onDone: () => void }) {
+  const act = useAction();
+  const years = useApi<{ id: string; code: string; starts_on: string; ends_on: string }[]>("academic-years", true);
+  const now = today(p.timezone);
+  const list = [...(years.data ?? [])].sort((a, b) => b.starts_on.localeCompare(a.starts_on));
+  const [picked, setPicked] = useState("");
+  const year = list.find((y) => y.id === picked) ?? list.find((y) => y.starts_on <= now && now <= y.ends_on) ?? list[0];
+  const [flip, setFlip] = useState<Set<string>>(new Set());
+  const from = year?.starts_on ?? `${now.slice(0, 4)}-01-01`, to = year?.ends_on ?? `${now.slice(0, 4)}-12-31`;
+  const days = holidays(from, to).map((h) => {
+    const start = instant(h.date, "00:00", p.timezone), end = instant(addDays(h.date, 1), "00:00", p.timezone);
+    const known = existing.some((x) => x.kind !== "opening" && Date.parse(x.starts_at) <= Date.parse(start) && Date.parse(x.ends_at) >= Date.parse(end));
+    // une date estimée n'est jamais cochée d'office
+    return { ...h, start, end, known, on: !known && (flip.has(h.date) ? !!h.estimated : !h.estimated) };
+  });
+  const chosen = days.filter((d) => d.on);
+  return (
+    <Modal open onClose={onClose} title="Jours fériés du Cameroun" description="Décochez ce que votre établissement n'observe pas."
+      footer={<><Button onClick={onClose}>Annuler</Button><Button variant="primary" disabled={act.busy || !chosen.length || years.loading} onClick={() => act.run(async () => {
+        for (const d of chosen) await api("calendar-exceptions", "POST", { policy: p.id, kind: "holiday", starts_at: d.start, ends_at: d.end, reason: d.name });
+        showToast(`${chosen.length} jour${chosen.length > 1 ? "s" : ""} férié${chosen.length > 1 ? "s" : ""} ajouté${chosen.length > 1 ? "s" : ""}.`); onDone();
+      })}>Ajouter {chosen.length} jour{chosen.length > 1 ? "s" : ""}</Button></>}>
+      <div className="space-y-3">
+        {list.length > 1 && <Field label="Année scolaire" htmlFor="hy"><Select id="hy" value={year?.id ?? ""} onChange={(e) => { setPicked(e.target.value); setFlip(new Set()); }}>{list.map((y) => <option key={y.id} value={y.id}>{y.code}</option>)}</Select></Field>}
+        <ul className="divide-y divide-line rounded-lg border border-line">
+          {days.map((d) => (
+            <li key={d.date + d.name} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
+              <Checkbox checked={d.known || d.on} disabled={d.known} onChange={() => setFlip((s) => { const n = new Set(s); if (!n.delete(d.date)) n.add(d.date); return n; })} label={d.name} />
+              <span className="flex items-center gap-2 text-muted">{longDate(d.date)} {d.date.slice(0, 4)}{d.known ? <Badge tone="green">Déjà saisi</Badge> : d.estimated && <Badge tone="orange">Date estimée</Badge>}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="text-[13px] text-muted">Les dates des fêtes musulmanes sont annoncées officiellement peu avant : confirmez-les avant de les cocher.</p>
       </div>
     </Modal>
   );

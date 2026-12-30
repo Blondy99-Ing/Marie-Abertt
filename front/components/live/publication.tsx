@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, CircleCheck, Clock, Send, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, CircleCheck, Clock, Send, X } from "lucide-react";
 import { useState } from "react";
 import { ActionBar, Badge, Button, ButtonLink, Callout, Card, CardHeader, Field, Modal, PageHeader, inputClass } from "@/components/ui";
 import { PlanStepper } from "@/components/screens/steppers";
@@ -10,6 +10,7 @@ import { showToast } from "@/lib/store";
 import { local, longDate } from "@/lib/time";
 import { useAction, useApi, useCampaign } from "@/lib/use-api";
 import { CampaignBar, Failure, Loading, StateBadge, type Version } from "./common";
+import type { Member } from "./utilisateurs";
 
 interface Step {
   id: string;
@@ -92,6 +93,9 @@ function Item({ v, mine, onDone }: { v: Version; mine?: Pending; onDone: () => v
   const { me } = useSession();
   const d = useApi<Detail>(`versions/${v.id}`);
   const act = useAction();
+  const members = useApi<Member[]>(v.state === "submitted" && can(me, "users.manage") ? "members" : null);
+  const next = d.data?.steps.find((s) => s.decision === "pending");
+  const deciders = next && members.data ? members.data.filter((m) => m.status === "active" && m.roles.some((r) => r.role === next.role__code)) : null;
   const [rejecting, setRejecting] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [comment, setComment] = useState("");
@@ -125,6 +129,9 @@ function Item({ v, mine, onDone }: { v: Version; mine?: Pending; onDone: () => v
           ))}
         </ol>
         <div className="flex flex-wrap gap-2">
+          <ButtonLink href="/planification/propositions/" icon={CalendarDays}>
+            Voir l&apos;emploi du temps
+          </ButtonLink>
           {mine && (
             <>
               <Button variant="success" icon={Check} disabled={act.busy} onClick={() => decide("approved")}>
@@ -140,8 +147,21 @@ function Item({ v, mine, onDone }: { v: Version; mine?: Pending; onDone: () => v
               Publier
             </Button>
           )}
-          {v.state === "submitted" && !mine && <p className="text-sm text-muted">En attente d&apos;un autre approbateur.</p>}
+          {v.state === "submitted" && !mine && next && deciders?.length !== 0 && (
+            <p className="text-sm text-muted">
+              En attente de la décision : {ROLE[next.role__code] ?? next.role__code}
+              {deciders && ` (${deciders.map((m) => m.email).join(", ")})`}.
+            </p>
+          )}
         </div>
+        {next && deciders?.length === 0 && (
+          <Callout tone="orange" icon={Clock} title={`Personne n'a le rôle « ${ROLE[next.role__code] ?? next.role__code} »`}>
+            <p>Tant que ce rôle n&apos;est pas attribué, la version ne peut pas avancer.</p>
+            <ButtonLink href="/configuration/utilisateurs/" size="sm" className="mt-2">
+              Attribuer le rôle
+            </ButtonLink>
+          </Callout>
+        )}
       </div>
       <Modal
         open={rejecting}

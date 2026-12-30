@@ -109,7 +109,8 @@ function SemesterEditor({ s, editable, manage }: { s: Semester; editable: boolea
   return (
     <div className="space-y-5">
       {us.map((u) => {
-        const rows = (ccs.data ?? []).filter((c) => c.unit === u.id);
+        const nameOf = (id: string) => courses.data?.find((x) => x.id === id)?.name ?? "";
+        const rows = (ccs.data ?? []).filter((c) => c.unit === u.id).sort((a, b) => nameOf(a.course).localeCompare(nameOf(b.course)));
         return (
           <Card key={u.id} className="min-w-0">
             <CardHeader icon={Layers} title={`${u.code} · ${u.title}`} subtitle={u.credits ? `${Number(u.credits)} crédits` : undefined}

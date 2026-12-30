@@ -37,10 +37,10 @@ import { AcceptInvitation, Login, Notice } from "@/components/live/login";
 import { ConsoleApp } from "@/components/console/console";
 import { typeCount } from "@/lib/org";
 import { Avatar, Button, Modal, Tabs } from "@/components/ui";
-import { NAV_BOTTOM, NAV_DISABLED, NAV_GROUPS, NAV_TOP, isActive, type NavItem } from "./nav";
+import { NAV_BOTTOM, NAV_DISABLED, NAV_TOP, groupsFor, isActive, type NavItem } from "./nav";
 
 /** Écrans reliés à l'API. Les autres affichent des données fictives, et le disent. */
-const LIVE = ["/auth/callback", "/", "/enseignant", "/enseignant/apercu", "/planification/campagne", "/planification/diagnostic", "/planification/propositions", "/planification/publication", "/exploitation/suivi", "/ressources/enseignants", "/ressources/enseignants/nouveau", "/ressources/matieres", "/ressources/affectations", "/configuration/identite", "/configuration/organisation", "/configuration/pedagogie", "/configuration/infrastructures", "/configuration/infrastructures/salles-en-lot", "/configuration/infrastructures/salle", "/configuration/regles", "/maquettes"];
+const LIVE = ["/auth/callback", "/", "/enseignant", "/enseignant/apercu", "/planification/campagne", "/planification/diagnostic", "/planification/propositions", "/planification/publication", "/exploitation/suivi", "/exploitation/presences", "/configuration/utilisateurs", "/ressources/etudiants", "/ressources/enseignants", "/ressources/enseignants/nouveau", "/ressources/matieres", "/ressources/affectations", "/configuration/identite", "/configuration/organisation", "/configuration/pedagogie", "/configuration/infrastructures", "/configuration/infrastructures/salles-en-lot", "/configuration/infrastructures/salle", "/configuration/regles", "/maquettes"];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const session = useSession();
@@ -182,7 +182,7 @@ function Sidebar({ pathname, open, onClose }: { pathname: string; open: boolean;
           <NavLink key={item.href} item={item} active={isActive(pathname, item)} />
         ))}
 
-        {!teacherOnly && NAV_GROUPS.map((g) => {
+        {!teacherOnly && groupsFor(session.me?.permissions ?? null).map((g) => {
           const isCollapsed = collapsed.includes(g.label);
           const GIcon = g.icon;
           const groupActive = g.items.some((i) => isActive(pathname, i));
@@ -578,9 +578,13 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
+  const { me } = useSession();
 
   const entries = useMemo(() => {
-    const base: Array<{ href: string; title: string; summary: string; group: string; action?: () => void }> = [
+    const base: Array<{ href: string; title: string; summary: string; group: string; action?: () => void }> = me ? [
+      { href: "/", title: "Accueil", summary: "Ce qu'il reste à faire", group: "Général" },
+      ...groupsFor(me.permissions).flatMap((g) => g.items.map((i) => ({ href: i.href, title: i.label, summary: "", group: g.label }))),
+    ] : [
       { href: "/", title: "Accueil — présentation du parcours", summary: "Les 4 phases et les 17 écrans", group: "Général" },
       { href: "/maquettes/", title: "Maquettes d'origine", summary: "Les 20 maquettes, en galerie", group: "Général" },
       ...SCREENS.map((s) => ({ href: s.href, title: s.title, summary: s.summary, group: PHASES.find((p) => p.id === s.phase)!.label })),
@@ -592,7 +596,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
     return base.filter((e) =>
       (e.title + " " + e.summary + " " + e.group).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(needle),
     );
-  }, [q]);
+  }, [q, me]);
 
   const go = (i: number) => {
     const e = entries[i];
@@ -647,7 +651,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
                   <span className="min-w-0">
                     <span className="block text-sm font-semibold text-ink">{e.title}</span>
                     <span className="block truncate text-xs text-muted">
-                      {e.group} · {e.summary}
+                      {[e.group, e.summary].filter(Boolean).join(" · ")}
                     </span>
                   </span>
                 </button>
@@ -664,14 +668,19 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
 
 function ToastHost() {
   const toast = useStore((s) => s.toast);
+  const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!toast) return;
+    // rouvert à chaque message : passe au-dessus d'une fenêtre ouverte entre-temps
+    const h = host.current;
+    if (h?.matches(":popover-open")) h.hidePopover();
+    h?.showPopover?.();
     const t = setTimeout(() => dismissToast(toast.id), 4500);
     return () => clearTimeout(t);
   }, [toast]);
   const Icon = toast?.tone === "warning" ? TriangleAlert : toast?.tone === "info" ? Info : CheckCircle2;
   return (
-    <div aria-live="polite" className="no-print pointer-events-none fixed inset-x-0 bottom-20 z-50 flex justify-center px-4">
+    <div ref={host} popover="manual" aria-live="polite" className="no-print pointer-events-none fixed inset-x-0 bottom-20 top-auto z-50 m-0 flex w-full max-w-none justify-center overflow-visible border-0 bg-transparent p-0 px-4">
       {toast && (
         <div
           key={toast.id}

@@ -50,7 +50,7 @@ export function Button({
   iconRight?: LucideIcon;
 }) {
   return (
-    <button type={type} className={buttonClass(variant, size, className)} {...rest}>
+    <button type={type} data-variant={variant} className={buttonClass(variant, size, className)} {...rest}>
       {Icon && <Icon aria-hidden className="size-4 shrink-0" />}
       {children}
       {IconRight && <IconRight aria-hidden className="size-4 shrink-0" />}
@@ -727,7 +727,12 @@ export function Modal({
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      d.showModal();
+      // sinon le navigateur active la croix de fermeture
+      const body = d.querySelector("[data-modal-body]");
+      (body?.querySelector<HTMLElement>("[autofocus]") ?? body?.querySelector<HTMLElement>("input:not([disabled],[readonly],[type=checkbox],[type=radio]), select:not([disabled]), textarea:not([disabled])"))?.focus();
+    }
     if (!open && d.open) d.close();
   }, [open]);
   const width = { sm: "max-w-md", md: "max-w-xl", lg: "max-w-3xl", xl: "max-w-6xl" }[size];
@@ -738,6 +743,15 @@ export function Modal({
       onClose={onClose}
       onClick={(e) => {
         if (e.target === ref.current) onClose();
+      }}
+      onKeyDown={(e) => {
+        // Entrée dans un champ simple = bouton principal de la fenêtre
+        const t = e.target as HTMLInputElement;
+        if (e.key !== "Enter" || e.defaultPrevented || e.nativeEvent.isComposing || t.tagName !== "INPUT" || t.type === "checkbox" || t.type === "radio" || t.closest("form")) return;
+        const main = ref.current?.querySelector<HTMLButtonElement>("[data-modal-footer] button[data-variant=primary]:not(:disabled)");
+        if (!main) return;
+        e.preventDefault();
+        main.click();
       }}
       className={cn(
         drawer
@@ -759,8 +773,8 @@ export function Modal({
               <X aria-hidden className="size-5" />
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
-          {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-surface/70 px-6 py-4">{footer}</div>}
+          <div data-modal-body className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+          {footer && <div data-modal-footer className="flex flex-wrap justify-end gap-2 border-t border-line bg-surface/70 px-6 py-4">{footer}</div>}
         </div>
       )}
     </dialog>

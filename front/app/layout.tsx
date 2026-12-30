@@ -5,11 +5,11 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "EduPlan — parcours des maquettes",
+    default: "EduPlan",
     template: "%s · EduPlan",
   },
   description:
-    "Prototype statique et cliquable d'EduPlan : création, configuration et gestion des emplois du temps, reconstruit à partir des maquettes.",
+    "Emplois du temps, enseignants, salles et présences de votre établissement.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

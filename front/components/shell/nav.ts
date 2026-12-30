@@ -14,6 +14,8 @@ import {
   SlidersHorizontal,
   UserCheck,
   Users,
+  ShieldCheck,
+  UsersRound,
   type LucideIcon,
 } from "lucide-react";
 
@@ -23,6 +25,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Préfixe de chemin qui rend l'entrée active. */
   match: string;
+  /** Droit sans lequel l'entrée ne sert à rien (application connectée). */
+  perm?: string;
 }
 
 export interface NavGroup {
@@ -38,23 +42,25 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Configuration",
     icon: Settings,
     items: [
-      { label: "Établissement", href: "/configuration/identite/", icon: Building, match: "/configuration/identite" },
-      { label: "Organisation", href: "/configuration/organisation/", icon: Network, match: "/configuration/organisation" },
-      { label: "Pédagogie", href: "/configuration/pedagogie/", icon: BookOpen, match: "/configuration/pedagogie" },
-      { label: "Infrastructures", href: "/configuration/infrastructures/", icon: Building2, match: "/configuration/infrastructures" },
-      { label: "Règles & contraintes", href: "/configuration/regles/", icon: SlidersHorizontal, match: "/configuration/regles" },
+      { label: "Établissement", href: "/configuration/identite/", icon: Building, match: "/configuration/identite", perm: "organization.manage" },
+      { label: "Organisation", href: "/configuration/organisation/", icon: Network, match: "/configuration/organisation", perm: "organization.manage" },
+      { label: "Pédagogie", href: "/configuration/pedagogie/", icon: BookOpen, match: "/configuration/pedagogie", perm: "academics.manage" },
+      { label: "Infrastructures", href: "/configuration/infrastructures/", icon: Building2, match: "/configuration/infrastructures", perm: "resources.manage" },
+      { label: "Règles & contraintes", href: "/configuration/regles/", icon: SlidersHorizontal, match: "/configuration/regles", perm: "calendar.manage" },
+      { label: "Utilisateurs et accès", href: "/configuration/utilisateurs/", icon: ShieldCheck, match: "/configuration/utilisateurs", perm: "users.manage" },
     ],
   },
   {
     label: "Gestion académique",
     icon: GraduationCap,
     items: [
-      { label: "Matières", href: "/ressources/matieres/", icon: Library, match: "/ressources/matieres" },
-      { label: "Enseignants", href: "/ressources/enseignants/", icon: Users, match: "/ressources/enseignants" },
-      { label: "Affectations", href: "/ressources/affectations/", icon: ClipboardList, match: "/ressources/affectations" },
-      { label: "Planification", href: "/planification/campagne/", icon: CalendarRange, match: "/planification" },
+      { label: "Matières", href: "/ressources/matieres/", icon: Library, match: "/ressources/matieres", perm: "academics.read" },
+      { label: "Enseignants", href: "/ressources/enseignants/", icon: Users, match: "/ressources/enseignants", perm: "resources.read" },
+      { label: "Étudiants", href: "/ressources/etudiants/", icon: UsersRound, match: "/ressources/etudiants", perm: "academics.read" },
+      { label: "Affectations", href: "/ressources/affectations/", icon: ClipboardList, match: "/ressources/affectations", perm: "academics.read" },
+      { label: "Planification", href: "/planification/campagne/", icon: CalendarRange, match: "/planification", perm: "planning.read" },
       { label: "Suivi des cours", href: "/exploitation/suivi/", icon: CalendarCheck, match: "/exploitation/suivi" },
-      { label: "Présences", href: "/exploitation/presences/", icon: UserCheck, match: "/exploitation/presences" },
+      { label: "Présences", href: "/exploitation/presences/", icon: UserCheck, match: "/exploitation/presences", perm: "operations.manage" },
     ],
   },
 ];
@@ -65,6 +71,12 @@ export const NAV_BOTTOM: NavItem[] = [
 
 /** Entrées visibles dans les maquettes, mais sans écran dessiné. */
 export const NAV_DISABLED = ["Utilisateurs", "Paramètres", "Rémunération"];
+
+/** Menu de la personne connectée : seulement ce que ses droits lui permettent d'utiliser. */
+export function groupsFor(permissions: Record<string, unknown> | null): NavGroup[] {
+  if (!permissions) return NAV_GROUPS;
+  return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || permissions[i.perm]) })).filter((g) => g.items.length);
+}
 
 export function isActive(pathname: string, item: NavItem): boolean {
   if (item.match === "/") return pathname === "/";
