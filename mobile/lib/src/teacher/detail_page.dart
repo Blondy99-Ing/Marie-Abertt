@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../theme.dart';
 import 'attendance_page.dart';
+import 'changes_page.dart';
 import 'models.dart';
 import 'widgets.dart';
 
@@ -39,8 +40,58 @@ class _DetailPageState extends State<DetailPage> {
     if (mounted) setState(() {});
   }
 
+  Future<void> openChanges() async {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    await Navigator.of(
+      context,
+    ).push(epRoute<void>(ChangesPage(state: widget.state)));
+    if (mounted) setState(() {});
+  }
+
+  Future<void> askChange() async {
+    final sent = await Navigator.of(
+      context,
+    ).push(epRoute<bool>(ChangeFormPage(state: widget.state, session: s)));
+    if (!mounted) return;
+    setState(() {});
+    if (sent == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Demande envoyée au responsable pédagogique.'),
+          persist: false, // avec une action, il resterait affiché
+          action: SnackBarAction(
+            label: 'Voir',
+            textColor: Ep.gold,
+            onPressed: openChanges,
+          ),
+        ),
+      );
+    }
+  }
+
+  /// La demande ouverte s'il y en a une, sinon le formulaire.
+  Widget? _change() {
+    final state = widget.state;
+    final open = state.openChange(s.sessionId);
+    if (open != null) {
+      return _Action(
+        Icons.event_repeat_rounded,
+        'Demande : ${open.action.$1.toLowerCase()}',
+        openChanges,
+        below: stagePill(open.stage),
+      );
+    }
+    if (!state.canAskChange || !s.changeableAt(state.now())) return null;
+    return _Action(
+      Icons.event_repeat_rounded,
+      s.lost ? 'Demander un rattrapage' : 'Demander un changement',
+      askChange,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final change = _change();
     final window = s.windowAt(widget.state.now());
     final hint = s.cancelled
         ? 'Séance annulée : pas d’appel.'
@@ -127,6 +178,7 @@ class _DetailPageState extends State<DetailPage> {
                           ),
                         ),
                       const SizedBox(height: 10),
+                      if (change != null) Reveal(order: 3, child: change),
                       Reveal(
                         order: 3,
                         child: _Action(
@@ -402,11 +454,12 @@ class _PrimaryActionState extends State<_PrimaryAction> {
 }
 
 class _Action extends StatelessWidget {
-  const _Action(this.icon, this.label, this.onTap, {this.note});
+  const _Action(this.icon, this.label, this.onTap, {this.note, this.below});
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
   final String? note;
+  final Widget? below;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
@@ -421,13 +474,19 @@ class _Action extends StatelessWidget {
             Icon(icon, color: Ep.navy),
             const SizedBox(width: 14),
             Expanded(
-              child: Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: Ep.ink,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Ep.ink,
+                    ),
+                  ),
+                  if (below != null) ...[const SizedBox(height: 6), below!],
+                ],
               ),
             ),
             if (note != null) Pill(note!, color: Ep.muted),

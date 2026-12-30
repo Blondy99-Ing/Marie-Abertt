@@ -2,12 +2,14 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'api_client.dart';
+import 'teacher/changes_page.dart' show ChangeRequest;
 import 'teacher/models.dart';
 
 enum SessionStatus { loading, anonymous, ready }
 
 class AppState extends ChangeNotifier {
-  AppState(this.api, {DateTime Function()? clock}) : now = clock ?? DateTime.now;
+  AppState(this.api, {DateTime Function()? clock})
+    : now = clock ?? DateTime.now;
   final ApiClient api;
   final DateTime Function() now;
   final _rosters = <String, Map<String, dynamic>>{};
@@ -16,6 +18,9 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic>? profile;
   List<Map<String, dynamic>> courses = const [];
   Map<String, dynamic>? availability;
+
+  /// Demandes de changement de l'enseignant, les plus récentes d'abord.
+  List<ChangeRequest> changes = const [];
   String? error;
   bool busy = false;
 
@@ -40,17 +45,16 @@ class AppState extends ChangeNotifier {
     String identifier,
     String password, {
     bool remember = true,
-  }) =>
-      run(() async {
-        await api.login(url, identifier, password, remember: remember);
-        await refresh();
-        if (me?['teacher'] == null)
-          throw const ApiException(
-            'Ce compte n’est lié à aucun profil enseignant.',
-            code: 'no_teacher',
-          );
-        status = SessionStatus.ready;
-      });
+  }) => run(() async {
+    await api.login(url, identifier, password, remember: remember);
+    await refresh();
+    if (me?['teacher'] == null)
+      throw const ApiException(
+        'Ce compte n’est lié à aucun profil enseignant.',
+        code: 'no_teacher',
+      );
+    status = SessionStatus.ready;
+  });
 
   Future<void> refresh() async {
     final today = now();
@@ -70,6 +74,51 @@ class AppState extends ChangeNotifier {
         .toList();
     availability = Map<String, dynamic>.from(values[3] as Map);
     _rosters.clear();
+    try {
+      if (canAskChange) await loadChanges();
+    } on ApiException {
+      // le planning reste utilisable ; l'écran des demandes dira l'erreur
+    }
+    notifyListeners();
+  }
+
+  bool get canAskChange =>
+      (me?['permissions'] as Map?)?.containsKey('changes.request') ?? false;
+
+  Future<void> loadChanges() async {
+    final all = await api.get('change-requests') as List;
+    changes = [
+      for (final x in all.cast<Map>())
+        if (x['mine'] == true)
+          ChangeRequest.fromJson(Map<String, dynamic>.from(x)),
+    ];
+    notifyListeners();
+  }
+
+  /// Demande encore ouverte pour une séance.
+  ChangeRequest? openChange(String sessionId) =>
+      changes.where((c) => c.sessionId == sessionId && !c.closed).firstOrNull;
+
+  Future<Map<String, dynamic>> changeOptions(
+    String sessionId,
+    DateTime from,
+  ) async => Map<String, dynamic>.from(
+    await api.get('sessions/$sessionId/change-options?from=${date(from)}')
+        as Map,
+  );
+
+  /// Ne rend la main qu'après confirmation du serveur.
+  Future<void> askChange(Map<String, Object?> body) async =>
+      _put(await api.post('change-requests', body));
+  Future<void> withdrawChange(String id) async =>
+      _put(await api.post('change-requests/$id/withdraw', const {}));
+
+  void _put(Object? json) {
+    final c = ChangeRequest.fromJson(Map<String, dynamic>.from(json as Map));
+    final known = changes.any((x) => x.id == c.id);
+    changes = known
+        ? [for (final x in changes) x.id == c.id ? c : x]
+        : [c, ...changes];
     notifyListeners();
   }
 
@@ -149,6 +198,7 @@ class AppState extends ChangeNotifier {
     status = SessionStatus.anonymous;
     me = profile = availability = null;
     courses = const [];
+    changes = const [];
     _rosters.clear();
     notifyListeners();
   }

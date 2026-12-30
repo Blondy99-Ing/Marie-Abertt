@@ -10,6 +10,7 @@ l’appareil.
 - **Accueil** : uniquement les cours du jour, avec le nombre de cours prévus et faits (aujourd’hui et ce mois) et l’appel à portée de main ;
 - **Détail du cours** : horaire, salle, rang de la séance, accès à l'appel ;
 - **Appel de présence** : recherche, filtre, sélection groupée, brouillon gardé sur le téléphone, validation confirmée par le serveur ;
+- **Demandes de changement** : depuis le détail d'un cours, déplacer, annuler, changer de salle ou rattraper, sur les horaires libres donnés par le serveur ; suivi et retrait dans Planning › Mes demandes ;
 - onglets Planning (par semaine), Cours, Présences et Profil (dont les disponibilités).
 
 L'appel se valide de 15 minutes avant le cours à 2 heures après sa fin (règle du serveur). Avant, on peut préparer un brouillon. Ressources, évaluations, supports de cours et notifications ne sont pas encore gérés par EduPlan. Les heures affichées suivent le fuseau du téléphone.

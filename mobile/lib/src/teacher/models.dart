@@ -8,6 +8,7 @@ enum CallWindow { before, open, after }
 class Session {
   const Session({
     required this.id,
+    required this.sessionId,
     required this.demandId,
     required this.course,
     required this.code,
@@ -26,6 +27,7 @@ class Session {
         .join(', ');
     return Session(
       id: j['id'].toString(),
+      sessionId: j['session_id']?.toString() ?? j['id'].toString(),
       demandId: j['demand_id']?.toString() ?? j['id'].toString(),
       course: j['course']?.toString() ?? 'Cours',
       code: j['course_code']?.toString() ?? '',
@@ -39,7 +41,7 @@ class Session {
     );
   }
 
-  final String id, demandId, course, code, modality, room, groups;
+  final String id, sessionId, demandId, course, code, modality, room, groups;
   final DateTime start, end;
   final bool cancelled;
 
@@ -47,6 +49,10 @@ class Session {
   final bool missed;
 
   Duration get duration => end.difference(start);
+
+  /// Avant le cours, un changement ; annulé ou non assuré, un rattrapage.
+  bool changeableAt(DateTime now) => lost || now.isBefore(start);
+  bool get lost => cancelled || missed;
   String get roomLabel => room.isEmpty ? 'Salle à confirmer' : 'Salle $room';
 
   CourseStatus statusAt(DateTime now) {
@@ -197,6 +203,7 @@ const _fullMonths = [
 
 String fullDay(DateTime d) =>
     '${_fullDays[d.weekday - 1]} ${d.day} ${_fullMonths[d.month - 1]}';
+String fullMonth(DateTime d) => _fullMonths[d.month - 1];
 String dayLabel(DateTime d) =>
     '${_days[d.weekday - 1]} ${d.day} ${_months[d.month - 1]} ${d.year}';
 String shortDay(DateTime d) =>

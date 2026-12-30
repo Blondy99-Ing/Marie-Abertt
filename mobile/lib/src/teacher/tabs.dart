@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../app_state.dart';
 import '../theme.dart';
 import 'availability_page.dart';
+import 'changes_page.dart';
 import 'models.dart';
 import 'widgets.dart';
 
@@ -74,10 +75,45 @@ class PlanningTab extends StatelessWidget {
     final week = state.sessions
         .where((s) => !s.start.isBefore(monday) && s.start.isBefore(next))
         .toList();
+    final open = state.changes.where((c) => !c.closed).length;
     return _TabPage(
       title: 'Planning',
       onRefresh: onRefresh,
       children: [
+        if (state.canAskChange) ...[
+          EpCard(
+            onTap: () => Navigator.of(
+              context,
+            ).push(epRoute<void>(ChangesPage(state: state))),
+            child: Row(
+              children: [
+                const Icon(Icons.event_repeat_rounded, color: Ep.blue),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    'Mes demandes',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Ep.ink,
+                    ),
+                  ),
+                ),
+                if (open > 0)
+                  Pill(
+                    '$open en cours',
+                    color: Ep.royal,
+                    background: Ep.infoBg,
+                  ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: Color(0xFF8A9BC0),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         EpCard(
           padding: const EdgeInsets.all(4),
           child: Row(

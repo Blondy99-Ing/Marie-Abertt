@@ -80,6 +80,8 @@ class ApiClient {
       : _storage.write(key: key, value: value);
 
   Future<dynamic> get(String path) => _request(path, 'GET');
+  Future<dynamic> post(String path, Object body) =>
+      _request(path, 'POST', body: body);
   Future<dynamic> put(String path, Object body) =>
       _request(path, 'PUT', body: body);
 

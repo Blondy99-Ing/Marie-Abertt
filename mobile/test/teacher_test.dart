@@ -16,9 +16,75 @@ class FakeServer {
   final saved = <String, String>{};
   int puts = 0;
   List<Map<String, Object>> extra = const [];
+  bool canAsk = true;
+  final changes = <Map<String, dynamic>>[];
+
+  Map<String, dynamic> change(Map body, {String stage = 'submitted'}) => {
+    'id': 'c${changes.length + 1}',
+    'kind': body['kind'],
+    'session': body['session'],
+    'reason': body['reason'],
+    'proposed': body['proposed'],
+    'stage': stage,
+    'mine': true,
+    'can_withdraw': stage == 'submitted',
+    'created_at': '2026-12-14T07:15:00Z',
+    'snapshot': {
+      'course': 'Algèbre Linéaire',
+      'modality': 'CM',
+      'groups': ['L1-INF'],
+      'starts_at': DateTime(2026, 12, 14, 10).toUtc().toIso8601String(),
+      'rooms': ['A201'],
+      'proposed': {
+        if ((body['proposed'] as Map)['room'] != null) 'room': 'B104',
+      },
+    },
+    'steps': [
+      if (stage == 'rejected')
+        {'decision': 'rejected', 'comment': 'Examen proche'},
+    ],
+  };
+
+  /// Deux créneaux la première quinzaine, aucun ensuite ; la salle A201 n'est libre qu'au second.
+  Map<String, dynamic> options(String session, String from) {
+    final lost = extra.isNotEmpty && session == 'x0';
+    Map<String, Object> slot(int day, List<String> rooms, bool outside) => {
+      'starts_at': DateTime(2026, 12, day, 14).toUtc().toIso8601String(),
+      'ends_at': DateTime(2026, 12, day, 15, 30).toUtc().toIso8601String(),
+      'outside': outside,
+      'rooms': rooms,
+    };
+    return {
+      'session': {
+        ...occurrence(session, 10, 'Algèbre Linéaire'),
+        'rooms': [
+          {'id': 'r1', 'code': 'A201'},
+        ],
+        'teachers': [
+          {'id': 't2', 'role': 'assistant'},
+          {'id': 't1', 'role': 'lead'},
+        ],
+      },
+      'kinds': lost ? ['makeup'] : ['move', 'room', 'cancel'],
+      'pending': false,
+      'until': '2027-01-31',
+      'slots': from.startsWith('2026-12-14')
+          ? [
+              slot(16, ['r2'], false),
+              slot(17, ['r1', 'r2'], true),
+            ]
+          : [],
+      'rooms': [
+        {'id': 'r1', 'code': 'A201', 'capacity': 60, 'free': false},
+        {'id': 'r2', 'code': 'B104', 'capacity': 45, 'free': true},
+      ],
+      'teachers': [],
+    };
+  }
 
   Map<String, dynamic> occurrence(String id, int hour, String course) => {
     'id': id,
+    'session_id': id,
     'demand_id': 'd-$course',
     'course': course,
     'course_code': 'MAT101',
@@ -55,7 +121,12 @@ class FakeServer {
     final path = request.url.path.replaceFirst('/api/v1/', '');
     Object body;
     if (path == 'me') {
-      body = {'id': 'u1', 'email': 'e@demo.test', 'tenant_name': 'Démo'};
+      body = {
+        'id': 'u1',
+        'email': 'e@demo.test',
+        'tenant_name': 'Démo',
+        'permissions': {if (canAsk) 'changes.request': null},
+      };
     } else if (path == 'me/profile') {
       body = {'title': 'Dr.', 'first_name': 'Paul', 'last_name': 'Kamga'};
     } else if (path == 'timetable') {
@@ -76,6 +147,24 @@ class FakeServer {
       ];
     } else if (path == 'me/availability') {
       body = {'slots': [], 'available': [], 'preferences': []};
+    } else if (path == 'change-requests') {
+      if (request.method == 'POST') {
+        changes.insert(0, change(jsonDecode(request.body) as Map));
+        body = changes.first;
+      } else {
+        body = changes;
+      }
+    } else if (path.endsWith('/withdraw')) {
+      final c = changes.firstWhere((x) => x['id'] == path.split('/')[1]);
+      c
+        ..['stage'] = 'withdrawn'
+        ..['can_withdraw'] = false;
+      body = c;
+    } else if (path.endsWith('/change-options')) {
+      body = options(
+        path.split('/')[1],
+        request.url.queryParameters['from'] ?? '',
+      );
     } else if (path.endsWith('/attendance')) {
       if (attendanceDown) return http.Response('{}', 500);
       if (request.method == 'PUT') {
@@ -98,6 +187,7 @@ Future<FakeServer> start(
   DateTime? now,
   bool attendanceDown = false,
   List<Map<String, Object>> extra = const [],
+  void Function(FakeServer server)? setup,
 }) async {
   FlutterSecureStorage.setMockInitialValues({});
   tester.view.physicalSize = size;
@@ -106,6 +196,7 @@ Future<FakeServer> start(
   final server = FakeServer()
     ..attendanceDown = attendanceDown
     ..extra = extra;
+  setup?.call(server);
   final state = AppState(
     ApiClient(client: MockClient(server.handle)),
     clock: () => now ?? DateTime(2026, 12, 14, 8, 10),
@@ -136,6 +227,40 @@ Future<void> press(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
   await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+/// Ouvre le formulaire depuis le détail du cours de 10 h.
+Future<void> openForm(
+  WidgetTester tester, [
+  String label = 'Demander un changement',
+]) async {
+  await press(tester, find.text('Algèbre Linéaire'));
+  await press(tester, find.text(label));
+}
+
+/// Le bouton d'envoi reste inactif tant que la demande est incomplète.
+bool canSend(WidgetTester tester) =>
+    tester
+        .widget<ButtonStyleButton>(
+          find.ancestor(
+            of: find.text('Envoyer la demande'),
+            matching: find.bySubtype<ButtonStyleButton>(),
+          ),
+        )
+        .onPressed !=
+    null;
+
+Future<void> writeReason(WidgetTester tester, String text) async {
+  final field = find.byType(TextField);
+  if (field.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      field,
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
+  await tester.enterText(field, text);
   await tester.pumpAndSettle();
 }
 
@@ -374,5 +499,176 @@ void main() {
     );
     expect(validate.onPressed, isNull);
     expect(find.textContaining('Validation à partir du'), findsOneWidget);
+  });
+
+  for (final size in const [Size(320, 568), Size(390, 844), Size(768, 1024)]) {
+    testWidgets('demande : déplacer un cours, suivre puis retirer en $size', (
+      tester,
+    ) async {
+      final server = await start(tester, size: size);
+      await openForm(tester);
+      expect(tester.takeException(), isNull);
+      expect(canSend(tester), isFalse);
+      await press(tester, find.text('14:00 – 15:30'));
+      expect(canSend(tester), isFalse); // le motif manque
+      await tester.scrollUntilVisible(
+        find.text('14:00 – 15:30 *'), // hors disponibilités
+        60,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await writeReason(tester, 'Jury de soutenance');
+      expect(tester.takeException(), isNull);
+      expect(canSend(tester), isTrue);
+      await tester.tap(find.text('Envoyer la demande'));
+      await tester.pumpAndSettle();
+
+      final sent = server.changes.single;
+      expect(
+        (sent['kind'], sent['session'], sent['reason']),
+        ('move', 'o2', 'Jury de soutenance'),
+      );
+      expect(sent['proposed'], {
+        'starts_at': DateTime(2026, 12, 16, 14).toUtc().toIso8601String(),
+        'room': 'r2', // l'actuelle n'est pas libre à cet horaire
+      });
+      // le détail montre la demande, et n'en propose pas une seconde
+      expect(find.textContaining('Demande envoyée'), findsOneWidget);
+      expect(find.text('Demander un changement'), findsNothing);
+      await tester.pumpAndSettle(const Duration(seconds: 6));
+      await press(tester, find.text('Demande : déplacer'));
+      expect(find.text('En attente d’accord'), findsOneWidget);
+      expect(
+        find.textContaining('Mer. 16 déc. à 14:00 · B104'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await press(tester, find.text('Retirer la demande'));
+      await tester.tap(find.text('Retirer'));
+      await tester.pumpAndSettle();
+      expect(find.text('En cours (0)'), findsOneWidget);
+      expect(find.text('Terminées (1)'), findsOneWidget);
+    });
+  }
+
+  testWidgets('demande : garder la salle actuelle ne la redemande pas', (
+    tester,
+  ) async {
+    final server = await start(tester);
+    await openForm(tester);
+    await press(tester, find.text('14:00 – 15:30 *'));
+    expect(find.text('A201 (60 places), actuelle'), findsWidgets);
+    await writeReason(tester, 'Réunion');
+    await tester.tap(find.text('Envoyer la demande'));
+    await tester.pumpAndSettle();
+    expect((server.changes.single['proposed'] as Map).keys, ['starts_at']);
+    await tester.pumpAndSettle(const Duration(seconds: 6));
+    await press(tester, find.text('Demande : déplacer'));
+    expect(find.text('Jeu. 17 déc. à 14:00 · A201'), findsOneWidget);
+  });
+
+  testWidgets('demande : changer de quinzaine oublie l’horaire choisi', (
+    tester,
+  ) async {
+    await start(tester);
+    await openForm(tester);
+    await press(tester, find.text('14:00 – 15:30'));
+    await writeReason(tester, 'Réunion');
+    expect(canSend(tester), isTrue);
+    await press(tester, find.byTooltip('Deux semaines après'));
+    expect(
+      find.text('Aucun horaire libre sur ces deux semaines.'),
+      findsOneWidget,
+    );
+    expect(canSend(tester), isFalse);
+  });
+
+  testWidgets('demande : annuler un cours prévient des heures perdues', (
+    tester,
+  ) async {
+    final server = await start(tester);
+    await openForm(tester);
+    await press(tester, find.text('Annuler le cours'));
+    expect(find.textContaining('heures seront perdues'), findsOneWidget);
+    await writeReason(tester, 'Mission');
+    await tester.tap(find.text('Envoyer la demande'));
+    await tester.pumpAndSettle();
+    expect(server.changes.single['kind'], 'cancel');
+    expect(server.changes.single['proposed'], isEmpty);
+  });
+
+  testWidgets('demande : un cours annulé se rattrape', (tester) async {
+    final server = await start(
+      tester,
+      now: DateTime(2026, 12, 14, 7),
+      extra: [
+        {'day': DateTime(2026, 12, 14, 16), 'status': 'cancelled'},
+      ],
+    );
+    await tester.tap(find.text('Planning').last);
+    await tester.pumpAndSettle();
+    await press(tester, find.text('Annulé').last);
+    await press(tester, find.text('Demander un rattrapage'));
+    expect(find.text('Que voulez-vous faire ?'), findsNothing); // un seul choix
+    await press(tester, find.text('14:00 – 15:30'));
+    await writeReason(tester, 'Cours annulé');
+    await tester.tap(find.text('Envoyer la demande'));
+    await tester.pumpAndSettle();
+    expect(server.changes.single['kind'], 'makeup');
+    final p = server.changes.single['proposed'] as Map;
+    expect((p['teacher'], p['room']), ('t1', 'r2'));
+    expect(p['ends_at'], isNotNull);
+  });
+
+  testWidgets('demande : sans réseau, aucune fausse confirmation', (
+    tester,
+  ) async {
+    final server = await start(tester);
+    await openForm(tester);
+    await press(tester, find.text('Annuler le cours'));
+    await writeReason(tester, 'Mission');
+    server.offline = true;
+    await tester.tap(find.text('Envoyer la demande'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Demande non envoyée'), findsOneWidget);
+    expect(find.text('Mission'), findsOneWidget); // la saisie est gardée
+    expect(canSend(tester), isTrue);
+    expect(server.changes, isEmpty);
+  });
+
+  testWidgets('demande : refus motivé, visible depuis le planning', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      setup: (s) => s.changes.add(
+        s.change({
+          'kind': 'cancel',
+          'session': 'o2',
+          'reason': 'Convenance',
+          'proposed': {},
+        }, stage: 'rejected'),
+      ),
+    );
+    await tester.tap(find.text('Planning').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mes demandes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Terminées (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Motif du refus : Examen proche'), findsOneWidget);
+    expect(find.text('Retirer la demande'), findsNothing);
+  });
+
+  testWidgets('demande : rien pour un cours commencé', (tester) async {
+    await start(tester); // 8 h 10 : le cours de 8 h est en cours
+    await press(tester, find.text('Analyse Mathématique I'));
+    expect(find.text('Demander un changement'), findsNothing);
+  });
+
+  testWidgets('demande : invisible pour un compte sans droit', (tester) async {
+    await start(tester, setup: (s) => s.canAsk = false);
+    await tester.tap(find.text('Planning').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Mes demandes'), findsNothing);
   });
 }
