@@ -539,7 +539,7 @@ export function Stepper({
                 <Link href={s.href} className={cn(cls, "hover:bg-brand-50")}>
                   {content}
                 </Link>
-              ) : onStep ? (
+              ) : onStep && i < current ? (
                 <button type="button" onClick={() => onStep(i)} className={cn(cls, "cursor-pointer hover:bg-brand-50")}>
                   {content}
                 </button>

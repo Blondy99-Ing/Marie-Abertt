@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, ChevronRight, DoorOpen, Layers, MapPin, Plus, Save, Trash2, Users } from "lucide-react";
+import { Building2, ChevronRight, DoorOpen, FileSpreadsheet, Layers, MapPin, Plus, Save, Trash2, Users } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Badge, Button, ButtonLink, Callout, Card, CardHeader, EmptyState, Field, Kpi, Modal, PageHeader, Select, inputClass } from "@/components/ui";
@@ -109,7 +109,7 @@ export function LiveInfrastructures() {
   return (
     <div className="mx-auto max-w-[1400px] space-y-5">
       <PageHeader icon={Building2} title="Infrastructures" subtitle="Sites, bâtiments, étages et salles : les lieux où le calcul peut placer les cours."
-        actions={manage && (<div className="flex flex-wrap gap-2"><ButtonLink href="/configuration/infrastructures/salles-en-lot/" icon={Layers}>Salles en lot</ButtonLink><ButtonLink href="/configuration/infrastructures/salle/" variant="primary" icon={Plus}>Nouvelle salle</ButtonLink></div>)} />
+        actions={manage && (<div className="flex flex-wrap gap-2">{can(me, "imports.manage") && <ButtonLink href="/configuration/infrastructures/import/" icon={FileSpreadsheet}>Importer depuis Excel</ButtonLink>}<ButtonLink href="/configuration/infrastructures/salles-en-lot/" icon={Layers}>Salles en lot</ButtonLink><ButtonLink href="/configuration/infrastructures/salle/" variant="primary" icon={Plus}>Nouvelle salle</ButtonLink></div>)} />
       {i.error && <Failure error={i.error} retry={i.reload} />}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi icon={MapPin} tone="blue" value={String(i.sites.length)} label="Sites" />

@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, CircleAlert, Clock, Plus, Save, Search, Smartphone, Trash2, UserPlus, Users } from "lucide-react";
+import { CalendarClock, CircleAlert, Clock, FileSpreadsheet, Plus, Save, Search, Smartphone, Trash2, UserPlus, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Badge, Button, ButtonLink, Callout, Card, CardHeader, Checkbox, EmptyState, Field, Kpi, Modal, PageHeader, Select, Tabs, inputClass, type Tone } from "@/components/ui";
@@ -11,7 +11,7 @@ import { showToast } from "@/lib/store";
 import { hours, today } from "@/lib/time";
 import { useAction, useApi } from "@/lib/use-api";
 import { Failure, Loading } from "./common";
-import { covered, useCalendarShape, loadByTeacher, teacherName, useReference, weeksOf, type Assignment, type Availability, type Demand, type Preference, type Shape, type Teacher, type Workload } from "./resources";
+import { covered, useCalendarShape, loadByTeacher, periodAt, teacherName, useReference, weeksOf, type Assignment, type Availability, type Demand, type Preference, type Shape, type Teacher, type Workload } from "./resources";
 
 import { InviteDialog, pending, type Invitation } from "./utilisateurs";
 
@@ -36,8 +36,9 @@ export function LiveEnseignants() {
   const [picked, setPicked] = useState<string | null>(() => (typeof window === "undefined" ? null : window.sessionStorage.getItem(OPEN)));
   useEffect(() => window.sessionStorage.removeItem(OPEN), []);
   const manage = can(me, "resources.manage");
-  const assigned = useMemo(() => loadByTeacher(ref.assignments.data ?? []), [ref.assignments.data]);
-  const period = ref.periods.data?.[0];
+  const [periodId, setPeriodId] = useState("");
+  const period = ref.periods.data?.find((p) => p.id === periodId) ?? periodAt(ref.periods.data ?? undefined, today(me?.timezone ?? "Africa/Douala"));
+  const assigned = useMemo(() => loadByTeacher(ref.assignments.data ?? [], ref.demands.data ?? [], period), [ref.assignments.data, ref.demands.data, period]);
   const weeks = weeksOf(period);
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -67,11 +68,14 @@ export function LiveEnseignants() {
         title="Enseignants"
         subtitle="Identité, charge et disponibilités : ce que le calcul des emplois du temps utilise."
         actions={
-          manage && (
-            <ButtonLink href="/ressources/enseignants/nouveau/" variant="primary" icon={UserPlus}>
-              Ajouter un enseignant
-            </ButtonLink>
-          )
+          <div className="flex flex-wrap gap-2">
+            {can(me, "imports.manage") && <ButtonLink href="/ressources/enseignants/import/" icon={FileSpreadsheet}>Importer depuis Excel</ButtonLink>}
+            {manage && (
+              <ButtonLink href="/ressources/enseignants/nouveau/" variant="primary" icon={UserPlus}>
+                Ajouter un enseignant
+              </ButtonLink>
+            )}
+          </div>
         }
       />
       {ref.error && <Failure error={ref.error} retry={reload} />}
@@ -89,6 +93,11 @@ export function LiveEnseignants() {
               <Search aria-hidden className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
               <input className={cn(inputClass, "pl-9")} placeholder="Nom ou courriel" value={query} onChange={(e) => setQuery(e.target.value)} />
             </label>
+            {(ref.periods.data?.length ?? 0) > 1 && (
+              <Field label="Charge sur" htmlFor="tp" className="w-60">
+                <Select id="tp" value={period?.id ?? ""} onChange={(e) => setPeriodId(e.target.value)}>{ref.periods.data!.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
+              </Field>
+            )}
             <Field label="Statut" htmlFor="ts" className="w-40">
               <Select id="ts" value={status} onChange={(e) => setStatus(e.target.value)}>
                 <option value="">Tous</option>

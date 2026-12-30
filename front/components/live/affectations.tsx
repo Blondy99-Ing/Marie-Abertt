@@ -7,10 +7,10 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { can, useSession } from "@/lib/session";
 import { showToast } from "@/lib/store";
-import { hours } from "@/lib/time";
+import { hours, today } from "@/lib/time";
 import { useAction, useApi } from "@/lib/use-api";
 import { Failure, Loading } from "./common";
-import { loadByTeacher, teacherName, useReference, weeksOf, type Assignment, type Demand, type Workload } from "./resources";
+import { loadByTeacher, periodAt, teacherName, useReference, weeksOf, type Assignment, type Demand, type Workload } from "./resources";
 
 const DSTATUS: Record<Demand["status"], string> = { pending: "À préparer", ready: "Prêt", blocked: "Bloqué", completed: "Terminé" };
 
@@ -24,10 +24,10 @@ export function LiveAffectations() {
   const [modality, setModality] = useState("");
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
-  const period = ref.periods.data?.find((p) => p.id === periodId) ?? ref.periods.data?.[0];
+  const period = ref.periods.data?.find((p) => p.id === periodId) ?? periodAt(ref.periods.data ?? undefined, today(me?.timezone ?? "Africa/Douala"));
   const weeks = weeksOf(period);
   const live = useMemo(() => (ref.assignments.data ?? []).filter((a) => a.status !== "replaced"), [ref.assignments.data]);
-  const load = useMemo(() => loadByTeacher(live), [live]);
+  const load = useMemo(() => loadByTeacher(live, ref.demands.data ?? [], period), [live, ref.demands.data, period]);
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (ref.demands.data ?? [])
@@ -39,7 +39,7 @@ export function LiveAffectations() {
         const lead = mine.filter((a) => a.role === "lead").reduce((s, a) => s + a.assigned_minutes, 0);
         return { d, c, mine, need, lead, missing: mine.length === 0 };
       })
-      .filter((r) => (!modality || r.d.modality === modality) && (!onlyMissing || r.missing) && (!q || `${r.c?.code} ${r.c?.name}`.toLowerCase().includes(q)))
+      .filter((r) => (!modality || r.d.modality === modality) && (!onlyMissing || r.missing) && (!q || `${r.c?.code} ${r.c?.name} ${r.d.groups.map((g) => { const x = ref.by.group.get(g); return `${x?.code} ${x?.label}`; }).join(" ")}`.toLowerCase().includes(q)))
       .sort((a, b) => Number(b.missing) - Number(a.missing) || (a.c?.code ?? "").localeCompare(b.c?.code ?? "") || (ref.by.modality.get(a.d.modality)?.code ?? "").localeCompare(ref.by.modality.get(b.d.modality)?.code ?? ""));
   }, [ref.demands.data, ref.by, live, period, query, modality, onlyMissing]);
   const inPeriod = (ref.demands.data ?? []).filter((d) => !period || d.planning_period === period.id);
@@ -71,7 +71,7 @@ export function LiveAffectations() {
         <Card className="min-w-0">
           <div className="flex flex-wrap items-end gap-3 border-b border-line px-5 py-4">
             {(ref.periods.data?.length ?? 0) > 1 && (
-              <Field label="Période" htmlFor="ap" className="w-48">
+              <Field label="Période" htmlFor="ap" className="w-60">
                 <Select id="ap" value={period?.id ?? ""} onChange={(e) => (setPeriodId(e.target.value), setPicked(null))}>
                   {(ref.periods.data ?? []).map((p) => (
                     <option key={p.id} value={p.id}>
@@ -82,9 +82,9 @@ export function LiveAffectations() {
               </Field>
             )}
             <label className="relative min-w-0 flex-1">
-              <span className="sr-only">Rechercher une matière</span>
+              <span className="sr-only">Rechercher une matière ou un groupe</span>
               <Search aria-hidden className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              <input className={cn(inputClass, "pl-9")} placeholder="Matière" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <input className={cn(inputClass, "pl-9")} placeholder="Matière ou groupe" value={query} onChange={(e) => setQuery(e.target.value)} />
             </label>
             <Field label="Modalité" htmlFor="am" className="w-36">
               <Select id="am" value={modality} onChange={(e) => setModality(e.target.value)}>

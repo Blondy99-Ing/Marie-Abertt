@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, CalendarRange, Info, Plus, Save, Users } from "lucide-react";
+import { ArrowRight, CalendarRange, Info, Plus, RefreshCw, Save, Users, X } from "lucide-react";
 import { useState } from "react";
 import { ActionBar, Badge, Button, ButtonLink, Callout, Card, CardHeader, Checkbox, EmptyState, Field, Modal, PageHeader, Select, inputClass } from "@/components/ui";
 import { PlanStepper } from "@/components/screens/steppers";
@@ -10,6 +10,7 @@ import { showToast } from "@/lib/store";
 import { addDays, longDate, today } from "@/lib/time";
 import { useAction, useApi, useCampaign, type Campaign } from "@/lib/use-api";
 import { CampaignBar, Failure, Loading } from "./common";
+import { periodAt } from "./resources";
 
 interface Period {
   id: string;
@@ -93,6 +94,20 @@ function Details({ campaign, period, cohorts, manage, onSaved }: { campaign: Cam
   const started = period.starts_on <= now;
   const min = started ? addDays(now, 1) : period.starts_on;
   const error = eff && (eff < min || eff > period.ends_on) ? `Choisissez une date entre le ${longDate(min)} et le ${longDate(period.ends_on)}.` : "";
+  const [more, setMore] = useState("");
+  const others = cohorts.filter((x) => !scopes.data?.some((s) => s.cohort === x.id));
+  // le périmètre et les groupes figés restent toujours d'accord
+  const change = (step: () => Promise<unknown>, done: string) =>
+    groups.run(async () => {
+      await step();
+      try {
+        await api(`campaigns/${campaign.id}/freeze`, "POST", {});
+        showToast(done);
+      } finally {
+        setMore("");
+        scopes.reload();
+      }
+    });
   const name = (s: Scope) => cohorts.find((x) => x.id === s.cohort)?.label ?? (s.program ? "Programme" : s.node ? "Unité" : "Groupe");
   return (
     <div className="grid gap-5 lg:grid-cols-2">
@@ -126,7 +141,7 @@ function Details({ campaign, period, cohorts, manage, onSaved }: { campaign: Cam
         </div>
       </Card>
       <Card>
-        <CardHeader icon={Users} title="Périmètre" subtitle="Les groupes sont figés avant le calcul." />
+        <CardHeader icon={Users} title="Périmètre" subtitle="Les promotions dont cette campagne calcule l'emploi du temps." />
         <div className="space-y-4 p-5">
           {scopes.error && <Failure error={scopes.error} retry={scopes.reload} />}
           {scopes.loading && !scopes.data ? (
@@ -138,24 +153,37 @@ function Details({ campaign, period, cohorts, manage, onSaved }: { campaign: Cam
                   <Badge tone={s.scope_mode === "exclude" ? "red" : "blue"}>
                     {s.scope_mode === "exclude" ? "Sauf " : ""}
                     {name(s)}
+                    {manage && scopes.data!.length > 1 && (
+                      <button type="button" aria-label={`Retirer ${name(s)}`} disabled={groups.busy} className="-my-1 -mr-1.5 ml-1 inline-flex size-6 cursor-pointer items-center justify-center rounded-full hover:bg-black/10" onClick={() => change(() => api(`campaign-scopes/${s.id}`, "DELETE"), `${name(s)} retirée de la campagne.`)}>
+                        <X aria-hidden className="size-3.5" />
+                      </button>
+                    )}
                   </Badge>
                 </li>
               ))}
               {scopes.data?.length === 0 && <li className="text-sm text-muted">Aucun périmètre.</li>}
             </ul>
           )}
+          {manage && others.length > 0 && (
+            <div className="flex flex-wrap items-end gap-2">
+              <Field label="Ajouter une promotion" htmlFor="more" className="min-w-52 flex-1">
+                <Select id="more" value={more} onChange={(e) => setMore(e.target.value)}>
+                  <option value="">Choisir…</option>
+                  {others.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                </Select>
+              </Field>
+              <Button variant="soft" icon={Plus} disabled={groups.busy || !more} onClick={() => change(() => api("campaign-scopes", "POST", { campaign: campaign.id, cohort: more }), "Promotion ajoutée à la campagne.")}>
+                Ajouter
+              </Button>
+            </div>
+          )}
           {manage && (
-            <Button
-              disabled={groups.busy || !scopes.data?.length}
-              onClick={() =>
-                groups.run(async () => {
-                  const r = await api<{ groups: number }>(`campaigns/${campaign.id}/freeze`, "POST", {});
-                  showToast(`${r.groups} groupes figés.`);
-                })
-              }
-            >
-              Figer les groupes
-            </Button>
+            <div>
+              <Button size="sm" icon={RefreshCw} disabled={groups.busy || !scopes.data?.length} onClick={() => change(async () => undefined, "Groupes actualisés.")}>
+                Actualiser les groupes
+              </Button>
+              <p className="mt-1.5 text-[13px] text-muted">À utiliser si vous avez ajouté ou retiré des groupes dans une promotion.</p>
+            </div>
           )}
         </div>
       </Card>
@@ -164,13 +192,23 @@ function Details({ campaign, period, cohorts, manage, onSaved }: { campaign: Cam
 }
 
 function Create({ periods, cohorts, onClose, onDone }: { periods: Period[]; cohorts: Cohort[]; onClose: () => void; onDone: (id: string) => void }) {
-  const nodes = useApi<Array<{ id: string; name: string }>>("nodes", true);
-  const [name, setName] = useState("");
-  const [period, setPeriod] = useState(periods[0]?.id ?? "");
+  const { me } = useSession();
+  const now = today(me!.timezone);
+  const nodes = useApi<Array<{ id: string; name: string; is_root: boolean }>>("nodes", true);
+  const [typed, setName] = useState<string | null>(null);
+  const [period, setPeriod] = useState(() => periodAt(periods, now)?.id ?? "");
+  const chosen = periods.find((p) => p.id === period);
+  const name = typed ?? (chosen ? `Emplois du temps, ${chosen.name}` : "");
+  // période commencée : le calcul ne peut partir que d'un jour à venir
+  const started = Boolean(chosen && chosen.starts_on <= now);
+  const over = Boolean(chosen && chosen.ends_on <= now);
+  const min = addDays(now, 1);
+  const [eff, setEff] = useState(min);
+  const badDate = Boolean(chosen && started && !over && (!eff || eff < min || eff > chosen.ends_on));
   const [node, setNode] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const act = useAction();
-  const owner = node || nodes.data?.[0]?.id || "";
+  const owner = node || nodes.data?.find((n) => n.is_root)?.id || nodes.data?.[0]?.id || "";
   return (
     <Modal
       open
@@ -181,10 +219,10 @@ function Create({ periods, cohorts, onClose, onDone }: { periods: Period[]; coho
           <Button onClick={onClose}>Annuler</Button>
           <Button
             variant="primary"
-            disabled={act.busy || !name.trim() || !period || !owner || picked.length === 0}
+            disabled={act.busy || !name.trim() || over || badDate || !period || !owner || picked.length === 0}
             onClick={() =>
               act.run(async () => {
-                const c = await api<{ id: string }>("campaigns", "POST", { name: name.trim(), kind: "custom", period, owner_node: owner });
+                const c = await api<{ id: string }>("campaigns", "POST", { name: name.trim(), kind: "custom", period, owner_node: owner, effective_from: started ? eff : null });
                 for (const cohort of picked) await api("campaign-scopes", "POST", { campaign: c.id, cohort });
                 await api(`campaigns/${c.id}/freeze`, "POST", {});
                 showToast("Campagne créée.");
@@ -210,6 +248,12 @@ function Create({ periods, cohorts, onClose, onDone }: { periods: Period[]; coho
             ))}
           </Select>
         </Field>
+        {over && <Callout tone="orange" icon={Info} title="Cette période est terminée">Choisissez une période en cours ou à venir.</Callout>}
+        {started && !over && (
+          <Field label="Date d'effet" htmlFor="ce" required hint="La période a commencé : rien n'est planifié avant cette date." error={badDate ? `Choisissez une date entre le ${longDate(min)} et le ${longDate(chosen!.ends_on)}.` : ""}>
+            <input id="ce" type="date" className={inputClass} min={min} max={chosen!.ends_on} value={eff} onChange={(e) => setEff(e.target.value)} />
+          </Field>
+        )}
         <Field label="Unité responsable" htmlFor="cu" required>
           <Select id="cu" value={owner} onChange={(e) => setNode(e.target.value)}>
             {(nodes.data ?? []).map((n) => (

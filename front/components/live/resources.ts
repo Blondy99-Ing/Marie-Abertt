@@ -102,11 +102,18 @@ export function covered(rows: Availability[], weekday: number, start: string, en
   return rows.some((r) => r.effect === "available" && r.weekday === weekday && hm(r.time_start) <= start && hm(r.time_end) >= end);
 }
 
-/** Minutes affectées (hors remplacées), par enseignant. */
-export function loadByTeacher(assignments: Assignment[]) {
+/** Minutes affectées (hors remplacées) sur une période, par enseignant. */
+export function loadByTeacher(assignments: Assignment[], demands: Demand[], period: Period | undefined) {
   const m = new Map<string, number>();
-  for (const a of assignments) if (a.status !== "replaced") m.set(a.teacher, (m.get(a.teacher) ?? 0) + a.assigned_minutes);
+  const inside = new Set(demands.filter((d) => !period || d.planning_period === period.id).map((d) => d.id));
+  for (const a of assignments) if (a.status !== "replaced" && inside.has(a.demand)) m.set(a.teacher, (m.get(a.teacher) ?? 0) + a.assigned_minutes);
   return m;
+}
+
+/** Période en cours, sinon la prochaine, sinon la dernière. */
+export function periodAt<P extends { starts_on: string; ends_on: string }>(periods: P[] | undefined, now: string) {
+  const ps = [...(periods ?? [])].sort((a, b) => a.starts_on.localeCompare(b.starts_on));
+  return ps.find((p) => p.ends_on >= now) ?? ps.at(-1);
 }
 
 /** Semaines d'une période (au moins une). */

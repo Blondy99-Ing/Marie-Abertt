@@ -1,8 +1,9 @@
 "use client";
 
-import { BookMarked, GraduationCap, Layers, Plus, Save, Send, Split, Trash2, Users } from "lucide-react";
+import { BookMarked, GraduationCap, Layers, Plus, Save, Send, Sparkles, Split, Trash2, Users } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { Badge, Button, Card, CardHeader, Checkbox, EmptyState, Field, Kpi, Modal, PageHeader, Select, Tabs, inputClass } from "@/components/ui";
+import { Badge, Button, ButtonLink, Callout, Card, CardHeader, Checkbox, EmptyState, Field, Kpi, Modal, PageHeader, Select, Tabs, inputClass } from "@/components/ui";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { can, useSession } from "@/lib/session";
@@ -10,6 +11,7 @@ import { showToast } from "@/lib/store";
 import { useAction, useApi } from "@/lib/use-api";
 import { Failure, Loading } from "./common";
 import { Cursus } from "./cursus";
+import { KEEP } from "./formation";
 import { RefTable } from "./referentiel";
 
 interface Year { id: string; code?: string; label?: string; name?: string; starts_on?: string }
@@ -50,7 +52,8 @@ export function LivePedagogie() {
   const students = p.groups.reduce((s, g) => s + g.size_estimate, 0);
   return (
     <div className="mx-auto max-w-[1400px] space-y-5">
-      <PageHeader icon={GraduationCap} title="Organisation pédagogique" subtitle="Promotions, groupes et groupes de cours : qui suit quel cours, et avec qui." />
+      <PageHeader icon={GraduationCap} title="Organisation pédagogique" subtitle="Promotions, groupes et groupes de cours : qui suit quel cours, et avec qui."
+        actions={manage && <ButtonLink href="/configuration/pedagogie/nouvelle-formation/" variant="primary" icon={Sparkles}>Nouvelle formation</ButtonLink>} />
       {p.error && <Failure error={p.error} retry={p.reload} />}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi icon={GraduationCap} tone="blue" value={String(p.cohorts.length)} label="Promotions" />
@@ -102,6 +105,10 @@ function Promotions({ p, manage }: { p: P; manage: boolean }) {
 
 function CohortPanel({ c, p, manage }: { c: Cohort; p: P; manage: boolean }) {
   const act = useAction();
+  const router = useRouter();
+  const version = p.versions.find((v) => v.id === c.program_version);
+  const program = p.programs.find((x) => x.id === version?.program);
+  const unfinished = version?.status === "draft";
   const gs = p.groups.filter((g) => g.cohort === c.id).sort((a, b) => a.code.localeCompare(b.code));
   const [size, setSize] = useState(String(c.estimated_size));
   const [daily, setDaily] = useState(String(c.max_daily_minutes / 60));
@@ -114,6 +121,12 @@ function CohortPanel({ c, p, manage }: { c: Cohort; p: P; manage: boolean }) {
     <Card>
       <CardHeader icon={GraduationCap} title={c.label} subtitle={`${c.code} · ${p.levels.find((l) => l.id === c.level)?.label ?? ""} · ${yearName(p.years.find((y) => y.id === c.academic_year))}`} />
       <div className="space-y-5 p-5">
+        {manage && unfinished && (
+          <Callout tone="blue" title="Programme inachevé">
+            <p>Il manque peut-être un semestre. Une fois complet, il est publié.</p>
+            <Button size="sm" icon={Sparkles} className="mt-2" onClick={() => { window.sessionStorage.setItem(KEEP, JSON.stringify({ name: program?.name ?? "", level: c.level, year: c.academic_year })); router.push("/configuration/pedagogie/nouvelle-formation/"); }}>Compléter les matières</Button>
+          </Callout>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Effectif estimé" htmlFor="cs"><input id="cs" type="number" min={0} className={inputClass} value={size} onChange={(e) => setSize(e.target.value)} disabled={!manage} /></Field>
           <Field label="Heures de cours par jour (max.)" htmlFor="cd" hint="Le calcul ne dépasse pas ce plafond."><input id="cd" type="number" min={1} max={24} step={0.5} className={inputClass} value={daily} onChange={(e) => setDaily(e.target.value)} disabled={!manage} /></Field>

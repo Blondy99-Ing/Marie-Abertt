@@ -91,7 +91,7 @@ export function LivePropositions() {
           ))}
         </div>
       )}
-      {cur && period && <Editor key={cur.id} version={cur} period={period} onChanged={() => (setPicked(cur.id), versions.reload())} onFork={(id) => (setPicked(id), versions.reload())} />}
+      {cur && period && <Editor key={cur.id} campaign={c.campaign!.id} version={cur} period={period} onChanged={() => (setPicked(cur.id), versions.reload())} onFork={(id) => (setPicked(id), versions.reload())} />}
       <ActionBar
         left={
           <ButtonLink href="/planification/diagnostic/" icon={ArrowLeft}>
@@ -108,7 +108,7 @@ export function LivePropositions() {
   );
 }
 
-function Editor({ version, period, onChanged, onFork }: { version: Version; period: Period; onChanged: () => void; onFork: (id: string) => void }) {
+function Editor({ campaign, version, period, onChanged, onFork }: { campaign: string; version: Version; period: Period; onChanged: () => void; onFork: (id: string) => void }) {
   const { me } = useSession();
   const tz = me!.timezone;
   const now = today(tz);
@@ -117,7 +117,10 @@ function Editor({ version, period, onChanged, onFork }: { version: Version; peri
   const [group, setGroup] = useState("");
   const [sel, setSel] = useState<Occurrence | null>(null);
   const [exporting, setExporting] = useState(false);
-  const groups = useApi<Group[]>("atomic-groups", true);
+  const every = useApi<Group[]>("atomic-groups", true);
+  const frozen = useApi<{ groups: string[] }>(`campaigns/${campaign}/freeze`);
+  // seuls les groupes de la campagne ont des séances dans ses versions
+  const groups = { data: every.data && (frozen.data || frozen.error) ? (frozen.data?.groups.length ? every.data.filter((g) => frozen.data!.groups.includes(g.id)) : every.data) : null };
   const cohorts = useApi<Cohort[]>("cohorts", true);
   const levels = useApi<Level[]>("levels", true);
   const gid = group || groups.data?.[0]?.id || "";

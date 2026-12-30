@@ -62,12 +62,14 @@ function Setup() {
   const roles = new Set([...members.data!.filter((m) => m.status === "active").flatMap((m) => m.roles.map((r) => r.role)), ...pending(invitations.data, now).map((i) => i.role)]);
   const approvers = ["responsable", "direction"].filter((r) => roles.has(r)).length;
   const published = plans.data!.some((v) => v.state === "published");
+  // rien encore : l'assistant crée la formation, sa promotion et ses besoins d'un coup
+  const training = versions.data!.length || groups.data!.length ? "/configuration/pedagogie/" : "/configuration/pedagogie/nouvelle-formation/";
   const steps = [
     { title: "Organisation", text: "Départements, filières ou unités.", done: nodes.data!.some((n) => !n.is_root), info: count(nodes.data!.filter((n) => !n.is_root).length, "unité"), href: "/configuration/organisation/" },
     { title: "Bâtiments et salles", text: "Capacité et type de chaque salle.", done: rooms.data!.length > 0, info: count(rooms.data!.length, "salle"), href: "/configuration/infrastructures/" },
     { title: "Horaires, jours fériés et vacances", text: "Créneaux de cours et périodes sans cours.", done: exceptions.data!.length > 0, info: exceptions.data!.length ? count(exceptions.data!.length, "période sans cours", "périodes sans cours") : "aucun jour férié saisi", href: "/configuration/regles/" },
-    { title: "Formations et matières", text: "Cursus publié, avec les heures de chaque matière.", done: versions.data!.some((v) => v.status === "published"), info: count(versions.data!.filter((v) => v.status === "published").length, "cursus publié", "cursus publiés"), href: "/configuration/pedagogie/" },
-    { title: "Promotions et groupes", text: "Puis ouverture du semestre, qui crée les besoins.", done: groups.data!.length > 0 && demands.data!.length > 0, info: `${count(groups.data!.length, "groupe")}, ${count(demands.data!.length, "besoin")}`, href: "/configuration/pedagogie/" },
+    { title: "Formations et matières", text: "Cursus publié, avec les heures de chaque matière.", done: versions.data!.some((v) => v.status === "published"), info: count(versions.data!.filter((v) => v.status === "published").length, "cursus publié", "cursus publiés"), href: training },
+    { title: "Promotions et groupes", text: "Puis ouverture du semestre, qui crée les besoins.", done: groups.data!.length > 0 && demands.data!.length > 0, info: `${count(groups.data!.length, "groupe")}, ${count(demands.data!.length, "besoin")}`, href: training },
     { title: "Enseignants", text: "Identité, charge maximale et disponibilités.", done: staffed.length > 0 && free === staffed.length, info: staffed.length ? `${free} sur ${staffed.length} avec disponibilités` : "aucun enseignant", href: "/ressources/enseignants/" },
     { title: "Affectations", text: "Un enseignant pour chaque besoin.", done: demands.data!.length > 0 && taught === demands.data!.length, info: `${taught} sur ${demands.data!.length} besoins`, href: "/ressources/affectations/" },
     { title: "Accès de l'équipe", text: "Au moins un responsable pédagogique et une direction, pour approuver.", done: approvers === 2, info: `${approvers} sur 2 approbateurs`, href: "/configuration/utilisateurs/" },
