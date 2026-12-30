@@ -2,6 +2,8 @@
 
 Trois vues, ouvertes selon les droits et non selon le nom du rôle : `direction`, `planning`, `unit`.
 Tout porte sur une période de planification ; une personne limitée à une unité ne voit que ce qui la concerne."""
+import json
+
 from django.utils import timezone
 from rest_framework.response import Response
 
@@ -15,6 +17,7 @@ from .perms import rows
 from .planning import cursor
 from .timetable import uuid_of
 
+KINDS = {"move": "Déplacer", "cancel": "Annuler", "replace": "Changer de salle", "makeup": "Rattraper", "add": "Ajouter"}
 LIMIT = 100  # lignes montrées ; le nombre affiché reste exact
 
 # besoins suivis par une promotion des unités autorisées (toutes si %(nodes)s est nul)
@@ -105,15 +108,24 @@ def planning(p: dict) -> dict:
     def why(r):
         return "besoin pas encore prêt" if r["status"] != "ready" else "affectation à confirmer" if r["proposed"] else f"{hours(r['need'] - r['taught'])} sans enseignant" if r["taught"] else "aucun enseignant"
 
-    idle = rows("""SELECT concat_ws(' ', t.title, t.last_name, t.first_name) AS name FROM teachers t WHERE t.status <> 'inactive'
-        AND NOT EXISTS (SELECT 1 FROM teacher_availability a WHERE a.teacher_id = t.id AND a.effect = 'available') ORDER BY t.last_name, t.first_name""")
+    # toutes périodes : une demande en attente ne doit pas disparaître parce qu'on regarde un autre semestre
+    asked = rows(f"""SELECT q.request_kind AS kind, q.status, q.snapshot, q.created_at, w.version_no AS no, COALESCE(w.based_on_version_id = u.id, false) AS live FROM change_requests q LEFT JOIN session_identities s ON s.id = q.session_id
+        LEFT JOIN teaching_demands d ON d.id = q.demand_id
+        JOIN LATERAL (SELECT x.* FROM planning_campaigns x WHERE x.id = s.campaign_id OR (s.id IS NULL AND x.period_id = d.planning_period_id) ORDER BY x.created_at LIMIT 1) k ON true
+        LEFT JOIN timetable_versions w ON w.id = q.draft_version_id LEFT JOIN timetable_versions u ON u.campaign_id = k.id AND u.state = 'published'
+        WHERE q.status IN ('submitted', 'approved') AND {CAMPAIGN} ORDER BY q.status, q.created_at""", p)
+    for r in asked:
+        r["snapshot"] = json.loads(r["snapshot"]) if isinstance(r["snapshot"], str) else r["snapshot"]
+        r["ready"] = r["status"] == "approved" and not r["live"]
     campaigns = rows(f"SELECT k.id, k.name FROM planning_campaigns k WHERE k.period_id = %(period)s AND k.status <> 'closed' AND {CAMPAIGN} ORDER BY k.created_at DESC LIMIT 5", p)
     return {
         "ready": {"value": percent(len(found) - len(waiting), len(found)), "ready": len(found) - len(waiting), "total": len(found),
                   "items": listing(waiting, course, lambda r: f"{r['groups'] or 'sans groupe'} · {why(r)}")["items"]},
         "unplaced": {"value": float(sum(r["need"] - r["placed"] for r in short)), "need": float(sum(r["need"] for r in found)), "count": len(short), "outside": sum(not r["covered"] for r in short),
                      "items": listing(short, course, lambda r: f"{r['groups'] or 'sans groupe'} · {hours(r['need'] - r['placed'])} à placer{'' if r['covered'] else ' · dans aucune campagne'}")["items"]},
-        "no_availability": listing(idle, lambda r: r["name"], lambda r: "aucune disponibilité"),
+        "changes": {**listing(asked, lambda r: f"{r['snapshot'].get('course', 'Séance')} ({r['snapshot'].get('modality', '')})",
+                              lambda r: ("Remplacer l'enseignant" if r["snapshot"].get("proposed", {}).get("teacher") and r["kind"] == "replace" else KINDS[r["kind"]]) + " · " + ("attend l'accord du responsable" if r["status"] == "submitted" else "approuvée, à intégrer" if r["ready"] else f"dans la version {r['no']}, à publier")),
+                    "to_prepare": sum(r["ready"] for r in asked)},
         # le diagnostic complet est plus long : l'écran le demande campagne par campagne
         "campaigns": campaigns,
     }

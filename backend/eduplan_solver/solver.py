@@ -398,18 +398,20 @@ def hint_previous(inst: Instance, md: Model) -> None:
     """Amorce le recalcul avec la version de base par appariement besoin/durée.
 
     C'est l'équivalent d'un matching biparti très simple : chaque séance précédente est affectée
-    à une variable encore libre de même besoin et, prioritairement, de même durée. Une référence
+    à une variable encore libre de même besoin et, prioritairement, de même durée et même rythme,
+    dans l'ordre de la semaine : le modèle l'impose aux séances identiques, et une amorce qui le
+    contredit serait rejetée en bloc. Une référence
     devenue impossible reste un simple indice que CP-SAT peut ignorer.
     """
     available: dict[str, list[_Var]] = defaultdict(list)
     for v in md.vars:
         if not v.locked:
             available[v.demand].append(v)
-    for p in inst.previous:
+    for p in sorted(inst.previous, key=lambda x: (x.day, x.start)):
         choices = available.get(p.demand, [])
         if not choices:
             continue
-        i = next((i for i, v in enumerate(choices) if v.duration == p.duration), 0)
+        i = min(range(len(choices)), key=lambda i: (choices[i].duration != p.duration, choices[i].biweekly != (p.parity != "AB")))
         v = choices.pop(i)
         slot = md.cal.slot(p.day, p.start)
         if slot not in v.starts:
@@ -442,12 +444,25 @@ def solve(inst: Instance, profile: str = "equilibre", time_limit: float = 60, wo
     n = len(md.parities)
     total = sum(v.duration * (1 if v.biweekly else n) for v in md.vars)
 
-    # 1. volume placé, à partir de l'amorce agrégée
-    if zones_are_fixed(inst):
-        warm_start(inst, md, time_limit * 0.45, workers, seed)
+    # 1. volume placé. Une version de base encore valable et complète suffit : la retrouver d'emblée laisse
+    # le temps de calcul à la stabilité et au confort. Sinon, recherche à partir de l'amorce agrégée.
     md.m.maximize(md.placed_minutes())
-    s.parameters.max_time_in_seconds = max(1.0, time_limit * 0.75 - (time.perf_counter() - t0))
-    st = s.solve(md.m)
+    st = cp_model.UNKNOWN
+    if inst.previous:
+        hint_previous(inst, md)
+        s.parameters.fix_variables_to_their_hinted_value = True
+        s.parameters.max_time_in_seconds = max(1.0, time_limit * 0.2)
+        st = s.solve(md.m)
+        s.parameters.fix_variables_to_their_hinted_value = False
+        md.m.clear_hints()
+    kept = st in (cp_model.OPTIMAL, cp_model.FEASIBLE) and int(s.objective_value) == total
+    if kept:
+        st = cp_model.OPTIMAL  # tout est placé : la borne absolue est atteinte
+    else:
+        if zones_are_fixed(inst):
+            warm_start(inst, md, time_limit * 0.45, workers, seed)
+        s.parameters.max_time_in_seconds = max(1.0, time_limit * 0.75 - (time.perf_counter() - t0))
+        st = s.solve(md.m)
     if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None
     placed, first_status = int(s.objective_value), st
@@ -461,7 +476,7 @@ def solve(inst: Instance, profile: str = "equilibre", time_limit: float = 60, wo
     terms = md.soft_terms()
     md.m.add(md.placed_minutes() >= placed)
     md.m.clear_hints()
-    if inst.previous:
+    if inst.previous and not kept:
         hint_previous(inst, md)
     else:
         for i, val in hint.items():

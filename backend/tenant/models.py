@@ -1208,10 +1208,12 @@ class ChangeRequest(models.Model):
     demand = models.ForeignKey("TeachingDemand", models.DO_NOTHING, db_column='demand_id', related_name='+', null=True, blank=True)
     reason = models.TextField()
     proposed_changes = models.JSONField(default=dict)
-    status = models.CharField(max_length=12, default='draft', choices=[('draft', 'draft'), ('submitted', 'submitted'), ('approved', 'approved'), ('rejected', 'rejected'), ('applied', 'applied')])
+    status = models.CharField(max_length=12, default='draft', choices=[('draft', 'draft'), ('submitted', 'submitted'), ('approved', 'approved'), ('rejected', 'rejected'), ('applied', 'applied'), ('withdrawn', 'withdrawn')])
     requested_by = models.UUIDField()
     submitted_at = models.DateTimeField(null=True, blank=True)
     result_version = models.ForeignKey("TimetableVersion", models.DO_NOTHING, db_column='result_version_id', related_name='+', null=True, blank=True)
+    draft_version = models.ForeignKey("TimetableVersion", models.DO_NOTHING, db_column='draft_version_id', related_name='+', null=True, blank=True)
+    snapshot = models.JSONField(default=dict)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

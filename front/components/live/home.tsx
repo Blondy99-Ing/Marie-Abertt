@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, CalendarCheck, CalendarRange, Check, ClipboardList, ListChecks, ListTodo, Send, UserCheck, Users, type LucideIcon } from "lucide-react";
+import { ArrowRight, CalendarCheck, CalendarRange, Check, ClipboardList, Inbox, ListChecks, ListTodo, Send, UserCheck, Users, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Badge, ButtonLink, Callout, Card, CardHeader, IconTile, PageHeader } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -126,6 +126,7 @@ const SHORTCUTS: Record<"direction" | "unit", (Shortcut & { perm: string })[]> =
     { perm: "assignments.manage", href: "/ressources/affectations/", icon: ClipboardList, title: "Affectations", text: "Choisir l'enseignant de chaque cours." },
     { perm: "resources.read", href: "/ressources/enseignants/", icon: Users, title: "Enseignants", text: "Charge et disponibilités." },
     { perm: "timetable.read", href: "/exploitation/suivi/", icon: CalendarCheck, title: "Suivi des cours", text: "Confirmer les séances, déclarer une absence." },
+    { perm: "changes.request", href: "/exploitation/changements/", icon: Inbox, title: "Demandes de changement", text: "Déplacer, annuler ou rattraper un cours." },
     { perm: "operations.manage", href: "/exploitation/presences/", icon: UserCheck, title: "Présences", text: "Appels faits et étudiants absents." },
   ],
 };
@@ -155,14 +156,22 @@ function Staff() {
   const views = viewsOf(me);
   const [picked, setPicked] = useState<View | null>(null);
   const view = picked ?? views[0]?.id ?? null;
-  const queue = useApi<unknown[]>(can(me, "planning.approve") ? "approval-steps" : null);
-  const waiting = queue.data?.length ?? 0;
+  const queue = useApi<{ version: string | null }[]>(can(me, "planning.approve") ? "approval-steps" : null);
+  const waiting = queue.data?.filter((q) => q.version).length ?? 0;
+  const asked = (queue.data?.length ?? 0) - waiting;
   return (
     <>
       {waiting > 0 && (
         <Callout tone="blue" icon={Send} title={`${waiting} emploi${waiting > 1 ? "s" : ""} du temps attend${waiting > 1 ? "ent" : ""} votre décision`}>
           <ButtonLink href="/planification/publication/" size="sm" variant="primary" className="mt-1">
             Relire et décider
+          </ButtonLink>
+        </Callout>
+      )}
+      {asked > 0 && (
+        <Callout tone="blue" icon={Inbox} title={`${asked} demande${asked > 1 ? "s" : ""} de changement attend${asked > 1 ? "ent" : ""} votre décision`}>
+          <ButtonLink href="/exploitation/changements/" size="sm" variant="primary" className="mt-1">
+            Ouvrir les demandes
           </ButtonLink>
         </Callout>
       )}

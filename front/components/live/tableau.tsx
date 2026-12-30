@@ -2,7 +2,7 @@
 
 /* Accueil par profil : quatre chiffres au plus, chacun ouvre la liste à traiter. */
 
-import { ArrowRight, BookOpen, CalendarClock, CalendarX, ChevronRight, CircleCheck, ClipboardCheck, ClipboardList, Clock, DoorOpen, Gauge, Send, TriangleAlert, UserCheck, Users, type LucideIcon } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarClock, CalendarX, ChevronRight, CircleCheck, ClipboardCheck, ClipboardList, Clock, DoorOpen, Gauge, Inbox, Send, TriangleAlert, UserCheck, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, ButtonLink, Card, CardHeader, Field, IconTile, Modal, Select, Tabs } from "@/components/ui";
@@ -16,7 +16,7 @@ export type View = "direction" | "planning" | "unit";
 interface Row { title: string; detail: string; date: string | null }
 interface List { value: number; items: Row[] }
 interface Direction { published: boolean; done: { value: number | null; done: number; planned: number; unmarked: number; items: Row[] }; lost: List; attendance: { value: number | null; present: number; marked: number }; to_publish: List; cohorts: { label: string; done: number; planned: number; value: number | null }[] }
-interface Planning { ready: { value: number | null; ready: number; total: number; items: Row[] }; unplaced: { value: number; need: number; count: number; outside: number; items: Row[] }; no_availability: List; campaigns: { id: string; name: string }[] }
+interface Planning { ready: { value: number | null; ready: number; total: number; items: Row[] }; unplaced: { value: number; need: number; count: number; outside: number; items: Row[] }; changes: List & { to_prepare: number }; campaigns: { id: string; name: string }[] }
 interface Unit { missing: List; over: List & { teachers: number }; rooms: { value: number | null; rooms: number; unused: number; items: Row[] }; lost: List }
 interface Answer { view: View; period: { id: string; name: string; started: boolean } | null; periods: { id: string; name: string }[]; data: unknown }
 
@@ -133,8 +133,8 @@ function PlanningView({ d, show, period }: P & { d: Planning }) {
         onOpen={() => { follow(); show({ title: "Points bloquants", text: d.campaigns.length ? "Ils empêchent de calculer un emploi du temps complet." : "Créez une campagne pour cette période : son diagnostic s'affichera ici.", items: g?.rows ?? [], total: g?.rows.length ?? 0, empty: !d.campaigns.length ? "" : g ? "Rien ne bloque le calcul." : "Diagnostic en cours…", link: d.campaigns.length ? { href: "/planification/diagnostic/", label: "Ouvrir le diagnostic" } : { href: "/planification/campagne/", label: "Ouvrir les campagnes" } }); }} />
       <Metric icon={CalendarClock} tone={d.unplaced.value ? "orange" : "green"} value={d.unplaced.need ? hours(d.unplaced.value) : "–"} label="Heures non placées" note={!d.unplaced.need ? "aucun cours sur cette période" : <>sur {hours(d.unplaced.need)} à planifier{d.unplaced.outside > 0 && <span className="block font-semibold text-amber-700">{d.unplaced.outside} cours hors campagne</span>}</>}
         onOpen={() => { follow(); show({ title: "Heures non placées", text: d.unplaced.outside ? "Les cours qui ne sont dans aucune campagne ne seront jamais calculés : ajoutez leur promotion à une campagne." : "Absentes de l'emploi du temps publié ou, à défaut, de la version la plus avancée.", items: d.unplaced.items, total: d.unplaced.count, empty: "Toutes les heures sont placées.", link: d.unplaced.outside ? { href: "/planification/campagne/", label: "Ouvrir les campagnes" } : { href: "/planification/propositions/", label: "Ouvrir les propositions" } }); }} />
-      <Metric icon={Users} tone={d.no_availability.value ? "orange" : "green"} value={String(d.no_availability.value)} label="Enseignants sans disponibilités" note="toutes périodes"
-        onOpen={() => show({ title: "Enseignants sans disponibilités", text: "Sans disponibilités, leurs cours ne peuvent pas être placés correctement.", items: d.no_availability.items, total: d.no_availability.value, empty: "Tous les enseignants ont indiqué leurs disponibilités.", link: { href: "/ressources/enseignants/", label: "Ouvrir les enseignants" } })} />
+      <Metric icon={Inbox} tone={d.changes.to_prepare ? "orange" : d.changes.value ? "blue" : "green"} value={String(d.changes.value)} label="Demandes de changement" note={d.changes.to_prepare ? `${d.changes.to_prepare} à intégrer` : d.changes.value ? "en cours" : "rien en attente"}
+        onOpen={() => show({ title: "Demandes de changement", text: "Toutes périodes confondues.", items: d.changes.items, total: d.changes.value, empty: "Aucune demande en cours.", link: { href: "/exploitation/changements/", label: "Ouvrir les demandes" } })} />
     </Grid>
   );
 }

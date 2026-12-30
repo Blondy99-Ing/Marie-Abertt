@@ -847,10 +847,12 @@ CREATE TABLE change_requests (
   demand_id uuid,
   reason text NOT NULL,
   proposed_changes jsonb NOT NULL DEFAULT '{}'::jsonb,
-  status varchar(12) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'applied')),
+  status varchar(12) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'rejected', 'applied', 'withdrawn')),
   requested_by uuid NOT NULL,
   submitted_at timestamptz,
   result_version_id uuid,
+  draft_version_id uuid,
+  snapshot jsonb NOT NULL DEFAULT '{}'::jsonb,
   CHECK (CASE WHEN request_kind IN ('makeup','add') THEN demand_id IS NOT NULL ELSE session_id IS NOT NULL END),
   CHECK ((status='applied') = (result_version_id IS NOT NULL)),
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -1125,6 +1127,7 @@ ALTER TABLE planning_conflicts ADD FOREIGN KEY (constraint_code) REFERENCES cons
 ALTER TABLE change_requests ADD FOREIGN KEY (session_id) REFERENCES session_identities(id) ON DELETE RESTRICT;
 ALTER TABLE change_requests ADD FOREIGN KEY (demand_id) REFERENCES teaching_demands(id) ON DELETE RESTRICT;
 ALTER TABLE change_requests ADD FOREIGN KEY (result_version_id) REFERENCES timetable_versions(id) ON DELETE RESTRICT;
+ALTER TABLE change_requests ADD FOREIGN KEY (draft_version_id) REFERENCES timetable_versions(id) ON DELETE RESTRICT;
 ALTER TABLE approval_steps ADD FOREIGN KEY (change_request_id) REFERENCES change_requests(id) ON DELETE CASCADE;
 ALTER TABLE approval_steps ADD FOREIGN KEY (version_id) REFERENCES timetable_versions(id) ON DELETE CASCADE;
 ALTER TABLE approval_steps ADD FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE RESTRICT;
@@ -1237,6 +1240,7 @@ CREATE INDEX ON change_requests (status, submitted_at);
 CREATE INDEX ON change_requests (session_id);
 CREATE INDEX ON change_requests (demand_id);
 CREATE INDEX ON change_requests (result_version_id);
+CREATE INDEX ON change_requests (draft_version_id);
 CREATE INDEX ON approval_steps (change_request_id);
 CREATE INDEX ON approval_steps (version_id);
 CREATE INDEX ON approval_steps (role_id);

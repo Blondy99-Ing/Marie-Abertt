@@ -1,4 +1,4 @@
-"""Absences, changements après publication, constats."""
+"""Absences, disponibilités, appels et constats."""
 from itertools import pairwise
 from datetime import timedelta
 
@@ -11,9 +11,9 @@ from rest_framework.response import Response
 from control.errors import Problem
 
 from .base import TenantView, audit, get, locked
-from .models import ApprovalStep, AttendanceRecord, CalendarPolicy, CalendarTimeSlot, ChangeRequest, CourseOccurrence, OccurrenceGroup, OccurrenceResource, PlanningCampaign, ResourceBlock, SchedulableResource, SessionIdentity, StudentEnrollment, Teacher, TeacherAvailability, TeacherPreference, TeachingDemand, TeachingDemandGroup, TeachingGroupMember, TimetableVersion
-from .planning import change, create_steps, cursor, moment, recheck, request_node, resource
-from .timetable import occurrences, uuid_of
+from .models import AttendanceRecord, CalendarPolicy, CalendarTimeSlot, CourseOccurrence, OccurrenceGroup, OccurrenceResource, ResourceBlock, SessionIdentity, StudentEnrollment, Teacher, TeacherAvailability, TeacherPreference, TeachingGroupMember
+from .planning import moment, resource
+from .timetable import occurrences
 
 
 def impacted(b: ResourceBlock) -> list[dict]:
@@ -96,117 +96,6 @@ class BlockAction(TenantView):
         b.save()
         audit(request, action, "resource-blocks", b.id)
         return Response(view(b))
-
-
-def change_view(c: ChangeRequest) -> dict:
-    return {"id": c.id, "kind": c.request_kind, "session": c.session_id, "demand": c.demand_id, "reason": c.reason, "proposed": c.proposed_changes, "status": c.status, "requested_by": c.requested_by, "result_version": c.result_version_id,
-            "steps": list(ApprovalStep.objects.filter(change_request=c).order_by("step_order").values("id", "step_order", "role__code", "decision", "comment"))}
-
-
-class Changes(TenantView):
-    def get(self, request):
-        qs = ChangeRequest.objects.order_by("-created_at")
-        if self.access.nodes("operations.manage") is False and self.access.nodes("planning.approve") is False:
-            self.access.require_any("changes.request")
-            qs = qs.filter(requested_by=request.user.id)
-        return Response([change_view(c) for c in qs[:200]])
-
-    def post(self, request):
-        self.access.require_any("changes.request")
-        d = request.data
-        kind, reason = d.get("kind"), str(d.get("reason", "")).strip()
-        if kind not in ("move", "cancel", "replace", "makeup", "add") or not reason:
-            raise Problem(422, "invalid", "Nature et motif obligatoires.")
-        prop = d.get("proposed", {})
-        if not isinstance(prop, dict):
-            raise Problem(422, "invalid", "« proposed » doit être un objet.")
-        kw: dict = {}
-        if kind in ("makeup", "add"):
-            kw["demand"] = get(TeachingDemand, uuid_of(d.get("demand")), "Besoin")
-            if d.get("session"):
-                kw["session"] = get(SessionIdentity, uuid_of(d["session"]), "Séance")
-        else:
-            kw["session"] = get(SessionIdentity, uuid_of(d.get("session")), "Séance")
-        if self.access.nodes("operations.manage") is False:
-            # un enseignant ne demande que pour ses propres séances ou besoins
-            t = own_teacher(request.user.id)
-            mine = t and (OccurrenceResource.objects.filter(occurrence__session=kw.get("session"), resource__teacher=t).exists() if kw.get("session") else
-                          cursor_exists("SELECT 1 FROM teaching_assignments WHERE demand_id = %s AND teacher_id = %s AND status = 'confirmed'", (kw["demand"].id, t.id)))
-            if not mine:
-                raise Problem(403, "forbidden", "Vous ne pouvez demander un changement que pour vos séances.")
-        check_proposal(kind, prop)
-        c = ChangeRequest.objects.create(request_kind=kind, reason=reason[:2000], proposed_changes=prop, requested_by=request.user.id, status="submitted", submitted_at=timezone.now(), **kw)
-        create_steps("change", change_request=c)
-        audit(request, "request", "change-requests", c.id, nature=kind)
-        return Response(change_view(c), status=201)
-
-
-def cursor_exists(sql, params) -> bool:
-    with cursor() as cur:
-        cur.execute(sql, params)
-        return cur.fetchone() is not None
-
-
-FIELDS = {"move": ({"starts_at"}, {"ends_at", "room"}), "cancel": (set(), set()), "replace": (set(), {"teacher", "room"}), "makeup": ({"starts_at", "ends_at", "room", "teacher"}, set()), "add": ({"starts_at", "ends_at", "room", "teacher"}, set())}
-
-
-def check_proposal(kind: str, p: dict) -> None:
-    need, may = FIELDS[kind]
-    if not need <= set(p) or not set(p) <= need | may or (kind == "replace" and not p):
-        raise Problem(422, "invalid", f"Proposition attendue : {', '.join(sorted(need | may)) or 'aucune'}.")
-    for k in ("starts_at", "ends_at"):
-        if k in p:
-            moment(p[k])
-    for k in ("room", "teacher"):
-        if k in p:
-            resource(k, p[k])
-
-
-class ChangeAction(TenantView):
-    """draft : applique la demande approuvée dans une version de travail. apply : la clôt une fois cette version publiée."""
-
-    def post(self, request, pk, action):
-        c = locked(ChangeRequest, pk, "Demande")
-        self.access.require("planning.manage", request_node(c))
-        if c.status != "approved":
-            raise Problem(409, "state", "Demande non approuvée.")
-        if action == "draft":
-            return self.draft(request, c)
-        if action == "apply":
-            v = get(TimetableVersion, uuid_of(request.data.get("version")), "Version")
-            if v.state not in ("published", "superseded"):
-                raise Problem(409, "state", "Publiez d'abord la version.")
-            if c.session_id and v.campaign_id != c.session.campaign_id:
-                raise Problem(422, "invalid", "Version d'une autre campagne.")
-            c.status, c.result_version = "applied", v
-            c.save()
-            audit(request, "apply", "change-requests", c.id)
-            return Response(change_view(c))
-        raise Problem(404, "not_found", "Action inconnue.")
-
-    def draft(self, request, c):
-        camp = c.session.campaign if c.session_id else PlanningCampaign.objects.filter(period_id=c.demand.planning_period_id).order_by("created_at").first()
-        pub = TimetableVersion.objects.filter(campaign=camp, state="published").first()
-        if pub is None:
-            raise Problem(409, "state", "Aucune version publiée à modifier.")
-        with cursor() as cur:
-            cur.execute("SELECT fork_version(%s, %s)", (pub.id, request.user.id))
-            new = cur.fetchone()[0]
-        p = c.proposed_changes
-        if c.request_kind in ("makeup", "add"):
-            s = SessionIdentity.objects.create(campaign=camp, demand=c.demand, origin="makeup" if c.request_kind == "makeup" else "manual", replaces_session=c.session if c.session_id else None)
-            o = CourseOccurrence.objects.create(version_id=new, session=s, starts_at=moment(p["starts_at"]), ends_at=moment(p["ends_at"]))
-            OccurrenceGroup.objects.bulk_create([OccurrenceGroup(occurrence=o, teaching_group_id=g) for g in TeachingDemandGroup.objects.filter(demand=c.demand).values_list("teaching_group_id", flat=True)])
-            OccurrenceResource.objects.create(occurrence=o, resource=resource("teacher", p["teacher"]), role="lead")
-            OccurrenceResource.objects.create(occurrence=o, resource=resource("room", p["room"]), role="room")
-        else:
-            o = CourseOccurrence.objects.filter(version_id=new, session=c.session).first()
-            if o is None:
-                raise Problem(409, "state", "Cette séance n'est plus dans la version publiée.")
-            change(o, {"status": "cancelled"} if c.request_kind == "cancel" else dict(p))
-        TimetableVersion.objects.filter(id=new).update(label=f"Demande {c.request_kind}")
-        audit(request, "draft", "change-requests", c.id, version=str(new))
-        return Response({"version": new, "conflicts": [x for x in recheck(new) if x["resolved_at"] is None]}, status=201)
 
 
 class WindowIn(serializers.Serializer):

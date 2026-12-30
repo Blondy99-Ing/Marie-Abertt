@@ -768,10 +768,12 @@ session_id uuid? ->session_identities : Séance visée
 demand_id uuid? ->teaching_demands : Besoin, pour un ajout ou un rattrapage
 reason text : Motif
 proposed_changes jsonb ={} : Horaire, salle ou enseignant proposés
-status varchar(12) =draft {draft,submitted,approved,rejected,applied} : État
+status varchar(12) =draft {draft,submitted,approved,rejected,applied,withdrawn} : État
 requested_by uuid : Demandeur
 submitted_at timestamptz? : Dépôt
 result_version_id uuid? ->timetable_versions : Version qui l'applique
+draft_version_id uuid? ->timetable_versions : Version de travail qui la prépare
+snapshot jsonb ={} : Séance et demandeur, tels qu'au dépôt
 ! CHECK (CASE WHEN request_kind IN ('makeup','add') THEN demand_id IS NOT NULL ELSE session_id IS NOT NULL END) : cible selon la nature
 ! CHECK ((status='applied') = (result_version_id IS NOT NULL)) : application tracée
 i status, submitted_at : file de validation

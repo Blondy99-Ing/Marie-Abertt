@@ -8,6 +8,7 @@ import {
   GraduationCap,
   House,
   Images,
+  Inbox,
   Library,
   Network,
   Settings,
@@ -26,7 +27,7 @@ export interface NavItem {
   /** Préfixe de chemin qui rend l'entrée active. */
   match: string;
   /** Droit sans lequel l'entrée ne sert à rien (application connectée). */
-  perm?: string;
+  perm?: string | string[];
 }
 
 export interface NavGroup {
@@ -60,6 +61,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Affectations", href: "/ressources/affectations/", icon: ClipboardList, match: "/ressources/affectations", perm: "academics.read" },
       { label: "Planification", href: "/planification/campagne/", icon: CalendarRange, match: "/planification", perm: "planning.read" },
       { label: "Suivi des cours", href: "/exploitation/suivi/", icon: CalendarCheck, match: "/exploitation/suivi" },
+      { label: "Demandes", href: "/exploitation/changements/", icon: Inbox, match: "/exploitation/changements", perm: ["changes.request", "planning.approve", "planning.manage"] },
       { label: "Présences", href: "/exploitation/presences/", icon: UserCheck, match: "/exploitation/presences", perm: "operations.manage" },
     ],
   },
@@ -75,7 +77,7 @@ export const NAV_DISABLED = ["Utilisateurs", "Paramètres", "Rémunération"];
 /** Menu de la personne connectée : seulement ce que ses droits lui permettent d'utiliser. */
 export function groupsFor(permissions: Record<string, unknown> | null): NavGroup[] {
   if (!permissions) return NAV_GROUPS;
-  return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || permissions[i.perm]) })).filter((g) => g.items.length);
+  return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || [i.perm].flat().some((p) => permissions[p])) })).filter((g) => g.items.length);
 }
 
 export function isActive(pathname: string, item: NavItem): boolean {

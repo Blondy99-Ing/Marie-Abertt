@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, CalendarDays, CircleCheck, Download, FileSpreadsheet, GitBranch, Lock, LockOpen, Printer, RefreshCw, Save, Send, TriangleAlert, Undo2, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ActionBar, Badge, Button, ButtonLink, Callout, Card, CardHeader, EmptyState, Field, Modal, PageHeader, Select, inputClass } from "@/components/ui";
 import { PlanStepper } from "@/components/screens/steppers";
@@ -36,7 +37,8 @@ export function LivePropositions() {
   const c = useCampaign();
   const versions = useApi<Version[]>(c.campaign ? `versions?campaign=${c.campaign.id}` : null, true);
   const periods = useApi<Period[]>("periods", true);
-  const [picked, setPicked] = useState<string | null>(null);
+  const params = useSearchParams();
+  const [picked, setPicked] = useState<string | null>(params.get("version"));
   const list = [...(versions.data ?? [])].sort((a, b) => b.version_no - a.version_no);
   // parmi les propositions d'un même calcul, la première est l'équilibrée
   const lastDraft = list.find((v) => v.state === "draft");

@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, CalendarX, Check, Download, Plus, X } from "lucide-react";
+import { ArrowLeftRight, CalendarCheck, CalendarX, Check, Download, Plus, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Modal, PageHeader, Select, inputClass } from "@/components/ui";
@@ -9,6 +9,7 @@ import { can, useSession } from "@/lib/session";
 import { showToast } from "@/lib/store";
 import { addDays, instant, local, longDate, monday, today } from "@/lib/time";
 import { useAction, useApi } from "@/lib/use-api";
+import { AskChange } from "./changements";
 import { Failure, Loading, type Occurrence } from "./common";
 import { WeekGrid, WeekNav } from "./week-grid";
 
@@ -101,6 +102,8 @@ function Session({ o, tz, onDone }: { o: Occurrence; tz: string; onDone: () => v
   const mine = o.teachers.some((t) => t.id === me?.teacher) || can(me, "operations.manage");
   // comparé au chargement du détail : le serveur reste juge
   const [begun] = useState(() => Date.parse(o.starts_at) <= Date.now());
+  const [asking, setAsking] = useState(false);
+  const lost = o.status === "cancelled" || o.execution_status === "not_delivered";
   const mark = (status: string) =>
     act.run(async () => {
       await api(`sessions/${o.session_id}/execution`, "POST", { status });
@@ -109,7 +112,7 @@ function Session({ o, tz, onDone }: { o: Occurrence; tz: string; onDone: () => v
     });
   return (
     <Card>
-      <CardHeader title={`${o.course} (${o.modality})`} subtitle={`${longDate(a.date)}, ${a.time} – ${local(o.ends_at, tz).time}, salle ${o.rooms.map((r) => r.code).join(", ") || "aucune"}`} right={o.execution_status !== "planned" ? <Badge tone={o.execution_status === "delivered" ? "green" : "red"}>{o.execution_status === "delivered" ? "Faite" : "Non faite"}</Badge> : undefined} />
+      <CardHeader title={`${o.course} (${o.modality})`} subtitle={`${longDate(a.date)}, ${a.time} – ${local(o.ends_at, tz).time}, salle ${o.rooms.map((r) => r.code).join(", ") || "aucune"}`} right={o.status === "cancelled" ? <Badge tone="red">Annulée</Badge> : o.execution_status !== "planned" ? <Badge tone={o.execution_status === "delivered" ? "green" : "red"}>{o.execution_status === "delivered" ? "Faite" : "Non faite"}</Badge> : undefined} />
       <div className="flex flex-wrap items-center gap-2 p-5 text-sm">
         <span className="mr-auto text-muted">
           {o.teachers.map((t) => t.name).join(", ")} · {o.groups.map((g) => g.code).join(", ")}
@@ -124,8 +127,14 @@ function Session({ o, tz, onDone }: { o: Occurrence; tz: string; onDone: () => v
             </Button>
           </>
         )}
-        {mine && !begun && <span className="text-muted">Le constat sera possible une fois la séance commencée.</span>}
+        {mine && o.status === "planned" && !begun && <span className="text-muted">Le constat sera possible une fois la séance commencée.</span>}
+        {mine && can(me, "changes.request") && (lost || !begun) && (
+          <Button size="sm" icon={ArrowLeftRight} onClick={() => setAsking(true)}>
+            {lost ? "Demander un rattrapage" : "Demander un changement"}
+          </Button>
+        )}
       </div>
+      {asking && <AskChange session={o.session_id} onClose={() => setAsking(false)} onDone={() => setAsking(false)} />}
     </Card>
   );
 }

@@ -2,11 +2,12 @@
 import copy
 
 import pytest
+from ortools.sat.python import cp_model
 
 from eduplan_solver import datasets
 from eduplan_solver.diagnose import diagnose
 from eduplan_solver.model import Session, from_json
-from eduplan_solver.solver import proposals, solve
+from eduplan_solver.solver import Model, hint_previous, proposals, solve
 from eduplan_solver.split import split, weeks_of
 from eduplan_solver.verify import verify
 
@@ -169,6 +170,21 @@ def test_recalcul_ne_deplace_que_le_necessaire():
     _, p = run(d)
     got = {x.demand: (x.day, x.start) for x in p.sessions}
     assert got["Y"] == (2, 480) and got["X"] != (1, 480) and p.soft["moved"] == 1
+
+
+def test_amorce_du_recalcul_quel_que_soit_l_ordre_de_lecture():
+    """La version de base est lue sans ordre garanti : l'amorce doit rester une solution complète du modèle."""
+    d = datasets.demo()
+    first = solve(from_json(d), time_limit=30, workers=4)
+    d["previous"] = [{"demand": x.demand, "day": x.day, "start": f"{x.start // 60:02}:{x.start % 60:02}", "duration": x.duration, "room": x.room, "parity": x.parity} for x in reversed(first.sessions) if not x.locked]
+    md = Model(from_json(d))
+    hint_previous(md.inst, md)
+    s = cp_model.CpSolver()
+    s.parameters.fix_variables_to_their_hinted_value, s.parameters.max_time_in_seconds = True, 20
+    assert s.solve(md.m) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+    # même avec peu de temps, un planning encore valable n'est pas bouleversé
+    again = solve(from_json(d), time_limit=8, workers=2)
+    assert again.soft["moved"] == 0 and not again.unplaced
 
 
 def test_stabilite_est_lexicographique_devant_tout_gain_de_confort():

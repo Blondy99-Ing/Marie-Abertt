@@ -293,6 +293,8 @@ class VersionAction(TenantView):
             cur.execute("""UPDATE attendance_records r SET occurrence_id = n.id FROM course_occurrences o JOIN course_occurrences n ON n.session_id = o.session_id AND n.version_id = %(v)s
                 WHERE r.occurrence_id = o.id AND o.version_id <> %(v)s AND NOT EXISTS (SELECT 1 FROM attendance_records x WHERE x.occurrence_id = n.id AND x.student_id = r.student_id)""", {"v": v.id})
         PlanningCampaign.objects.filter(id=v.campaign_id).update(status="review")
+        # les demandes que cette version préparait sont satisfaites
+        ChangeRequest.objects.filter(draft_version=v, status="approved").update(status="applied", result_version=v, updated_at=timezone.now())
         audit(request, "publish", "versions", v.id, kept=k, released=r, added=a)
         return Response({"id": v.id, "state": "published", "kept": k, "released": r, "added": a})
 

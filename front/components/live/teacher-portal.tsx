@@ -1,13 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarDays, Check, Clock3, GraduationCap, Save, UserCheck, UserRound, X } from "lucide-react";
+import { ArrowLeftRight, CalendarDays, Check, Clock3, GraduationCap, Inbox, Save, UserCheck, UserRound, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { showToast } from "@/lib/store";
 import { addDays, local, longDate, today } from "@/lib/time";
 import { useAction, useApi } from "@/lib/use-api";
 import { Avatar, Badge, Button, Card, CardHeader, Field, Modal, PageHeader, Tabs, inputClass } from "@/components/ui";
+import { AskChange, MyChanges } from "./changements";
 import { Failure, Loading, type Occurrence } from "./common";
 
 interface Profile { id: string; employee_code: string | null; title: string | null; first_name: string; last_name: string; grade: string | null; email: string | null; phone: string | null; status: string }
@@ -27,15 +28,17 @@ export function TeacherPortal() {
   const [tab, setTab] = useState("planning");
   return (
     <div className="mx-auto max-w-6xl space-y-5 pb-20 md:pb-6">
-      <PageHeader icon={GraduationCap} title="Mon espace enseignant" subtitle="Planning, disponibilités, préférences et appel des étudiants." />
+      <PageHeader icon={GraduationCap} title="Mon espace enseignant" subtitle="Planning, demandes, disponibilités et appel des étudiants." />
       <Tabs label="Sections de l'espace enseignant" value={tab} onChange={setTab} tabs={[
         { id: "planning", label: "Mes cours", icon: CalendarDays },
+        { id: "changes", label: "Mes demandes", icon: Inbox },
         { id: "availability", label: "Disponibilités", icon: Clock3 },
         { id: "profile", label: "Mon profil", icon: UserRound },
       ]} />
       {profile.loading && <Loading />}
       {profile.error && <Failure error={profile.error} retry={profile.reload} />}
       {profile.data && tab === "planning" && <MyClasses />}
+      {profile.data && tab === "changes" && <MyChanges />}
       {profile.data && tab === "availability" && <MyAvailability />}
       {profile.data && tab === "profile" && <MyProfile profile={profile.data} />}
     </div>
@@ -72,12 +75,13 @@ function MyClasses() {
   const now = today(tz);
   const classes = useApi<Occurrence[]>(`timetable?from=${addDays(now, -1)}&to=${addDays(now, 14)}`);
   const [selected, setSelected] = useState<Occurrence | null>(null);
+  const [asking, setAsking] = useState<Occurrence | null>(null);
   // même fenêtre que le serveur, qui reste juge : 15 minutes avant, jusqu'à 2 heures après
   const [clock] = useState(() => Date.now());
   const canCall = (o: Occurrence) => Date.parse(o.starts_at) - 15 * 60_000 <= clock && clock <= Date.parse(o.ends_at) + 120 * 60_000;
   if (classes.loading) return <Loading />;
   if (classes.error) return <Failure error={classes.error} retry={classes.reload} />;
-  return <><Card><CardHeader icon={CalendarDays} title="Mes prochains cours" subtitle="Planning publié des deux prochaines semaines." /><div className="divide-y divide-line">{(classes.data ?? []).map((o) => { const start = local(o.starts_at, tz); const end = local(o.ends_at, tz); return <article key={o.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center"><div className="min-w-0 flex-1"><p className="font-bold text-ink">{o.course} <Badge tone="blue">{o.modality}</Badge></p><p className="mt-1 text-sm text-muted">{longDate(start.date)} · {start.time}–{end.time}</p><p className="text-xs text-muted">{o.groups.map((g) => g.code).join(", ")} · {o.rooms.map((r) => r.code).join(", ") || "Salle à confirmer"}</p></div><Button icon={UserCheck} variant={canCall(o) ? "primary" : "ghost"} onClick={() => setSelected(o)}>{canCall(o) ? "Faire l’appel" : "Voir la liste"}</Button></article>; })}{!classes.data?.length && <p className="p-5 text-sm text-muted">Aucun cours publié sur cette période.</p>}</div></Card>{selected && <Attendance occurrence={selected} readOnly={!canCall(selected)} onClose={() => setSelected(null)} />}</>;
+  return <><Card><CardHeader icon={CalendarDays} title="Mes prochains cours" subtitle="Planning publié des deux prochaines semaines." /><div className="divide-y divide-line">{(classes.data ?? []).map((o) => { const start = local(o.starts_at, tz); const end = local(o.ends_at, tz); return <article key={o.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center"><div className="min-w-0 flex-1"><p className="font-bold text-ink">{o.course} <Badge tone="blue">{o.modality}</Badge>{o.status === "cancelled" && <> <Badge tone="red">Annulé</Badge></>}</p><p className="mt-1 text-sm text-muted">{longDate(start.date)} · {start.time}–{end.time}</p><p className="text-xs text-muted">{o.groups.map((g) => g.code).join(", ")} · {o.rooms.map((r) => r.code).join(", ") || "Salle à confirmer"}</p></div><Button icon={UserCheck} variant={canCall(o) ? "primary" : "ghost"} onClick={() => setSelected(o)}>{canCall(o) ? "Faire l’appel" : "Voir la liste"}</Button>{(Date.parse(o.starts_at) > clock || o.status === "cancelled" || o.execution_status === "not_delivered") && <Button icon={ArrowLeftRight} onClick={() => setAsking(o)}>{o.status === "cancelled" || o.execution_status === "not_delivered" ? "Rattraper" : "Changer"}</Button>}</article>; })}{!classes.data?.length && <p className="p-5 text-sm text-muted">Aucun cours publié sur cette période.</p>}</div></Card>{selected && <Attendance occurrence={selected} readOnly={!canCall(selected)} onClose={() => setSelected(null)} />}{asking && <AskChange session={asking.session_id} onClose={() => setAsking(null)} onDone={() => setAsking(null)} />}</>;
 }
 
 /** `correction` : délai passé, la scolarité modifie l’appel en donnant un motif. */

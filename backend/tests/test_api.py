@@ -297,7 +297,7 @@ def test_assistant_nouvelle_formation(platform):
     asg = a.post("assignments", {"demand": dem["id"], "teacher": prof, "role": "lead", "assigned_minutes": 1200, "status": "proposed"})["id"]
     assert (mine()["missing"]["value"], mine()["over"]["value"], mine()["over"]["teachers"]) == (3, 1, 1) and "Ngo Ada" == mine()["over"]["items"][0]["title"]
     d = a.get("dashboard", view="planning", period=per)["data"]
-    assert d["ready"]["ready"] == 0 and any("à confirmer" in x["detail"] for x in d["ready"]["items"]) and d["no_availability"]["value"] == 1
+    assert d["ready"]["ready"] == 0 and any("à confirmer" in x["detail"] for x in d["ready"]["items"]) and d["changes"] == {"value": 0, "items": [], "to_prepare": 0}
     a.patch(f"assignments/{asg}", {"status": "confirmed"})
     assert a.get("dashboard", view="planning", period=per)["data"]["ready"]["ready"] == 1
     d = a.get("dashboard", view="direction", period=per)["data"]
@@ -764,7 +764,7 @@ def test_absence_declaree_evitee_par_le_calcul(world, plan):
     b = ad.post("resource-blocks", {"teacher": t["id"], "from": occ["starts_at"], "to": occ["ends_at"], "reason": "Formation"})
     try:
         second = run("absence-b", base_version=first["id"])
-        assert second["coverage"]["absences"]["moved"] >= 1 and second["coverage"]["soft"]["moved"] == 0
+        assert second["coverage"]["absences"]["moved"] >= 1 and second["coverage"]["soft"]["moved"] == 0, (occ, first["coverage"], second["coverage"])
         week = ad.get(f"versions/{second['id']}/occurrences", teacher=t["id"], **{"from": occ["starts_at"][:10], "to": occ["ends_at"][:10]})
         assert not any(o["starts_at"] < occ["ends_at"] and occ["starts_at"] < o["ends_at"] for o in week if o["status"] == "planned")
         ad.post(f"campaigns/{plan['camp']}/runs", {"idempotency_key": "absence-c", "base_version": world["marie-albert"]["id"]}, ok=422)
@@ -1032,7 +1032,14 @@ def test_absence(world, plan):
     # demande d'annulation, approuvée, publiée, puis absence effective
     c = te.post("change-requests", {"kind": "cancel", "session": occ["session_id"], "reason": "Maladie"})
     plan["pl"].post(f"change-requests/{c['id']}/draft", ok=409)
+    # une seule demande ouverte par séance ; chacun voit ce qui le concerne et ce qu'il peut faire
+    assert te.post("change-requests", {"kind": "cancel", "session": occ["session_id"], "reason": "Bis"}, ok=409)["code"] == "duplicate"
+    assert te.get(f"sessions/{occ['session_id']}/change-options")["pending"] is True
+    seen = {who: next(x for x in w.get("change-requests", open="1") if x["id"] == c["id"]) for who, w in (("te", te), ("resp", plan["resp"]), ("pl", plan["pl"]))}
+    assert [(x["stage"], bool(x["decide"]), x["mine"]) for x in seen.values()] == [("submitted", False, True), ("submitted", True, False), ("submitted", False, False)]
+    assert seen["pl"]["snapshot"]["course"] == occ["course"] and "Ndongo" in seen["pl"]["snapshot"]["by"] and seen["te"]["can_withdraw"]
     approve(plan, change=c["id"])
+    assert plan["pl"].get("dashboard", view="planning")["data"]["changes"]["to_prepare"] == 1
     # une absence non encore traitée n'empêche pas un changement sans rapport : simple avertissement
     f = plan["pl"].post(f"versions/{plan['pub']}/fork")["id"]
     assert {(x["constraint_code"], x["severity"]) for x in plan["pl"].post(f"versions/{f}/conflicts", ok=200)} == {("resource_blocked", "warning")}
@@ -1046,6 +1053,8 @@ def test_absence(world, plan):
     approve(plan, version=d["version"])
     r = plan["dir"].post(f"versions/{d['version']}/publish", ok=200)
     assert r["added"] == 0 and r["released"] == len(occ["teachers"]) + len(occ["rooms"]) + len(occ["groups"])
+    # la publication clôt la demande
+    assert next(x for x in te.get("change-requests") if x["id"] == c["id"])["stage"] == "applied"
     assert plan["pl"].post(f"change-requests/{c['id']}/apply", {"version": d["version"]}, ok=200)["status"] == "applied"
     assert ad.post(f"resource-blocks/{b['id']}/activate", ok=200)["state"] == "active"
     plan["pub"], world["cancelled"], world["block"] = d["version"], occ, b
@@ -1064,6 +1073,9 @@ def test_rattrapage(world, plan):
     body = {"kind": "makeup", "demand": occ["demand_id"], "session": occ["session_id"], "reason": "Rattrapage", "proposed": {"starts_at": sat, "ends_at": end, "room": room, "teacher": world["t"]["id"]}}
     te.post("change-requests", {**body, "proposed": {"starts_at": sat}}, ok=422)
     world["st"].post("change-requests", body, ok=403)
+    o = te.get(f"sessions/{occ['session_id']}/change-options", **{"from": "2027-01-11"})
+    assert o["kinds"] == ["makeup"] and o["slots"] and o["teachers"] == []
+    te.post("change-requests", {"kind": "move", "session": occ["session_id"], "reason": "Annulée", "proposed": {"starts_at": sat}}, ok=409)
     c = te.post("change-requests", body)
     approve(plan, change=c["id"])
     d = plan["pl"].post(f"change-requests/{c['id']}/draft")
@@ -1075,6 +1087,62 @@ def test_rattrapage(world, plan):
     assert sat[:10] in {o["starts_at"][:10] for o in te.get("timetable", **{"from": "2027-01-16", "to": "2027-01-16"})}
     assert lost()["value"] == 0  # rattrapée
     plan["pub"] = d["version"]
+
+
+def test_demandes_regroupees_dans_une_version(world, plan):
+    """Créneaux proposés réellement libres, demandes regroupées, retrait, et portée d'un responsable d'unité."""
+    te, pl, resp = world["te"], plan["pl"], plan["resp"]
+    a, c, *others = [o for o in te.get("timetable", **{"from": "2027-01-18", "to": "2027-02-14"}) if o["status"] == "planned"]
+    # une séance qui a une autre salle libre à la même heure
+    b, room = next((o, r) for o in others for r in pl.get(f"sessions/{o['session_id']}/change-options")["rooms"] if r["free"])
+    opt = te.get(f"sessions/{a['session_id']}/change-options", **{"from": "2027-01-18"})
+    assert opt["kinds"] == ["move", "room", "cancel"] and opt["slots"] and opt["teachers"] == [] and not opt["pending"]
+    assert "teacher" in pl.get(f"sessions/{a['session_id']}/change-options")["kinds"]
+    world["st"].get(f"sessions/{a['session_id']}/change-options", ok=403)
+    # aucun créneau proposé ne chevauche une séance de l'enseignant ou des groupes
+    at = datetime.fromisoformat
+    week = world["admin"].get("timetable", **{"from": "2027-01-18", "to": "2027-01-31"})
+    ids = {g["id"] for g in a["groups"]} | {t["id"] for t in a["teachers"]}
+    near = [o for o in week if o["status"] == "planned" and o["id"] != a["id"] and ids & ({g["id"] for g in o["groups"]} | {t["id"] for t in o["teachers"]})]
+    assert near and not any(at(s["starts_at"]) < at(o["ends_at"]) and at(o["starts_at"]) < at(s["ends_at"]) for s in opt["slots"] for o in near)
+    slot = next(s for s in opt["slots"] if not s["outside"])
+    move = te.post("change-requests", {"kind": "move", "session": a["session_id"], "reason": "Réunion", "proposed": {"starts_at": slot["starts_at"], "room": slot["rooms"][0]}})
+    assert move["snapshot"]["starts_at"] and move["snapshot"]["proposed"]["room"]
+    te.post("change-requests", {"kind": "move", "session": b["session_id"], "reason": "Passé", "proposed": {"starts_at": "2026-01-05T08:00:00+01:00"}}, ok=422)
+    swap = te.post("change-requests", {"kind": "replace", "session": b["session_id"], "reason": "Vidéoprojecteur en panne", "proposed": {"room": room["id"]}})
+    gone = te.post("change-requests", {"kind": "cancel", "session": c["session_id"], "reason": "Erreur"})
+    pl.post(f"change-requests/{gone['id']}/withdraw", ok=200)
+    te.post(f"change-requests/{gone['id']}/withdraw", ok=409)
+    assert gone["id"] not in [x["change_request"] for x in resp.get("approval-steps")]
+    # un refus est motivé et visible du demandeur
+    no = te.post("change-requests", {"kind": "cancel", "session": c["session_id"], "reason": "Convenance"})
+    resp.post(f"approval-steps/{next(x for x in resp.get('change-requests') if x['id'] == no['id'])['decide']}/decide", {"decision": "rejected", "comment": "Examen proche"}, ok=200)
+    no = next(x for x in te.get("change-requests") if x["id"] == no["id"])
+    assert no["stage"] == "rejected" and no["steps"][0]["comment"] == "Examen proche"
+    both = [move["id"], swap["id"]]
+    pl.post("change-requests/prepare", {"ids": both}, ok=409)  # pas encore approuvées
+    for x in both:
+        approve(plan, change=x)
+    te.post("change-requests/prepare", {"ids": both}, ok=403)
+    pl.post("change-requests/prepare", {"ids": []}, ok=422)
+    v, = pl.post("change-requests/prepare", {"ids": both[:1]})
+    w, = pl.post("change-requests/prepare", {"ids": both[1:]})
+    assert v["id"] == w["id"] and w["conflicts"] == []  # la seconde rejoint la version de la première
+    pl.post("change-requests/prepare", {"ids": both[:1]}, ok=409)
+    te.post(f"change-requests/{move['id']}/withdraw", ok=409)
+    x = next(x for x in pl.get("change-requests", open="1") if x["id"] == move["id"])
+    assert (x["stage"], x["version"]["id"], x["version"]["errors"]) == ("draft", v["id"], [])
+    ru = join(world, world["host"], "ru-chg@test.fr", "responsable_unite", next(n["id"] for n in world["admin"].get("nodes")["results"] if not n["is_root"]))
+    assert ru.get("change-requests") == []
+    ru.post("change-requests", {"kind": "cancel", "session": c["session_id"], "reason": "Autre unité"}, ok=403)
+    pl.post(f"versions/{v['id']}/submit", ok=200)
+    approve(plan, version=v["id"])
+    plan["dir"].post(f"versions/{v['id']}/publish", ok=200)
+    done = {x["id"]: x for x in te.get("change-requests")}
+    assert all(done[x]["stage"] == "applied" and done[x]["result_version"] == v["id"] for x in both)
+    now = {o["session_id"]: o for o in te.get("timetable", **{"from": "2027-01-18", "to": "2027-02-28"})}
+    assert at(now[a["session_id"]]["starts_at"]) == at(slot["starts_at"]) and now[b["session_id"]]["rooms"][0]["id"] == room["id"]
+    plan["pub"] = v["id"]
 
 
 def test_publication_refusee_sur_absence_declaree(world, plan):
