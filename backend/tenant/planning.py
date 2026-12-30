@@ -51,6 +51,11 @@ def read(campaign: PlanningCampaign, base=None, fresh: bool = False):
 class Freeze(TenantView):
     """Résout le ciblage en groupes élémentaires et le fige."""
 
+    def get(self, request, pk):
+        c = get(PlanningCampaign, pk, "Campagne")
+        self.access.require("planning.read", c.owner_node_id)
+        return Response({"groups": list(PlanningCampaignGroup.objects.filter(campaign=c).values_list("atomic_group_id", flat=True))})
+
     def post(self, request, pk):
         c = locked(PlanningCampaign, pk, "Campagne")
         self.access.require("planning.manage", c.owner_node_id)

@@ -179,6 +179,134 @@ def test_cursus_vers_besoins(platform):
     assert sorted((d["required_minutes"], len(d["groups"])) for d in ds) == [(900, 1), (900, 1), (1200, 1)] and all(d["status"] == "ready" for d in ds)
 
 
+def test_import_salles_et_modele(platform):
+    """Modèle à télécharger, titres accentués, lieux créés à la demande, charge et disponibilités données à tous."""
+    import openpyxl
+    t = platform.post("tenants", {"name": "Import", "slug": "import", "admin_email": "a@import.test", "idempotency_key": "import"}, ok=202)
+    platform.post(f"tenants/{t['id']}/apply-defaults", {}, ok=200)
+    token = platform.post(f"tenants/{t['id']}/invite-admin", {"email": "a@import.test"})["token"]
+    Api("import.localhost").post("auth/accept", {"token": token, "password": PW})
+    a = Api("import.localhost", "a@import.test")
+
+    def template(kind):
+        return openpyxl.load_workbook(io.BytesIO(a.get(f"imports/template/{kind}")))
+
+    def send(kind, rows, ok=201, **extra):
+        # on remplit le modèle téléchargé, comme le ferait l'utilisateur
+        wb, b = template(kind), io.BytesIO()
+        for r in rows:
+            wb.worksheets[0].append(r)
+        wb.save(b)
+        b.seek(0)
+        b.name = "f.xlsx"
+        return a.post("imports", {"type": kind, "file": b, **extra}, ok=ok, fmt="multipart")
+
+    label = a.get("room-types")["results"][0]["label"]
+    assert label in [c.value for c in template("rooms")["Mode d'emploi"]["A"]]
+    a.get("imports/template/autre", ok=404)
+    assert send("rooms", [], ok=422)["code"] == "empty"
+    lines = [["A101", "Mandela", "A", "1er étage", label.upper(), 60], ["A001", "", "A", "RDC", label, 30.0], ["B-1", "", "Annexe", "-1", label, 20]]
+    assert [r["errors"] for r in send("rooms", lines)["rows"]] == [["bâtiment ou étage inconnu"]] * 3
+    j = send("rooms", lines, create_places="true")
+    assert (j["valid"], j["rejected"]) == (3, 0) and len(j["creates"]) == 5 and a.get("buildings")["count"] == 0
+    # sans confirmer la création des lieux, l'application n'écrit rien
+    assert a.post(f"imports/{j['id']}/apply", ok=409)["code"] == "stale" and a.get("rooms")["count"] == 0
+    a.post(f"imports/{j['id']}/apply", {"create_places": True}, ok=200)
+    assert (a.get("sites")["count"], a.get("buildings")["count"], a.get("rooms")["count"]) == (1, 2, 3)
+    assert sorted(f["floor_number"] for f in a.get("floors")["results"]) == [-1, 0, 1]
+    bad = send("rooms", [["A101", "", "a", 1, label, 60], ["A102", "", "A", "haut", "Inconnu", "beaucoup"], ["A103", "", "bâtiment a", 1, label, 40], ["X" * 200, "", "A", 1, label, 5]])
+    assert [r["state"] for r in bad["rows"]] == ["rejected", "rejected", "valid", "rejected"] and bad["rows"][0]["errors"] == ["salle déjà présente"] and len(bad["rows"][1]["errors"]) == 3
+    r = a.post(f"imports/{bad['id']}/apply", {"mode": "partial"}, ok=200)
+    assert (r["valid"], r["rejected"]) == (1, 3) and a.get("rooms")["count"] == 4
+
+    # une ligne donne toutes ses erreurs à la fois
+    assert send("teachers", [["E7", "", "Paul", "", "", "pas-un-courriel"]])["rows"][0]["errors"] == ["nom : obligatoire", "email : incorrect"]
+    j = send("teachers", [["E1", "Abena", "Paul", "Dr", "", "p@a.cm", 699000000], ["E2", "Biya", "Anne"]])
+    slots = [{"weekday": d, "start": "08:00", "end": "12:00"} for d in (1, 2)]
+    a.post(f"imports/{j['id']}/apply", {"max_weekly_minutes": 600, "max_daily_minutes": 700, "valid_from": "2026-10-01"}, ok=400)
+    a.post(f"imports/{j['id']}/apply", {"max_weekly_minutes": 1200, "max_daily_minutes": 360, "availability": slots, "valid_from": "2026-10-01"}, ok=200)
+    assert (a.get("teachers")["count"], a.get("workloads")["count"], a.get("availability")["count"]) == (2, 2, 4)
+
+
+def test_assistant_nouvelle_formation(platform):
+    """Quelques réponses créent la formation, ses promotions et ses besoins ; une erreur n'en laisse aucune trace."""
+    t = platform.post("tenants", {"name": "Assistant", "slug": "assistant", "admin_email": "a@assistant.test", "idempotency_key": "assistant"}, ok=202)
+    platform.post(f"tenants/{t['id']}/apply-defaults", {}, ok=200)
+    token = platform.post(f"tenants/{t['id']}/invite-admin", {"email": "a@assistant.test"})["token"]
+    Api("assistant.localhost").post("auth/accept", {"token": token, "password": PW})
+    a = Api("assistant.localhost", "a@assistant.test")
+    root = a.get("nodes", is_root="true")["results"][0]["id"]
+    mods = {m["code"]: m["id"] for m in a.get("modalities")["results"]}
+    levels = {x["code"]: x["id"] for x in a.get("levels")["results"]}
+    year = a.get("academic-years")["results"][0]["id"]
+    terms = {x["code"]: x["id"] for x in a.get("academic-terms")["results"]}
+    lab = a.get("room-types")["results"][0]["id"]
+    a.post("courses", {"code": "MATHS", "name": "Mathématiques", "is_active": True})
+    s1 = {"term": terms["S1"], "courses": [{"name": "Programmation orientée objet", "unit": "Informatique", "minutes": {mods["CM"]: 1200, mods["TP"]: 900}}, {"name": "mathematiques", "minutes": {mods["CM"]: 600}}]}
+    body = {"name": "Génie logiciel", "owner_node": root, "level": levels["L1"], "academic_year": year, "semesters": [s1], "students": 65, "groups": 2,
+            "modalities": [{"modality": mods["CM"], "whole": True}, {"modality": mods["TP"], "room_types": [lab]}]}
+    r = a.post("training-setup", body, ok=201)
+    assert (r["code"], r["status"], r["courses"], r["new_courses"], r["demands"], r["without_period"]) == ("GL", "published", 2, 1, 4, [])  # 2 CM en promotion entière, 1 TP par groupe
+    assert [g["size_estimate"] for g in a.get("atomic-groups")["results"]] == [33, 32]
+    assert {c["code"] for c in a.get("courses")["results"]} == {"MATHS", "POO"}
+    assert sorted(len(q["room_types"]) for q in a.get("requirements")["results"]) == [0, 0, 1]
+    assert all(d["status"] == "ready" for d in a.get("demands")["results"])
+    # erreurs : rien n'est créé
+    count = lambda: [a.get(x)["count"] for x in ("programs", "program-versions", "courses", "cohorts", "atomic-groups", "demands")]
+    before = count()
+    assert a.post("training-setup", body | {"name": "genie  LOGICIEL"}, ok=409)["code"] == "duplicate"
+    a.post("training-setup", body | {"name": "Réseaux", "code": "gl"}, ok=409)
+    a.post("training-setup", body | {"name": "Réseaux", "groups": 70}, ok=400)
+    a.post("training-setup", body | {"name": "Réseaux", "semesters": [{"term": terms["S1"], "courses": [s1["courses"][0], s1["courses"][0]]}]}, ok=422)
+    a.post("training-setup", body | {"name": "Réseaux", "semesters": [{"term": terms["S1"], "courses": [{"name": "Câblage", "minutes": {root: 60}}]}]}, ok=422)
+    assert count() == before
+    # niveau suivant de la même formation, sur deux semestres dont un seul est prêt : la maquette reste modifiable
+    r = a.post("training-setup", body | {"program": a.get("programs")["results"][0]["id"], "level": levels["L2"], "publish": False, "semesters": [{"term": terms["S2"], "courses": s1["courses"]}]}, ok=201)
+    assert r["status"] == "draft" and r["demands"] == 4 and count()[:2] == [1, 2]
+    sem = [s for s in a.get("semesters")["results"] if s["program_version"] == r["version"]]
+    assert [s["semester_no"] for s in sem] == [2]
+    # l'assistant y revient pour l'autre semestre, sans toucher aux groupes ; ensuite le programme est figé
+    more = {"cohort": r["cohort"], "semesters": [s1], "modalities": body["modalities"]}
+    a.post("training-setup", more | {"semesters": [{"term": terms["S2"], "courses": s1["courses"]}]}, ok=409)
+    r2 = a.post("training-setup", more, ok=201)
+    assert (r2["cohort"], r2["status"], r2["demands"], r2["groups"]) == (r["cohort"], "published", 4, r["groups"]) and count()[3:] == [2, 4, 12]
+    assert a.post("training-setup", more, ok=409)["code"] == "state"
+    a.post("training-setup", {"semesters": [s1]}, ok=400)
+    # un responsable limité à une unité n'écrit pas dans le catalogue commun
+    unit = a.post("nodes", {"parent": root, "node_type": a.get("node-types")["results"][0]["id"], "code": "DEP", "name": "Département"})["id"]
+    world = {"admin": a}
+    ru = join(world, "assistant.localhost", "ru@assistant.test", "responsable_unite", unit)
+    ru.post("training-setup", body | {"name": "Réseaux"}, ok=403)
+    assert "Câblage" in ru.post("training-setup", body | {"name": "Réseaux", "owner_node": unit, "semesters": [{"term": terms["S1"], "courses": [{"name": "Câblage", "minutes": {mods["CM"]: 60}}]}]}, ok=403)["message"]
+    assert ru.post("training-setup", body | {"name": "Réseaux", "owner_node": unit}, ok=201)["demands"] == 4
+
+
+def test_annee_scolaire_decoupee(platform):
+    """Année, trimestres et périodes de planification créés ensemble ; dates incohérentes refusées sans rien laisser."""
+    t = platform.post("tenants", {"name": "Annees", "slug": "annees", "admin_email": "a@annees.test", "idempotency_key": "annees"}, ok=202)
+    token = platform.post(f"tenants/{t['id']}/invite-admin", {"email": "a@annees.test"})["token"]
+    Api("annees.localhost").post("auth/accept", {"token": token, "password": PW})
+    a = Api("annees.localhost", "a@annees.test")
+    terms = [{"label": "Trimestre 1", "starts_on": "2027-09-01", "ends_on": "2027-12-15"}, {"label": "Trimestre 2", "starts_on": "2028-01-03", "ends_on": "2028-03-31"}]
+    body = {"starts_on": "2027-09-01", "ends_on": "2028-07-31", "terms": terms}
+    a.post("year-setup", body | {"ends_on": "2028-02-01"}, ok=400)
+    a.post("year-setup", body | {"terms": [terms[0], terms[1] | {"starts_on": "2027-12-01"}]}, ok=400)
+    a.post("year-setup", body | {"terms": [terms[0], terms[1] | {"label": "trimestre 1"}]}, ok=400)
+    assert a.get("academic-years")["count"] == a.get("periods")["count"] == 0
+    y = a.post("year-setup", body, ok=201)
+    assert y["code"] == "2027-2028" and [x["code"] for x in a.get("academic-terms")["results"]] == ["T1", "T2"]
+    assert [(p["name"], p["starts_on"]) for p in a.get("periods")["results"]] == [("Trimestre 1 2027-2028", "2027-09-01"), ("Trimestre 2 2027-2028", "2028-01-03")]
+    a.post("year-setup", body, ok=409)
+    a.post("year-setup", {"year": y["id"], "terms": terms}, ok=409)
+    # année saisie sans découpage : on la complète
+    y2 = a.post("academic-years", {"code": "2029", "starts_on": "2029-01-01", "ends_on": "2029-12-01"})
+    a.post("year-setup", {"year": y2["id"], "terms": [{"label": "Année", "starts_on": "2029-01-01", "ends_on": "2029-12-01"}]}, ok=201)
+    assert a.get("academic-terms")["count"] == 3
+    # une période antérieure ajoutée après coup reste à sa place dans le calendrier
+    a.post("periods", {"name": "Zéro", "starts_on": "2027-07-01", "ends_on": "2027-08-15"})
+    assert [p["name"] for p in a.get("periods")["results"]] == ["Zéro", "Trimestre 1 2027-2028", "Trimestre 2 2027-2028", "Année 2029"]
+
+
 def test_reprise_apres_panne(platform, monkeypatch):
     from control import provisioning
     from control.models import ProvisioningJob, TenantDatabase
@@ -573,6 +701,7 @@ def plan(world):
     camp = ad.get("campaigns")["results"][0]["id"]
     # la période fictive a commencé : sans date d'effet future, le calcul est refusé
     assert ad.post(f"campaigns/{camp}/freeze", ok=200)["groups"] == 6
+    assert len(ad.get(f"campaigns/{camp}/freeze")["groups"]) == 6
     assert ad.post(f"campaigns/{camp}/runs", {"idempotency_key": "r0"}, ok=422)["code"] == "effective_date"
     from tenant import planning
     real, planning.today = planning.today, lambda: date(2026, 10, 30)

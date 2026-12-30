@@ -2,7 +2,7 @@ from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView
 
 from control import views as control
-from tenant import attendance, curriculum, imports, operations, planning, resources, timetable, users
+from tenant import attendance, curriculum, imports, operations, planning, resources, timetable, training, users
 
 from .urls_public import urlpatterns as public
 
@@ -53,7 +53,10 @@ api = [
     path("students/import", attendance.StudentImport.as_view()),
     path("timetable", timetable.Timetable.as_view()),
     path("timetable.csv", timetable.TimetableCsv.as_view()),
+    path("training-setup", training.TrainingSetup.as_view()),
+    path("year-setup", training.YearSetup.as_view()),
     path("imports", imports.Imports.as_view()),
+    path("imports/template/<str:kind>", imports.ImportTemplate.as_view()),
     path("imports/<uuid:pk>", imports.ImportDetail.as_view()),
     path("imports/<uuid:pk>/apply", imports.ImportApply.as_view()),
     path("schema", SpectacularAPIView.as_view(urlconf="eduplan_api.urls_tenant")),

@@ -60,6 +60,33 @@ def teaching_group(cohort: M.Cohort, members: list[M.AtomicGroup]) -> M.Teaching
     return tg
 
 
+def generate(o: M.CurriculumTermOffering, cohort: M.Cohort, period: M.PlanningPeriod, whole: set, lo: int, hi: int) -> tuple[int, int]:
+    """Besoins créés et besoins déjà présents. `whole` : modalités suivies par la promotion entière."""
+    groups = list(M.AtomicGroup.objects.filter(cohort=cohort).order_by("code"))
+    if not groups:
+        raise Problem(422, "no_groups", "Cette promotion n'a aucun groupe : répartissez-la d'abord en groupes.")
+    reqs = list(M.CourseRequirement.objects.filter(curriculum_course__unit__curriculum_semester_id=o.curriculum_semester_id).select_related("curriculum_course", "modality"))
+    if not reqs:
+        raise Problem(422, "empty", "Ce semestre du cursus n'a encore aucun volume d'enseignement.")
+    made = skipped = 0
+    for q in reqs:
+        sets = [groups] if q.modality_id in whole else [[g] for g in groups]
+        for members in sets:
+            tg = teaching_group(cohort, members)
+            exists = M.TeachingDemand.objects.filter(planning_period=period, id__in=M.DemandCoverage.objects.filter(offering=o, course_requirement=q).values("demand_id"),
+                                                     ).filter(id__in=M.TeachingDemandGroup.objects.filter(teaching_group=tg).values("demand_id")).exists()
+            if exists:
+                skipped += 1
+                continue
+            longest = min(hi, q.required_minutes)
+            dm = M.TeachingDemand.objects.create(planning_period=period, course_id=q.curriculum_course.course_id, modality=q.modality, required_minutes=q.required_minutes,
+                                                 min_session_minutes=min(lo, longest), max_session_minutes=longest, status="ready")
+            M.TeachingDemandGroup.objects.create(demand=dm, teaching_group=tg)
+            M.DemandCoverage.objects.create(demand=dm, offering=o, course_requirement=q)
+            made += 1
+    return made, skipped
+
+
 class OfferingDemands(TenantView):
     """Besoins d'enseignement d'une ouverture (promotion × semestre de cursus) sur une période. Rejouable sans doublon."""
 
@@ -73,28 +100,6 @@ class OfferingDemands(TenantView):
         period = M.PlanningPeriod.objects.filter(id=d["period"]).first()
         if period is None:
             raise Problem(404, "not_found", "Période inconnue.")
-        groups = list(M.AtomicGroup.objects.filter(cohort=cohort).order_by("code"))
-        if not groups:
-            raise Problem(422, "no_groups", "Cette promotion n'a aucun groupe : répartissez-la d'abord en groupes.")
-        reqs = list(M.CourseRequirement.objects.filter(curriculum_course__unit__curriculum_semester_id=o.curriculum_semester_id).select_related("curriculum_course", "modality"))
-        if not reqs:
-            raise Problem(422, "empty", "Ce semestre du cursus n'a encore aucun volume d'enseignement.")
-        whole = set(d["whole_cohort"])
-        made = skipped = 0
-        for q in reqs:
-            sets = [groups] if q.modality_id in whole else [[g] for g in groups]
-            for members in sets:
-                tg = teaching_group(cohort, members)
-                exists = M.TeachingDemand.objects.filter(planning_period=period, id__in=M.DemandCoverage.objects.filter(offering=o, course_requirement=q).values("demand_id"),
-                                                         ).filter(id__in=M.TeachingDemandGroup.objects.filter(teaching_group=tg).values("demand_id")).exists()
-                if exists:
-                    skipped += 1
-                    continue
-                hi = min(d["max_session"], q.required_minutes)
-                dm = M.TeachingDemand.objects.create(planning_period=period, course_id=q.curriculum_course.course_id, modality=q.modality, required_minutes=q.required_minutes,
-                                                     min_session_minutes=min(d["min_session"], hi), max_session_minutes=hi, status="ready")
-                M.TeachingDemandGroup.objects.create(demand=dm, teaching_group=tg)
-                M.DemandCoverage.objects.create(demand=dm, offering=o, course_requirement=q)
-                made += 1
+        made, skipped = generate(o, cohort, period, set(d["whole_cohort"]), d["min_session"], d["max_session"])
         audit(request, "generate", "offerings", o.id, created=made)
         return Response({"created": made, "skipped": skipped})

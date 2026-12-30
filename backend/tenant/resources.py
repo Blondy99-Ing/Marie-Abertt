@@ -194,7 +194,8 @@ class ListCreate(Collection):
             raise Problem(422, "invalid", "Pagination incorrecte.")
         if limit < 1 or offset < 0:
             raise Problem(422, "invalid", "Pagination incorrecte.")
-        order = next((k for k in ("occurred_at", "sort_order", "code", "last_name", "name", "starts_on", "version_no", "weekday") if k in fields), "pk")
+        # années, semestres, périodes : dans l'ordre du calendrier
+        order = "starts_on" if {"starts_on", "ends_on"} <= set(fields) else next((k for k in ("occurred_at", "sort_order", "code", "last_name", "name", "starts_on", "version_no", "weekday") if k in fields), "pk")
         return Response({"count": qs.count(), "results": self.represent(list(qs.order_by(order if order != "occurred_at" else "-occurred_at", "pk")[offset:offset + limit]))})
 
     def post(self, request):
