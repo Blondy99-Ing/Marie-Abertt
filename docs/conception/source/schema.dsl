@@ -233,6 +233,13 @@ attempts integer =0 {>=0} : Essais
 read_at timestamptz? : Lecture dans l'application
 u outbox_event_id, recipient_user_id, channel : envoi idempotent
 i recipient_user_id, created_at DESC : boîte d'une personne
+# push_devices : Téléphones à prévenir quand l'application est fermée.
+id uuid pk : Téléphone
+user_id uuid : Personne connectée en dernier
+installation varchar(64) : Identifiant Firebase de l'installation
+last_seen_at timestamptz =now : Dernière ouverture de l'application
+u installation : un téléphone, une seule personne
+i user_id : téléphones d'une personne
 
 ## Pédagogie
 # academic_years : Années académiques.

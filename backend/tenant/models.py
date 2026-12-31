@@ -219,6 +219,20 @@ class NotificationDelivery(models.Model):
         db_table = "notification_deliveries"
 
 
+class PushDevice(models.Model):
+    """Téléphones à prévenir quand l'application est fermée."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    user_id = models.UUIDField()
+    installation = models.CharField(max_length=64)
+    last_seen_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "push_devices"
+
+
 class AcademicYear(models.Model):
     """Années académiques."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4)

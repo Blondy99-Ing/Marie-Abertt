@@ -11,6 +11,7 @@ from control.tenancy import current
 from .base import TenantView
 from .models import NotificationDelivery, TenantOutboxEvent
 from .perms import rows
+from .push import alert
 from .timetable import uuid_of
 
 DAYS = ("lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim.")
@@ -38,6 +39,9 @@ def send(users, kind: str, subject, title: str, body: str, screen: str, actor=No
         return
     e = TenantOutboxEvent.objects.create(event_type=kind, aggregate_id=subject, published_at=timezone.now(), payload={"title": title, "body": body, "screen": screen, **link})
     NotificationDelivery.objects.bulk_create([NotificationDelivery(outbox_event=e, recipient_user_id=u, channel="in_app", status="sent") for u in to])
+    # un motif ou un commentaire reste dans l'application ; dates et salles suffisent sur l'écran verrouillé
+    plain = kind.startswith(("timetable.", "absence.")) or kind == "change.applied"
+    alert(to, title, body if plain else "Ouvrez EduPlan pour voir le détail.", screen=screen, date=link.get("date"))
 
 
 def holders(node, perm: str, role=None) -> set:

@@ -1,24 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
-import 'api_client.dart';
 import 'app_state.dart';
 import 'login_screen.dart';
 import 'teacher/shell.dart';
 import 'theme.dart';
 
 class EduPlanApp extends StatefulWidget {
-  const EduPlanApp({super.key, this.state});
-
-  /// Fourni par les tests ; sinon l'application crée le sien.
-  final AppState? state;
+  const EduPlanApp({super.key, required this.state});
+  final AppState state;
   @override
   State<EduPlanApp> createState() => _EduPlanAppState();
 }
 
 class _EduPlanAppState extends State<EduPlanApp> {
-  late final AppState state =
-      widget.state ?? (AppState(ApiClient())..initialize());
+  AppState get state => widget.state;
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: state,

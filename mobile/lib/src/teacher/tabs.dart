@@ -380,6 +380,51 @@ class ProfileTab extends StatelessWidget {
             ],
           ),
         ),
+        if (state.alerts case final on?) ...[
+          const SizedBox(height: 12),
+          EpCard(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SubjectTile(
+                  on
+                      ? Icons.notifications_active_outlined
+                      : Icons.notifications_off_outlined,
+                  size: 40,
+                  color: on ? Ep.success : Ep.error,
+                  background: on ? Ep.successBg : Ep.errorBg,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        on ? 'Alertes activées' : 'Alertes bloquées',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: Ep.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        on
+                            ? 'Vous êtes prévenu même quand EduPlan est fermé.'
+                            : 'Autorisez les notifications d’EduPlan dans les réglages du téléphone, puis revenez ici.',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          height: 1.4,
+                          color: Ep.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: () => Navigator.of(context).push(
@@ -401,7 +446,7 @@ class ProfileTab extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         OutlinedButton.icon(
-          onPressed: state.logout,
+          onPressed: state.signOut,
           style: OutlinedButton.styleFrom(foregroundColor: Ep.error),
           icon: const Icon(Icons.logout_rounded),
           label: const Text('Se déconnecter'),

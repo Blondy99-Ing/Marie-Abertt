@@ -2,3 +2,7 @@
 __pycache__/
 .flutter-home/
 dist/
+# clés Firebase : jamais dans le dépôt
+infrastructure/firebase/*
+!infrastructure/firebase/README.md
+google-services.json

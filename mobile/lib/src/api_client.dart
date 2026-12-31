@@ -131,6 +131,7 @@ class ApiClient {
       _request(path, 'POST', body: body);
   Future<dynamic> put(String path, Object body) =>
       _request(path, 'PUT', body: body);
+  Future<dynamic> delete(String path) => _request(path, 'DELETE');
 
   Future<dynamic> _request(
     String path,

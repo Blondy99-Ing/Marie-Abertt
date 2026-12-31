@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'api_client.dart';
+import 'push.dart';
 import 'teacher/changes_page.dart' show ChangeRequest;
 import 'teacher/messages_page.dart' show Conversation;
 import 'teacher/models.dart';
@@ -9,11 +11,18 @@ import 'teacher/models.dart';
 enum SessionStatus { loading, anonymous, ready }
 
 class AppState extends ChangeNotifier {
-  AppState(this.api, {DateTime Function()? clock})
+  AppState(this.api, {DateTime Function()? clock, this.push})
     : now = clock ?? DateTime.now {
     api.onExpired = _expire;
+    push
+      ?..onId = _announce
+      ..onArrival = pulse
+      ..onOpened = _openAlert;
   }
   final ApiClient api;
+
+  /// Alertes reçues application fermée ; absent des tests qui n'en parlent pas.
+  final Push? push;
   final DateTime Function() now;
   final _rosters = <String, Map<String, dynamic>>{};
   SessionStatus status = SessionStatus.loading;
@@ -45,6 +54,11 @@ class AppState extends ChangeNotifier {
   static const grace = Duration(seconds: 3);
 
   Future<void> initialize() async {
+    await _initialize();
+    await _alerts();
+  }
+
+  Future<void> _initialize() async {
     if (!await api.restore()) {
       status = SessionStatus.anonymous;
       notifyListeners();
@@ -96,7 +110,72 @@ class AppState extends ChangeNotifier {
         code: 'no_teacher',
       );
     status = SessionStatus.ready;
+    unawaited(_alerts());
   });
+
+  // ── alertes, application fermée ────────────────────────────────
+  static const _idKey = 'push_id';
+
+  /// Vrai : ce téléphone est prévenu. Faux : Android bloque les notifications.
+  /// Null : alertes indisponibles ici, ou session non gardée.
+  bool? alerts;
+
+  /// Alerte touchée, à ouvrir dès que l'accueil est affiché.
+  Map<String, dynamic>? opened;
+
+  Future<void> _alerts({bool ask = true}) async {
+    final push = this.push;
+    if (push == null) return;
+    try {
+      // toujours démarré : une alerte a pu ouvrir l'application
+      if (!await push.start() ||
+          !api.remember ||
+          status != SessionStatus.ready) {
+        return;
+      }
+      alerts = await push.allowed(ask: ask);
+      notifyListeners();
+      if (alerts != true) return;
+      if (await api.readLocal(_idKey) case final known?) await _announce(known);
+      await push.register();
+    } catch (_) {
+      // sans les services Google : l'application marche, sans alertes
+      alerts = null;
+      notifyListeners();
+    }
+  }
+
+  /// Au retour dans l'application : l'autorisation a pu être donnée entre-temps.
+  Future<void> recheckAlerts() async {
+    if (alerts == false) await _alerts(ask: false);
+  }
+
+  Future<void> _announce(String id) async {
+    await api.writeLocal(_idKey, id);
+    if (status == SessionStatus.ready) {
+      await _quiet(() => api.put('me/devices/$id', const {}));
+    }
+  }
+
+  void _openAlert(Map<String, dynamic> alert) {
+    opened = alert;
+    notifyListeners();
+  }
+
+  /// Déconnexion voulue : ce téléphone n'est plus prévenu. Une session qui
+  /// expire, elle, laisse les alertes arriver.
+  Future<void> signOut() async {
+    final id = await api.readLocal(_idKey);
+    if (id != null) {
+      await Future.wait([
+        _quiet(() => api.delete('me/devices/$id')),
+        push!.unregister().catchError((_) {}),
+      ]).timeout(const Duration(seconds: 5), onTimeout: () => const []);
+      await api.writeLocal(_idKey, null);
+    }
+    alerts = null;
+    await logout();
+  }
 
   Future<void> refresh() async {
     try {
@@ -140,7 +219,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  static Future<void> _quiet(Future<void> Function() load) async {
+  static Future<void> _quiet(Future<Object?> Function() load) async {
     try {
       await load();
     } on ApiException {

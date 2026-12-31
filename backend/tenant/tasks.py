@@ -12,7 +12,8 @@ from eduplan_solver.model import from_json
 from eduplan_solver.solver import proposals
 from eduplan_solver.verify import verify
 
-from .models import PlanningCampaign, PlanningRun
+from . import push
+from .models import PlanningCampaign, PlanningRun, PushDevice
 
 log = logging.getLogger(__name__)
 WORKERS = 4
@@ -40,3 +41,21 @@ def solve_run(tenant_id: str, run_id: str, profiles: list[str], seconds: int) ->
             log.exception("calcul %s", run_id)
             PlanningRun.objects.filter(id=run_id).update(status="error", finished_at=timezone.now(), diagnostic={"error": type(exc).__name__})
             PlanningCampaign.objects.filter(id=run.campaign_id, status="running").update(status="draft")
+
+
+@shared_task(bind=True, queue="push", max_retries=4)
+def push_alert(self, tenant_id: str, devices: list[str], message: dict) -> None:
+    """Prévient des téléphones ; seuls ceux qui n'ont pas pu l'être sont repris, de plus en plus tard."""
+    sa = push.account()
+    if sa is None:
+        return
+    with tenant_context(tenant_id):
+        late = []
+        for d in PushDevice.objects.filter(id__in=devices):
+            try:
+                push.deliver(sa, d, message)
+            except push.Later as e:
+                log.warning("alerte à reprendre : %s", e)
+                late.append(str(d.id))
+    if late:
+        raise self.retry(args=[tenant_id, late, message], countdown=15 * 4 ** self.request.retries)

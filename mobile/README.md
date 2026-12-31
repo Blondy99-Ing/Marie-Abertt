@@ -23,7 +23,7 @@ Le délai pour valider l'appel est réglé par l'établissement (Configuration �
 
 La session se renouvelle toute seule tant que l'application sert. Après 30 minutes sans l'utiliser, il faut se reconnecter : c'est la durée d'inactivité fixée dans Keycloak (`ssoSessionIdleTimeout`), avec 12 h au plus.
 
-Messages et notifications sont relus régulièrement (toutes les 4 s dans une conversation ouverte, toutes les 20 s ailleurs) tant que l'application est ouverte. Application fermée, rien ne sonne : cela demanderait un service de push (Firebase). Ressources, évaluations et supports de cours ne sont pas encore gérés par EduPlan. Les heures affichées suivent le fuseau du téléphone.
+Messages et notifications sont relus régulièrement (toutes les 4 s dans une conversation ouverte, toutes les 20 s ailleurs) tant que l'application est ouverte. Application fermée, le serveur prévient par Firebase : voir `infrastructure/firebase/README.md`. Sans cette configuration, rien ne sonne et tout le reste fonctionne. Le téléphone s'inscrit après une connexion avec « Se souvenir de moi » et l'accord d'Android ; « Se déconnecter » le retire, une session expirée non. Ressources, évaluations et supports de cours ne sont pas encore gérés par EduPlan. Les heures affichées suivent le fuseau du téléphone.
 
 ## Sur un téléphone, par le Wi-Fi (PC serveur)
 

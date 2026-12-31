@@ -9,8 +9,9 @@ from control.models import TenantMembership
 from control.tenancy import current
 
 from .base import TenantView, audit
-from .models import Conversation, ConversationMember, ConversationMessage
+from .models import Conversation, ConversationMember, ConversationMessage, PushDevice
 from .perms import rows
+from .push import alert
 from .timetable import uuid_of
 
 LIMIT, PAGE, MEMBERS = 4000, 60, 500
@@ -63,6 +64,12 @@ def post(request, c: Conversation, text: str) -> ConversationMessage:
     m = ConversationMessage.objects.create(conversation=c, sender_user_id=request.user.id, body=text, sent_at=now)
     Conversation.objects.filter(pk=c.id).update(last_message_at=now, updated_at=now)
     ConversationMember.objects.filter(conversation_id=c.id, user_id=request.user.id).update(last_read_at=now)
+    others = set(ConversationMember.objects.filter(conversation_id=c.id).exclude(user_id=request.user.id).values_list("user_id", flat=True))
+    if PushDevice.objects.filter(user_id__in=others).exists():
+        writers = people()  # qui a perdu la messagerie n'est plus prévenu
+        me = writers.get(request.user.id, {}).get("name", "")
+        # un seul avis par conversation : le suivant remplace le précédent
+        alert(others & set(writers), f"Message de {me}" if c.kind == "direct" else c.subject, "Ouvrez EduPlan pour le lire." if c.kind == "direct" else f"Nouveau message de {me}", tag=str(c.id), screen="messages", conversation=c.id)
     return m
 
 

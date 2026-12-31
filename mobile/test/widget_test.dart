@@ -1,4 +1,6 @@
+import 'package:eduplan_mobile/src/api_client.dart';
 import 'package:eduplan_mobile/src/app.dart';
+import 'package:eduplan_mobile/src/app_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,7 +12,9 @@ void main() {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(const EduPlanApp());
+      await tester.pumpWidget(
+        EduPlanApp(state: AppState(ApiClient())..initialize()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('Espace enseignant'), findsOneWidget);

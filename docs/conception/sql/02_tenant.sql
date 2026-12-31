@@ -150,6 +150,15 @@ CREATE TABLE notification_deliveries (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- Téléphones à prévenir quand l'application est fermée.
+CREATE TABLE push_devices (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  installation varchar(64) NOT NULL,
+  last_seen_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
 -- Années académiques.
 CREATE TABLE academic_years (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1007,6 +1016,7 @@ CREATE UNIQUE INDEX ON organization_type_rules (parent_type_id, child_type_id);
 CREATE UNIQUE INDEX ON roles (code);
 CREATE UNIQUE INDEX ON user_role_assignments (global_user_id, role_id, scope_node_id, valid_from);
 CREATE UNIQUE INDEX ON notification_deliveries (outbox_event_id, recipient_user_id, channel);
+CREATE UNIQUE INDEX ON push_devices (installation);
 CREATE UNIQUE INDEX ON academic_years (code);
 CREATE UNIQUE INDEX ON academic_terms (academic_year_id, code);
 CREATE UNIQUE INDEX ON academic_levels (code);
@@ -1210,6 +1220,7 @@ CREATE INDEX ON user_role_assignments (scope_node_id);
 CREATE INDEX ON tenant_audit_events (subject_type, subject_id, occurred_at DESC);
 CREATE INDEX ON tenant_outbox_events (created_at) WHERE published_at IS NULL;
 CREATE INDEX ON notification_deliveries (recipient_user_id, created_at DESC);
+CREATE INDEX ON push_devices (user_id);
 CREATE INDEX ON programs (owner_node_id);
 CREATE INDEX ON curriculum_semesters (level_id);
 CREATE INDEX ON curriculum_courses (course_id);

@@ -4,6 +4,11 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Alertes application fermée : actives seulement si le fichier Firebase est là (voir infrastructure/firebase).
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "cm.eduplan.eduplan_mobile"
     compileSdk = flutter.compileSdkVersion

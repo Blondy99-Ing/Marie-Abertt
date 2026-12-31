@@ -95,6 +95,16 @@ services:
     command: ["celery", "-A", "eduplan_api", "worker", "--concurrency", "1", "--loglevel", "INFO"]
     depends_on: {migrate: {condition: service_completed_successfully}, redis: {condition: service_healthy}}
     mem_limit: 3g
+  # alertes des téléphones, à part : un long calcul ne les retarde pas
+  notifier:
+    image: eduplan-backend
+    environment:
+      <<: *api-env
+      EDUPLAN_FCM_CREDENTIALS: /firebase/service-account.json
+    volumes: [secrets:/secrets, ./infrastructure/firebase:/firebase:ro]
+    command: ["celery", "-A", "eduplan_api", "worker", "-Q", "push", "--pool", "threads", "--concurrency", "4", "--loglevel", "INFO"]
+    depends_on: {migrate: {condition: service_completed_successfully}, redis: {condition: service_healthy}}
+    mem_limit: 256m
   front:
     build: ./front
     image: eduplan-front

@@ -33,6 +33,8 @@ class _TeacherShellState extends State<TeacherShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.state.addListener(_alert);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _alert());
     pulse = Timer.periodic(const Duration(seconds: 20), (_) {
       // en arrière-plan, on ne relève rien et la session n'est pas prolongée
       final phase = WidgetsBinding.instance.lifecycleState;
@@ -45,13 +47,51 @@ class _TeacherShellState extends State<TeacherShell>
   @override
   void dispose() {
     pulse?.cancel();
+    widget.state.removeListener(_alert);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) widget.state.pulse();
+    if (state == AppLifecycleState.resumed) {
+      widget.state.pulse();
+      widget.state.recheckAlerts();
+    }
+  }
+
+  /// Alerte touchée sur le téléphone : on ouvre ce dont elle parle.
+  Future<void> _alert() async {
+    final alert = widget.state.opened;
+    if (alert == null || !mounted) return;
+    widget.state.opened = null;
+    // elle visait la personne connectée avant
+    if (alert['user'] != widget.state.me?['id']?.toString()) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    if (alert['screen'] != 'messages') {
+      widget.state.pulse();
+      return go(alert);
+    }
+    try {
+      await widget.state.loadConversations();
+    } catch (_) {
+      // hors réseau : la liste dira l'erreur
+    }
+    if (!mounted) return;
+    final c = widget.state.conversations
+        .where((c) => c.id == alert['conversation'])
+        .firstOrNull;
+    await push(
+      c == null
+          ? MessagesPage(state: widget.state)
+          : ThreadPage(
+              state: widget.state,
+              id: c.id,
+              title: c.title,
+              role: c.role,
+              group: c.group,
+            ),
+    );
   }
 
   Future<void> push(Widget page) =>
@@ -63,7 +103,10 @@ class _TeacherShellState extends State<TeacherShell>
     final n = await Navigator.of(context).push(
       epRoute<Map<String, dynamic>>(NotificationsPage(state: widget.state)),
     );
-    if (n == null || !mounted) return;
+    if (n != null && mounted) await go(n);
+  }
+
+  Future<void> go(Map<String, dynamic> n) async {
     switch (n['screen']) {
       case 'planning':
         final day = DateTime.tryParse('${n['date']}')?.toLocal();

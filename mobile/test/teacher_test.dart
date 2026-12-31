@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:eduplan_mobile/src/api_client.dart';
 import 'package:eduplan_mobile/src/app.dart';
 import 'package:eduplan_mobile/src/app_state.dart';
+import 'package:eduplan_mobile/src/push.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -26,6 +27,36 @@ class _LostKey extends FlutterSecureStorage {
   }) => throw PlatformException(code: 'BadPaddingException');
 }
 
+/// Téléphone qui reçoit des alertes, sans Firebase.
+class FakePush extends Push {
+  bool available = true, permitted = true, registered = false;
+  int asked = 0;
+
+  /// Alerte dont l'appui a lancé l'application.
+  Map<String, dynamic>? launch;
+  @override
+  Future<bool> start() async {
+    if (launch case final alert?) onOpened!(alert);
+    launch = null;
+    return available;
+  }
+
+  @override
+  Future<bool> allowed({required bool ask}) async {
+    if (ask) asked++;
+    return permitted;
+  }
+
+  @override
+  Future<void> register() async {
+    registered = true;
+    onId?.call('telephone-1');
+  }
+
+  @override
+  Future<void> unregister() async => registered = false;
+}
+
 /// Serveur minimal : 42 inscrits, dont les 28 premiers présents une fois notés.
 class FakeServer {
   bool offline = false, attendanceDown = false, expired = false;
@@ -40,6 +71,7 @@ class FakeServer {
   Map<String, dynamic>? log;
   int unread = 0;
   Map<String, int>? delay;
+  final phones = <String>{};
 
   Map<String, dynamic> message(String body, {bool mine = true}) => {
     'id': 'm${messages.length + 1}',
@@ -69,6 +101,12 @@ class FakeServer {
   Object? services(String path, http.Request request) {
     final body = request.body.isEmpty ? const {} : jsonDecode(request.body);
     final writing = request.method != 'GET';
+    if (path.startsWith('me/devices/')) {
+      final id = path.split('/').last;
+      request.method == 'PUT' ? phones.add(id) : phones.remove(id);
+      return const {};
+    }
+    if (path == 'auth/login') return {'access': 'a', 'refresh': 'r'};
     if (path == 'me/inbox') {
       return {
         'notifications': notes.where((n) => n['read'] != true).length,
@@ -1183,5 +1221,124 @@ void main() {
   testWidgets('délai d’appel : celui de l’établissement', (tester) async {
     await start(tester, setup: (s) => s.delay = {'opens': 60, 'closes': 10080});
     expect(find.text('Appel dès 09:00'), findsOneWidget);
+  });
+
+  Future<(FakeServer, FakePush, AppState)> signIn(
+    WidgetTester tester, {
+    bool remember = true,
+    void Function(FakeServer s, FakePush p)? setup,
+  }) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final server = FakeServer(), push = FakePush();
+    setup?.call(server, push);
+    final state = AppState(
+      ApiClient(client: MockClient(server.handle)),
+      clock: () => DateTime(2026, 12, 14, 8, 10),
+      push: push,
+    );
+    await state.initialize();
+    await tester.pumpWidget(EduPlanApp(state: state));
+    await state.login('http://x/api/v1', 'e', 'p', remember: remember);
+    await tester.pumpAndSettle();
+    return (server, push, state);
+  }
+
+  testWidgets('alertes : inscrites à la connexion, retirées en partant', (
+    tester,
+  ) async {
+    final (server, push, _) = await signIn(tester);
+    expect(server.phones, {'telephone-1'});
+    await tester.tap(find.text('Profil'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Alertes activées'),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await press(tester, find.text('Se déconnecter'));
+    expect(server.phones, isEmpty);
+    expect(push.registered, isFalse);
+  });
+
+  testWidgets('alertes : une session expirée ne les coupe pas', (tester) async {
+    final (server, push, state) = await signIn(tester);
+    server.expired = true;
+    await state.pulse();
+    await tester.pumpAndSettle();
+    expect(state.status, SessionStatus.anonymous);
+    expect(server.phones, {'telephone-1'});
+    expect(push.registered, isTrue);
+  });
+
+  testWidgets('alertes : bloquées par Android, puis autorisées', (
+    tester,
+  ) async {
+    final (server, push, state) = await signIn(
+      tester,
+      setup: (_, p) => p.permitted = false,
+    );
+    expect(state.alerts, isFalse);
+    expect(server.phones, isEmpty);
+    push.permitted = true;
+    await state.recheckAlerts();
+    await tester.pumpAndSettle();
+    expect(state.alerts, isTrue);
+    expect(server.phones, {'telephone-1'});
+    expect(push.asked, 1); // on ne redemande pas à chaque retour
+  });
+
+  testWidgets('alertes : ni sans Firebase, ni sur un téléphone prêté', (
+    tester,
+  ) async {
+    var (server, push, state) = await signIn(
+      tester,
+      setup: (_, p) => p.available = false,
+    );
+    expect(state.alerts, isNull);
+    (server, push, state) = await signIn(tester, remember: false);
+    expect(push.asked, 0);
+    expect(server.phones, isEmpty);
+  });
+
+  testWidgets('alerte touchée : la conversation, ou le bon jour', (
+    tester,
+  ) async {
+    final (server, push, _) = await signIn(
+      tester,
+      setup: (s, _) {
+        s.messages.add(s.message('Salle B104', mine: false));
+        s.unread = 1;
+      },
+    );
+    push.onOpened!({'user': 'u1', 'screen': 'messages', 'conversation': 'k1'});
+    await tester.pumpAndSettle();
+    expect(find.text('Salle B104'), findsOneWidget);
+    // une seconde alerte remplace la page ouverte
+    push.onOpened!({
+      'user': 'u1',
+      'screen': 'planning',
+      'date': '2027-01-05T09:15:00Z',
+    });
+    await tester.pumpAndSettle();
+    expect(find.textContaining('4 janv. 2027'), findsOneWidget);
+    // destinée à la personne connectée avant : ignorée
+    push.onOpened!({'user': 'u9', 'screen': 'messages', 'conversation': 'k1'});
+    await tester.pumpAndSettle();
+    expect(find.text('Salle B104'), findsNothing);
+    expect(server.phones, isNotEmpty);
+  });
+
+  testWidgets('alerte qui lance l’application : ouverte après la connexion', (
+    tester,
+  ) async {
+    final (server, _, _) = await signIn(
+      tester,
+      setup: (s, p) {
+        s.messages.add(s.message('Réunion à 9 h', mine: false));
+        p.launch = {'user': 'u1', 'screen': 'messages', 'conversation': 'k1'};
+      },
+    );
+    expect(find.text('Réunion à 9 h'), findsOneWidget);
+    expect(server.phones, {'telephone-1'});
   });
 }

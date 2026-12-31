@@ -1410,6 +1410,127 @@ def test_date_d_effet(world, plan):
     planning.today = lambda: date(2026, 10, 30)
 
 
+@pytest.fixture
+def firebase(monkeypatch, tmp_path):
+    """Faux Google, sur un vrai port : jeton contre signature vérifiée, puis envoi. « replies » impose des réponses par téléphone."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from urllib.parse import parse_qs
+
+    import jwt
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from tenant import push
+    key = rsa.generate_private_key(65537, 2048)
+    fake = SimpleNamespace(sent=[], tokens=0, replies={})
+
+    class Google(BaseHTTPRequestHandler):
+        def do_POST(self):
+            raw = self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path == "/token":
+                claims = jwt.decode(parse_qs(raw.decode())["assertion"][0], key.public_key(), ["RS256"], audience=f"{url}/token")
+                assert claims["iss"] == "edu@projet.test" and claims["scope"].endswith("firebase.messaging")
+                fake.tokens += 1
+                status, body = 200, {"access_token": f"jeton-{fake.tokens}", "expires_in": 3600}
+            else:
+                assert self.path == "/v1/projects/projet-test/messages:send" and self.headers["Authorization"] == f"Bearer jeton-{fake.tokens}"
+                m = json.loads(raw)["message"]
+                queue = fake.replies.get(m["fid"])
+                status, body = queue.pop(0) if queue else (200, {"name": "ok"})
+                if status == 200:
+                    fake.sent.append(m)
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+
+        def log_message(self, *a):
+            pass
+    server = HTTPServer(("127.0.0.1", 0), Google)
+    url = f"http://127.0.0.1:{server.server_port}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+    (tmp_path / "sa.json").write_text(json.dumps({"project_id": "projet-test", "client_email": "edu@projet.test", "private_key_id": "cle-1", "private_key": pem, "token_uri": f"{url}/token"}))
+    monkeypatch.setattr(push, "CREDENTIALS", str(tmp_path / "sa.json"))
+    monkeypatch.setattr(push, "FCM", url)
+    monkeypatch.setitem(push._token, "until", 0.0)
+    yield fake
+    server.shutdown()
+
+
+def test_alertes_telephone(world, plan, firebase, monkeypatch):
+    """Application fermée : le bon téléphone, sans contenu privé, et jamais au prix de l'action elle-même."""
+    from tenant import push, tasks
+    te, pl, ids = join(world, world["host"], "alertes@test.fr", "enseignant"), plan["pl"], {}
+    for k, w in (("te", te), ("pl", pl), ("dir", plan["dir"])):
+        ids[k] = str(w.get("me")["id"])
+    write = lambda text="Texte privé", who=pl, to="te": who.post("conversations", {"members": [ids[to]], "body": text})
+    write()
+    assert firebase.sent == [] and firebase.tokens == 0  # aucun téléphone inscrit : rien ne sort
+    phones = lambda: {r[0]: str(r[1]) for r in sql(world, "SELECT installation, user_id FROM push_devices")}
+    te.call("put", "me/devices/a b", {}, 422)
+    Api("marie-albert.localhost").call("put", "me/devices/telephone-prof-1", {}, 401)
+    for x in ("telephone-prof-1", "telephone-prof-1", "telephone-prof-2"):
+        te.call("put", f"me/devices/{x}", {}, 204)
+    assert phones() == {"telephone-prof-1": ids["te"], "telephone-prof-2": ids["te"]}
+    # message : l'expéditeur est nommé, le texte reste dans EduPlan
+    c = write()
+    assert {m["fid"] for m in firebase.sent} == {"telephone-prof-1", "telephone-prof-2"} and firebase.tokens == 1
+    m = firebase.sent[0]
+    assert m["notification"]["title"].startswith("Message de ") and "Texte privé" not in str(firebase.sent)
+    assert m["data"] == {"screen": "messages", "conversation": str(c["id"]), "user": ids["te"]}
+    assert m["android"]["priority"] == "HIGH" and m["android"]["notification"] == {"channel_id": "alertes", "visibility": "PRIVATE", "tag": str(c["id"])}
+    # on ne se prévient pas soi-même
+    firebase.sent.clear()
+    write(who=te, to="pl")
+    assert firebase.sent == []
+    # désinstallée : oubliée ; en panne : reprise, sans redire aux autres
+    gone = (404, {"error": {"status": "NOT_FOUND", "details": [{"@type": "x", "errorCode": "UNREGISTERED"}]}})
+    firebase.replies = {"telephone-prof-1": [gone], "telephone-prof-2": [(503, {}), (429, {"error": "x"})]}
+    write()
+    assert set(phones()) == {"telephone-prof-2"} and [m["fid"] for m in firebase.sent] == ["telephone-prof-2"]
+    # jeton Google refusé : redemandé
+    firebase.sent.clear()
+    firebase.replies = {"telephone-prof-2": [(401, {})]}
+    write()
+    assert firebase.tokens == 2 and len(firebase.sent) == 1
+    # une notification d'emploi du temps porte dates et salles ; un motif de refus, non
+    from control.tenancy import tenant_context
+    from tenant import notify
+    import uuid
+    firebase.sent.clear()
+    with tenant_context(world["marie-albert"]["id"]):
+        me = uuid.UUID(ids["te"])
+        notify.send([me], "timetable.changed", uuid.uuid4(), "Votre emploi du temps a changé", "Algèbre : annulé", "planning", date="2027-01-05T09:15:00Z")
+        notify.send([me], "change.rejected", uuid.uuid4(), "Demande refusée", "Motif confidentiel", "changes")
+    assert [m["notification"]["body"] for m in firebase.sent] == ["Algèbre : annulé", "Ouvrez EduPlan pour voir le détail."]
+    assert firebase.sent[0]["data"]["date"] == "2027-01-05T09:15:00Z" and "date" not in firebase.sent[1]["data"]
+    # file d'attente en panne : le message part quand même
+    firebase.sent.clear()
+    with monkeypatch.context() as mp:
+        mp.setattr(tasks.push_alert, "apply_async", lambda *a, **k: (_ for _ in ()).throw(OSError("redis")))
+        write("Malgré la panne")
+    assert te.get("conversations")[0]["last"] == "Malgré la panne" and firebase.sent == []
+    # oublié depuis longtemps, ou sans configuration : silence
+    sql(world, "UPDATE push_devices SET last_seen_at = now() - interval '61 days'")
+    write()
+    assert firebase.sent == []
+    te.call("put", "me/devices/telephone-prof-2", {}, 204)
+    with monkeypatch.context() as mp:
+        mp.setattr(push, "CREDENTIALS", "/absent.json")
+        write()
+    assert firebase.sent == [] and phones()
+    # le téléphone change de main : l'ancien compte ne peut plus le retirer, et n'y est plus prévenu
+    plan["dir"].call("put", "me/devices/telephone-prof-2", {}, 204)
+    te.delete("me/devices/telephone-prof-2")
+    assert phones() == {"telephone-prof-2": ids["dir"]}
+    write()
+    assert firebase.sent == []
+    plan["dir"].delete("me/devices/telephone-prof-2")
+    assert phones() == {}
+
+
 def test_calcul_defaillant_ne_reste_pas_en_cours(world, plan, monkeypatch):
     from tenant import tasks
     monkeypatch.setattr(tasks, "proposals", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boum")))
