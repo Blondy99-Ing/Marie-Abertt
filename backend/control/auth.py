@@ -56,6 +56,67 @@ def user_from(token: str, aud: str, kind: str) -> User:
     return user
 
 
+def _organization_aliases(claim) -> set[str]:
+    """Normalise les formes de claim Organization émises par les versions récentes de Keycloak."""
+    if isinstance(claim, dict):
+        return {str(k) for k in claim}
+    if isinstance(claim, list):
+        # forme par défaut de Keycloak 26 : ["alias"] ; forme détaillée : [{"alias": …}]
+        return {str(x.get("alias") or x.get("name")) if isinstance(x, dict) else str(x) for x in claim}
+    if isinstance(claim, str):
+        return {claim}
+    return set()
+
+
+def keycloak_user(claims: dict, aud: str) -> User:
+    email = str(claims.get("email", "")).strip().lower()
+    if not email or (settings.KEYCLOAK_REQUIRE_VERIFIED_EMAIL and claims.get("email_verified") is not True):
+        raise exceptions.AuthenticationFailed("Adresse email Keycloak absente ou non vérifiée.")
+    if aud != CONTROL and settings.KEYCLOAK_REQUIRE_ORGANIZATION:
+        aliases = _organization_aliases(claims.get("organization"))
+        if request_slug := claims.get("eduplan_tenant"):
+            aliases.add(str(request_slug))
+        tenant_slug = TenantMembership.objects.filter(user__email_normalized=email, tenant_id=aud, status="active").values_list("tenant__slug", flat=True).first()
+        if tenant_slug not in aliases:
+            raise exceptions.AuthenticationFailed("Le jeton n'appartient pas à cette organisation.")
+    user = User.objects.filter(email_normalized=email).first()
+    if user is None or not allowed(user, aud):
+        raise exceptions.AuthenticationFailed("Compte EduPlan non provisionné pour cet espace.")
+    if aud == CONTROL:
+        roles = set((claims.get("realm_access") or {}).get("roles") or [])
+        if "platform_admin" not in roles:
+            raise exceptions.AuthenticationFailed("Rôle plateforme requis.")
+    User.objects.filter(id=user.id).update(last_login_at=timezone.now())
+    return user
+
+
+_JWKS: jwt.PyJWKClient | None = None
+
+
+def jwks() -> jwt.PyJWKClient:
+    """Un client par processus : les clés restent en cache 5 min, et une clé inconnue (rotation) déclenche une relecture."""
+    global _JWKS
+    if _JWKS is None or _JWKS.uri != settings.KEYCLOAK_JWKS_URL:
+        _JWKS = jwt.PyJWKClient(settings.KEYCLOAK_JWKS_URL, cache_jwk_set=True, lifespan=300, timeout=5)
+    return _JWKS
+
+
+def user_from_keycloak(token: str, aud: str) -> User:
+    try:
+        key = jwks().get_signing_key_from_jwt(token).key
+        claims = jwt.decode(
+            token,
+            key,
+            algorithms=["RS256", "RS384", "RS512", "ES256", "ES384", "ES512"],
+            audience=settings.KEYCLOAK_AUDIENCE,
+            issuer=settings.KEYCLOAK_PUBLIC_ISSUER,
+            options={"require": ["exp", "iat", "iss", "sub", "aud"]},
+        )
+    except (jwt.PyJWTError, jwt.exceptions.PyJWKClientError, ValueError):
+        raise exceptions.AuthenticationFailed("Jeton Keycloak invalide ou expiré.")
+    return keycloak_user(claims, aud)
+
+
 def login(email: str, password: str, aud: str) -> User:
     global _DUMMY
     user = User.objects.filter(email_normalized=email.strip().lower()).first()
@@ -74,7 +135,19 @@ class TokenAuthentication(authentication.BaseAuthentication):
         h = request.headers.get("Authorization", "")
         if not h.startswith("Bearer "):
             return None
-        u = user_from(h[7:], audience(request), "access")
+        token, aud = h[7:], audience(request)
+        try:
+            algorithm = jwt.get_unverified_header(token).get("alg")
+        except jwt.PyJWTError:
+            raise exceptions.AuthenticationFailed("Jeton invalide ou expiré.")
+        if settings.AUTH_MODE == "local":
+            u = user_from(token, aud, "access")
+        elif settings.AUTH_MODE == "keycloak":
+            u = user_from_keycloak(token, aud)
+        elif algorithm == "HS256":
+            u = user_from(token, aud, "access")
+        else:
+            u = user_from_keycloak(token, aud)
         return Principal(u.id, u.email_normalized, u.is_platform_admin), None
 
     def authenticate_header(self, request):

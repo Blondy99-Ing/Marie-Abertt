@@ -9,6 +9,8 @@ urlpatterns = [
     *public,
     path("control/v1/auth/login", views.Login.as_view()),
     path("control/v1/auth/refresh", views.Refresh.as_view()),
+    path("control/v1/auth/config", views.AuthConfig.as_view()),
+    path("control/v1/me", views.ControlMe.as_view()),
     path("control/v1/tenants", views.Tenants.as_view()),
     path("control/v1/tenants/<uuid:pk>", views.TenantDetail.as_view()),
     path("control/v1/tenants/<uuid:pk>/retry", views.TenantRetry.as_view()),

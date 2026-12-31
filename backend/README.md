@@ -11,7 +11,7 @@ docker compose up -d --build --wait api worker
 python backend/tools/demo.py
 ```
 
-Interface : branche `front`, `docker compose up -d --build`, puis `http://marie-albert.localhost:3200`. `python backend/tools/demo.py --brute` crée en plus le client `atelier`, avec cinq blocages à corriger à l'écran.
+Interface et connexion : `docker compose up -d --build --wait` démarre aussi le front et Keycloak ; voir [`infrastructure/keycloak/README.md`](../infrastructure/keycloak/README.md), puis `http://marie-albert.localhost:3200`. `python backend/tools/demo.py --brute` crée en plus le client `atelier`, avec cinq blocages à corriger à l'écran.
 
 La démonstration crée un client, quatre comptes, charge un jeu fictif, calcule trois propositions, fait approuver et publier la première. Le client ne doit pas exister (`docker compose down -v` efface la base de développement).
 
@@ -43,6 +43,8 @@ Avant tout déploiement : définir `POSTGRES_PASSWORD` et `EDUPLAN_SECRET_KEY`, 
 
 ### Isolation
 
+- Identité : jeton EduPlan (mot de passe) ou Keycloak selon `EDUPLAN_AUTH_MODE` (`local`, `hybrid`, `keycloak`). Un jeton Keycloak doit porter l'organisation de l'établissement visité, une adresse vérifiée et une adhésion active dans EduPlan.
+
 - L'hôte désigne un client candidat. Il faut ensuite un jeton émis **pour ce client**, une adhésion active et un droit local.
 - Chaque client a sa base et son compte SQL, qui ne peut ouvrir ni une autre base cliente, ni la base centrale, ni écrire le registre officiel.
 - Retirer un membre coupe aussitôt ses jetons.
@@ -61,6 +63,14 @@ Réponse `{code, message, details}` : `401` connexion, `403` droit, `404` inconn
 2. `PATCH occurrences/{id}` ajuste un brouillon et renvoie les conflits.
 3. `POST versions/{id}/submit`, `approval-steps/{id}/decide`, `versions/{id}/publish`.
 4. Après publication : `resource-blocks`, `change-requests`, `sessions/{id}/execution`.
+
+### Recalcul en cours d'année
+
+Un calcul part d'une version de base (`base_version`, par défaut la version publiée ; `fresh: true` pour tout recalculer). Ses séances verrouillées (la série, ou une occurrence à venir) restent en place. L'optimisation est lexicographique : (1) maximiser le volume placé, (2) minimiser strictement les déplacements, puis (3) améliorer trous, préférences, salles et créneaux tardifs sans dégrader les deux premiers résultats. Une amélioration de confort ne peut donc plus provoquer une cascade de déplacements. Chaque proposition indique `coverage.soft.moved`, le nombre de séances déplacées.
+
+Le solveur amorce aussi la recherche par un appariement entre les séances antérieures et les nouvelles demandes compatibles. `coverage.optimality` expose le statut CP-SAT, la valeur de l'objectif, sa meilleure borne et l'écart relatif. `optimal` signifie que les trois niveaux sont mathématiquement prouvés ; `feasible` signifie que le planning est valide et que la recherche peut encore améliorer le confort dans la limite de temps.
+
+Absences, maintenances et fermetures déjà déclarées (`resource-blocks`) : la semaine type ne peut pas les éviter, donc chaque séance datée qui tombe dessus est déplacée dans sa semaine, au créneau libre le plus proche pour toutes ses ressources. Sans créneau, elle reste et le conflit la signale. Bilan dans `coverage.absences` (`moved`, `unresolved`).
 
 ### Date d'effet
 
@@ -85,10 +95,11 @@ Jeux fictifs, 4 threads, machine de développement partagée. Indicatif, voir l'
 
 ## Limites
 
-- Aucune donnée réelle ; douze écrans du front ne sont pas encore reliés.
+- Aucune donnée réelle ; l'écran Présences du front n'est pas encore relié.
+- Console : pas de domaine personnalisé par établissement, ni de fermeture définitive, ni de courriel d'invitation.
 - Courriels non branchés : le jeton d'invitation est rendu une fois à son auteur. Les événements sortants sont écrits mais pas diffusés.
 - Double authentification, export PDF, imports autres qu'enseignants et salles : à faire.
-- Solveur : un seul calendrier (racine) ; ni absences datées, ni séances verrouillées à partir de la date d'effet, ni stabilité : un recalcul peut déplacer tout ce qui suit.
+- Solveur : un seul calendrier (racine) ; ni absences datées, les absences ponctuelles sont évitées par déplacement dans la semaine, sans revérifier les plafonds quotidiens ; une absence déclarée après publication reste à traiter par une demande de changement.
 - Les conflits recalculés couvrent collisions, indisponibilités, capacité et volume ; pas les trajets, équipements, plafonds ni le calendrier après un déplacement manuel.
 - Les référentiels sans nœud responsable (salles, enseignants, matières, besoins) ne se modifient qu'avec un droit sur tout le client.
 - Description OpenAPI complète pour les référentiels, sommaire pour les actions.

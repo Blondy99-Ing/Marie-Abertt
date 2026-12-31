@@ -58,19 +58,36 @@ RESOURCES = [
     Res("requirements", M.CourseRequirement, *ACA, scope="curriculum_course__unit__" + UNIT, links={"room_types": L(M.RequirementRoomType, "course_requirement", "room_type"), "equipment": L(M.RequirementEquipment, "course_requirement", "equipment", "min_quantity")}),
     Res("cohorts", M.Cohort, *ACA, scope="owner_node_id"), Res("offerings", M.CurriculumTermOffering, *ACA, scope="cohort__owner_node_id", readonly=("program_version_id", "level_id", "academic_year_id")),
     Res("atomic-groups", M.AtomicGroup, *ACA, scope="cohort__owner_node_id"), Res("teaching-groups", M.TeachingGroup, *ACA, links={"members": L(M.TeachingGroupMember, "teaching_group", "atomic_group")}),
-    Res("student-access", M.StudentGroupAccess, "users.manage", "users.manage"),
+    Res("student-access", M.StudentGroupAccess, "users.manage", "users.manage"), Res("students", M.Student, "academics.read", "academics.manage"), Res("student-enrollments", M.StudentEnrollment, "academics.read", "academics.manage"),
     Res("demands", M.TeachingDemand, *ACA, readonly=("status",), links={"coverages": L(M.DemandCoverage, "demand", "offering", "course_requirement"), "groups": L(M.TeachingDemandGroup, "demand", "teaching_group"), "room_types": L(M.DemandRoomType, "demand", "room_type")}),
-    Res("assignments", M.TeachingAssignment, *ACA, readonly=("assigned_by",)),
+    Res("assignments", M.TeachingAssignment, "academics.read", "assignments.manage", readonly=("assigned_by",)),
     Res("teachers", M.Teacher, *RES), Res("availability", M.TeacherAvailability, *RES), Res("preferences", M.TeacherPreference, *RES), Res("workloads", M.TeacherWorkloadPolicy, *RES), Res("affiliations", M.TeacherAffiliation, *RES, scope="node_id"),
     Res("sites", M.Site, *RES), Res("buildings", M.Building, *RES), Res("floors", M.Floor, *RES), Res("room-types", M.RoomType, *RES), Res("equipment-types", M.EquipmentType, *RES),
-    Res("rooms", M.Room, *RES, links={"equipment": L(M.RoomEquipment, "room", "equipment", "quantity")}), Res("travel-zones", M.TravelZone, *RES), Res("travel-times", M.TravelTime, *RES),
+    Res("rooms", M.Room, *RES, links={"equipment": L(M.RoomEquipment, "room", "equipment", "quantity"), "priorities": L(M.RoomNodePriority, "room", "node", "priority")}), Res("travel-zones", M.TravelZone, *RES), Res("travel-times", M.TravelTime, *RES),
     Res("schedulable-resources", M.SchedulableResource, "resources.read", None, ops="r"),
-    Res("calendars", M.CalendarPolicy, *CAL), Res("calendar-slots", M.CalendarTimeSlot, *CAL), Res("calendar-exceptions", M.CalendarException, *CAL),
+    Res("calendars", M.CalendarPolicy, *CAL, links={"programs": L(M.CalendarPolicyProgram, "policy", "program")}),
+    Res("calendar-slots", M.CalendarTimeSlot, *CAL, links={"modalities": L(M.CalendarTimeSlotModality, "slot", "modality")}), Res("calendar-exceptions", M.CalendarException, *CAL),
     Res("periods", M.PlanningPeriod, *PLA), Res("phases", M.PlanningPhase, *PLA),
     Res("campaigns", M.PlanningCampaign, *PLA, scope="owner_node_id", readonly=("status", "created_by")), Res("campaign-scopes", M.PlanningScope, *PLA, scope="campaign__owner_node_id"),
     Res("constraints", M.ConstraintDefinition, "planning.read", None, ops="r"), Res("campaign-constraints", M.CampaignConstraintSettings, *PLA, scope="campaign__owner_node_id"),
     Res("versions", M.TimetableVersion, "planning.read", None, scope="campaign__owner_node_id", ops="r"),
 ]
+
+
+# Référentiels désignés par leur libellé à l'écran : avec deux homonymes (« pc » et « PC »), un cours peut exiger
+# l'exemplaire qu'aucune salle ne possède.
+UNIQUE_NAMES = {M.EquipmentType: "label", M.RoomType: "label", M.AcademicLevel: "label", M.TeachingModality: "name"}
+
+
+def check_unique(res: Res, data: dict, obj=None) -> None:
+    name = UNIQUE_NAMES.get(res.model)
+    for f in ("code", name) if name else ():
+        value = data.get(f)
+        # une valeur inchangée reste acceptée : un doublon ancien doit pouvoir être modifié pour être corrigé
+        if value is None or (obj and value.lower() == getattr(obj, f).lower()):
+            continue
+        if res.model.objects.filter(**{f + "__iexact": value}).exclude(pk=obj.pk if obj else None).exists():
+            raise Problem(409, "duplicate", f"« {value} » existe déjà.")
 
 
 def serializer_for(res: Res):
@@ -159,6 +176,8 @@ class ListCreate(Collection):
                 continue
             if k not in fields:
                 raise Problem(422, "invalid", f"Filtre inconnu : {k}.")
+            if fields[k].get_internal_type() == "BooleanField" and v.lower() in ("true", "false"):
+                v = v.lower() == "true"  # ?is_root=true, comme les clients HTTP l'écrivent
             try:
                 qs = qs.filter(**{k: None if v == "null" else v})
             except (ValidationError, ValueError):
@@ -175,7 +194,8 @@ class ListCreate(Collection):
             raise Problem(422, "invalid", "Pagination incorrecte.")
         if limit < 1 or offset < 0:
             raise Problem(422, "invalid", "Pagination incorrecte.")
-        order = next((k for k in ("occurred_at", "sort_order", "code", "last_name", "name", "starts_on", "version_no", "weekday") if k in fields), "pk")
+        # années, semestres, périodes : dans l'ordre du calendrier
+        order = "starts_on" if {"starts_on", "ends_on"} <= set(fields) else next((k for k in ("occurred_at", "sort_order", "code", "last_name", "name", "starts_on", "version_no", "weekday") if k in fields), "pk")
         return Response({"count": qs.count(), "results": self.represent(list(qs.order_by(order if order != "occurred_at" else "-occurred_at", "pk")[offset:offset + limit]))})
 
     def post(self, request):
@@ -186,12 +206,15 @@ class ListCreate(Collection):
         extra = stamp(self.res, request)
         if self.res.model is M.CurriculumTermOffering:
             # niveau, maquette et année viennent de la promotion ; la base vérifie la cohérence avec le semestre et la période
-            c = s.validated_data["cohort"]
+            c = M.Cohort.objects.filter(id=s.validated_data["cohort_id"]).first()
+            if c is None:
+                raise Problem(422, "invalid", "Promotion inconnue.")
             extra |= {"program_version_id": c.program_version_id, "level_id": c.level_id, "academic_year_id": c.academic_year_id}
         if self.res.model is M.OrganizationNode:
             if s.validated_data.get("parent") is None:
                 raise Problem(422, "invalid", "Un nœud doit avoir un parent ; la racine existe déjà.")
             check_type(s.validated_data["parent"], s.validated_data["node_type"])
+        check_unique(self.res, s.validated_data)
         obj = s.save(**extra)
         write_links(self.res, obj, request.data)
         self.check_write(obj)
@@ -229,6 +252,7 @@ class Detail(Collection):
             raise Problem(422, "system_role", "Un rôle prédéfini ne se modifie pas.")
         s = self.serializer(obj, data=request.data, partial=True)
         s.is_valid(raise_exception=True)
+        check_unique(self.res, s.validated_data, self.one(pk, self.res.write))
         extra = {"row_version": obj.row_version + 1} if self.res.model is M.OrganizationNode else {}
         obj = s.save(**extra)
         write_links(self.res, obj, request.data)
@@ -260,11 +284,14 @@ def check_row_version(node, request) -> None:
 
 
 def check_type(parent, node_type) -> None:
-    """Dès qu'une règle existe pour le type du parent, seules les relations permises passent."""
-    rules = M.OrganizationTypeRule.objects.filter(parent_type_id=parent.node_type_id)
+    """Arbre libre par défaut ; seule une interdiction explicite bloque une relation.
+
+    Une liste blanche rendait toute nouvelle forme d'université dépendante du code ou d'une
+    matrice exhaustive. Les règles servent désormais de garde-fous ciblés, jamais de modèle imposé.
+    """
     if parent.archived_at:
         raise Problem(422, "archived", "Le parent est archivé.")
-    if rules.exists() and not rules.filter(child_type=node_type, allowed=True).exists():
+    if M.OrganizationTypeRule.objects.filter(parent_type_id=parent.node_type_id, child_type=node_type, allowed=False).exists():
         raise Problem(422, "type_rule", "Ce type n'est pas permis sous ce parent.")
 
 

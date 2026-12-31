@@ -5,13 +5,14 @@ import hashlib
 import json
 import uuid
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import psycopg
 from psycopg.types.json import Jsonb
 
 from . import datasets
-from .model import Busy, Calendar, Demand, Instance, Proposal, Room, Teacher, Window, check_references, dump, hhmm
+from .model import Busy, Calendar, Demand, Instance, Lock, Proposal, Room, Teacher, Window, check_references, dump, hhmm
 
 NS = uuid.UUID("5f0c6f0e-8a55-4d0e-9a3e-6f1d1c7c4a40")
 ACTOR = uuid.uuid5(NS, "planificateur")
@@ -139,15 +140,16 @@ def seed(cur: psycopg.Cursor, actor: uuid.UUID = ACTOR, base: bool = True, shift
 
 
 # ── lecture ──────────────────────────────────────────────────────
-def teaching_weeks(cur: psycopg.Cursor, start: date, end: date, tz: str, origin: date) -> int:
+def teaching_weeks(cur: psycopg.Cursor, policy: uuid.UUID, start: date, end: date, tz: str, origin: date) -> int:
     """Plus grand nombre de semaines que tout jour ouvré garantit, en comptant séparément les semaines A et B."""
     cur.execute("""
         SELECT s.weekday, mod((date_trunc('week', d)::date - date_trunc('week', %(o)s::date)::date) / 7, 2) AS b, count(DISTINCT d)
         FROM generate_series(%(a)s::date, %(e)s::date, interval '1 day') d
         JOIN calendar_time_slots s ON s.weekday = extract(isodow FROM d) AND s.slot_kind = 'teaching'
-        WHERE NOT EXISTS (SELECT 1 FROM calendar_exceptions x WHERE x.policy_id = s.policy_id AND x.kind <> 'opening'
+        WHERE s.policy_id = %(policy)s
+          AND NOT EXISTS (SELECT 1 FROM calendar_exceptions x WHERE x.policy_id = s.policy_id AND x.kind <> 'opening'
               AND tstzrange(x.starts_at, x.ends_at) && tstzrange((d::date + s.start_time) AT TIME ZONE %(tz)s, (d::date + s.end_time) AT TIME ZONE %(tz)s))
-        GROUP BY 1, 2""", {"a": start, "e": end, "tz": tz, "o": origin})
+        GROUP BY 1, 2""", {"policy": policy, "a": start, "e": end, "tz": tz, "o": origin})
     n: dict = defaultdict(dict)
     for wd, b, c in cur.fetchall():
         n[wd][int(b)] = c
@@ -158,27 +160,30 @@ def teaching_weeks(cur: psycopg.Cursor, start: date, end: date, tz: str, origin:
     return best
 
 
-def read_instance(cur: psycopg.Cursor, campaign: uuid.UUID, step: int = 15) -> Instance:
+def read_instance(cur: psycopg.Cursor, campaign: uuid.UUID, step: int = 15, base: uuid.UUID | None = None, fresh: bool = False) -> Instance:
     """Construit l'entrée du solveur depuis la base. Prototype : un seul calendrier, celui de la racine."""
     cur.execute("SELECT p.id, p.starts_on, p.ends_on, c.effective_from FROM planning_campaigns c JOIN planning_periods p ON p.id = c.period_id WHERE c.id = %s", (campaign,))
     period, start, end, effective = cur.fetchone()
     effective = max(start, effective or start)
-    cur.execute("SELECT c.id, c.timezone FROM calendar_policies c JOIN organization_nodes n ON n.id = c.scope_node_id WHERE n.is_root ORDER BY c.priority DESC LIMIT 1")
+    # un profil réservé à certaines formations ne vaut pas pour tout l'établissement ; l'ordre départage toujours les égalités
+    cur.execute("""SELECT c.id, c.timezone FROM calendar_policies c JOIN organization_nodes n ON n.id = c.scope_node_id WHERE n.is_root
+        ORDER BY EXISTS (SELECT 1 FROM calendar_policy_programs x WHERE x.policy_id = c.id), c.priority DESC, c.created_at, c.id LIMIT 1""")
     policy, tz = cur.fetchone()
 
     def mn(t) -> int:
         return t.hour * 60 + t.minute
 
     cur.execute("SELECT weekday, start_time, end_time FROM calendar_time_slots WHERE policy_id = %s AND slot_kind = 'teaching'", (policy,))
-    cal = Calendar(step, [Window(d, mn(a), mn(b)) for d, a, b in cur.fetchall()], teaching_weeks(cur, effective, end, tz, start))
+    cal = Calendar(step, [Window(d, mn(a), mn(b)) for d, a, b in cur.fetchall()], teaching_weeks(cur, policy, effective, end, tz, start))
     cur.execute("SELECT g.id, g.size_estimate, c.max_daily_minutes FROM planning_campaign_groups x JOIN atomic_groups g ON g.id = x.atomic_group_id JOIN cohorts c ON c.id = g.cohort_id WHERE x.campaign_id = %s", (campaign,))
     rows = cur.fetchall()
     groups = {str(i): n for i, n, _ in rows}
     daily = {str(i): m for i, _, m in rows}
 
-    cur.execute("SELECT t.id, concat_ws(' ', t.title, t.last_name, t.first_name), w.max_daily_minutes, w.max_weekly_minutes FROM teachers t LEFT JOIN LATERAL (SELECT * FROM teacher_workload_policies p WHERE p.teacher_id = t.id AND p.valid_from <= %s ORDER BY valid_from DESC LIMIT 1) w ON true WHERE t.status = 'active'", (start,))
+    # charge et disponibilités valables à la date d'effet : un enseignant arrivé en cours de période doit pouvoir être planifié
+    cur.execute("SELECT t.id, concat_ws(' ', t.title, t.last_name, t.first_name), w.max_daily_minutes, w.max_weekly_minutes FROM teachers t LEFT JOIN LATERAL (SELECT * FROM teacher_workload_policies p WHERE p.teacher_id = t.id AND p.valid_from <= %s ORDER BY valid_from DESC LIMIT 1) w ON true WHERE t.status = 'active'", (effective,))
     teachers = {str(i): Teacher(str(i), n, None, [], d or 480, w or 1500) for i, n, d, w in cur.fetchall()}
-    cur.execute("SELECT teacher_id, weekday, time_start, time_end FROM teacher_availability WHERE effect = 'available' AND valid_from <= %s AND (valid_to IS NULL OR valid_to >= %s)", (start, end))
+    cur.execute("SELECT teacher_id, weekday, time_start, time_end FROM teacher_availability WHERE effect = 'available' AND valid_from <= %s AND (valid_to IS NULL OR valid_to >= %s)", (effective, end))
     for i, d, a, b in cur.fetchall():
         if str(i) in teachers:
             t = teachers[str(i)]
@@ -233,7 +238,29 @@ def read_instance(cur: psycopg.Cursor, campaign: uuid.UUID, step: int = 15) -> I
         GROUP BY 1, 2, 3, 4, 5, 6""", {"tz": tz, "a": start, "x": effective, "e": end, "c": campaign})
     names = {"teacher": teachers, "room": rooms, "atomic_group": groups}
     busy = [Busy("group" if k == "atomic_group" else k, i, Window(d, mn(a), mn(b)), "AB"[p]) for k, i, d, a, b, p in cur.fetchall() if i in names[k]]
-    inst = Instance("Base cliente", cal, groups, teachers, rooms, demands, travel, [], busy, 480, daily, {"start": start.isoformat(), "end": end.isoformat(), "effective": effective.isoformat(), "timezone": tz, "policy": str(policy)})
+    # version de base : par défaut la version publiée. Ses séances verrouillées (série, ou une occurrence à venir) restent
+    # en place ; les autres servent de référence de stabilité. `fresh` : tout recalculer, sans référence.
+    locks, previous = [], []
+    if not fresh:
+        if base is None:
+            cur.execute("SELECT id FROM timetable_versions WHERE campaign_id = %s AND state = 'published'", (campaign,))
+            base = (cur.fetchone() or [None])[0]
+        if base is not None:
+            cur.execute("""
+                SELECT s.demand_id::text, s.weekday, s.local_start_time, s.duration_minutes, s.week_interval, s.anchor_date,
+                  s.is_locked OR EXISTS (SELECT 1 FROM course_occurrences o WHERE o.series_id = s.id AND o.is_locked AND o.status = 'planned'
+                                          AND o.starts_at >= %(x)s::timestamp AT TIME ZONE %(tz)s),
+                  (SELECT x.room_id::text FROM course_occurrences o JOIN occurrence_resources r ON r.occurrence_id = o.id
+                     JOIN schedulable_resources x ON x.id = r.resource_id AND x.kind = 'room' WHERE o.series_id = s.id ORDER BY o.starts_at LIMIT 1)
+                FROM session_series s WHERE s.version_id = %(v)s AND s.ends_on >= %(x)s""", {"v": base, "x": effective, "tz": tz})
+            for did, wd, t, dur, interval, anchor, is_locked, room in cur.fetchall():
+                if did not in demands:
+                    continue
+                parity = "AB" if interval == 1 else "AB"[((anchor - start).days // 7) % 2]
+                (locks if is_locked else previous).append(Lock(did, wd, mn(t), dur, room if room in rooms else None, parity))
+    inst = Instance("Base cliente", cal, groups, teachers, rooms, demands, travel, locks, busy, 480, daily,
+                    {"start": start.isoformat(), "end": end.isoformat(), "effective": effective.isoformat(), "timezone": tz, "policy": str(policy),
+                     "base_version": str(base) if base and not fresh else None}, previous)
     check_references(inst)
     return inst
 
@@ -273,7 +300,10 @@ def store(cur: psycopg.Cursor, inst: Instance, campaign: uuid.UUID, props: list[
         ver = uuid.uuid4()
         out.append(ver)
         cur.execute("INSERT INTO timetable_versions(id, campaign_id, version_no, label, run_id, based_on_version_id, objective_value, coverage, created_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                    (ver, campaign, no, f"Proposition {LABELS.get(p.profile, p.profile)}", run, based, p.objective, Jsonb({"unplaced_minutes_per_cycle": p.unplaced, "soft": p.soft}), actor))
+                    (ver, campaign, no, f"Proposition {LABELS.get(p.profile, p.profile)}", run, based, p.objective,
+                     Jsonb({"unplaced_minutes_per_cycle": p.unplaced, "soft": p.soft,
+                            "optimality": {"status": p.status, "objective": p.objective,
+                                           "best_bound": p.best_bound, "relative_gap": p.relative_gap}}), actor))
         series, sg, sr = [], [], []
         dated: dict[str, list] = defaultdict(list)
         for x in p.sessions:
@@ -301,6 +331,9 @@ def store(cur: psycopg.Cursor, inst: Instance, campaign: uuid.UUID, props: list[
         cur.executemany("INSERT INTO course_occurrences(id, version_id, session_id, series_id, starts_at, ends_at) VALUES (%s,%s,%s,%s,%s,%s)", occ)
         cur.execute("INSERT INTO occurrence_groups SELECT o.id, g.teaching_group_id FROM course_occurrences o JOIN series_groups g ON g.series_id = o.series_id WHERE o.version_id = %s", (ver,))
         cur.execute("INSERT INTO occurrence_resources SELECT o.id, r.resource_id, r.role FROM course_occurrences o JOIN series_resources r ON r.series_id = o.series_id WHERE o.version_id = %s", (ver,))
+        # absences et fermetures ponctuelles déjà déclarées : la séance du jour est déplacée dans sa semaine
+        absences = avoid_blocks(cur, inst, campaign, ver)
+        cur.execute("UPDATE timetable_versions SET coverage = coalesce(coverage, '{}'::jsonb) || %s WHERE id = %s", (Jsonb({"absences": absences}), ver))
         if based:  # le passé officiel est repris à l'identique, avec les mêmes identités de séance
             cur.execute("""INSERT INTO course_occurrences(id, version_id, session_id, starts_at, ends_at, status, is_locked)
               SELECT gen_random_uuid(), %s, session_id, starts_at, ends_at, status, true FROM course_occurrences WHERE version_id = %s AND starts_at < %s::timestamp AT TIME ZONE %s""", (ver, based, effective, inst.meta["timezone"]))
@@ -309,3 +342,87 @@ def store(cur: psycopg.Cursor, inst: Instance, campaign: uuid.UUID, props: list[
         for d, m in p.unplaced.items():
             cur.execute("INSERT INTO planning_conflicts(version_id, run_id, demand_id, constraint_code, severity, source, details) VALUES (%s,%s,%s,'demand_unplaced','error','solver',%s)", (ver, run, d, Jsonb({"minutes_per_cycle": m, "reasons": p.reasons.get(d, [])})))
     return out
+
+def avoid_blocks(cur: psycopg.Cursor, inst: Instance, campaign: uuid.UUID, ver: uuid.UUID) -> dict[str, int]:
+    """Séances datées qui tombent sur une absence, une maintenance ou une fermeture déclarée (resource_blocks).
+
+    La semaine type ne peut pas éviter un empêchement ponctuel : on déplace la séance concernée dans la même semaine,
+    vers le créneau le plus proche où toutes ses ressources (enseignants, salle, groupes) sont libres, l'enseignant
+    disponible, le calendrier ouvert et l'établissement non fermé. Sans créneau, elle reste : le conflit la signale.
+    Les plafonds quotidiens ne sont pas revérifiés ici (le contrôle de la version les relit).
+    """
+    tz = ZoneInfo(inst.meta["timezone"])
+    effective, end = date.fromisoformat(inst.meta["effective"]), date.fromisoformat(inst.meta["end"])
+    lo = datetime.combine(effective, time(0), tz)
+    hi = datetime.combine(end + timedelta(days=1), time(0), tz)
+    cur.execute("SELECT resource_id::text, lower(occupied_range), upper(occupied_range) FROM resource_blocks WHERE state <> 'cancelled' AND occupied_range && tstzrange(%s, %s)", (lo, hi))
+    blocks: dict[str, list[tuple[datetime, datetime]]] = defaultdict(list)
+    for r, a, b in cur.fetchall():
+        blocks[r].append((a, b))
+    if not blocks:
+        return {"moved": 0, "unresolved": 0}
+    cur.execute("""
+        SELECT o.id, o.starts_at, o.ends_at, ARRAY(
+          SELECT r.resource_id::text FROM occurrence_resources r WHERE r.occurrence_id = o.id
+          UNION SELECT x.id::text FROM occurrence_groups g JOIN teaching_group_members m USING (teaching_group_id)
+                JOIN schedulable_resources x ON x.atomic_group_id = m.atomic_group_id WHERE g.occurrence_id = o.id)
+        FROM course_occurrences o WHERE o.version_id = %s AND o.status = 'planned' AND o.starts_at >= %s""", (ver, lo))
+    occ = cur.fetchall()
+    busy: dict[str, list[list]] = defaultdict(list)  # ressource -> [début, fin, occurrence]
+    for oid, a, b, res in occ:
+        for r in res:
+            busy[r].append([a, b, oid])
+    cur.execute("""
+        SELECT a.resource_id::text, lower(a.occupied_range), upper(a.occupied_range) FROM active_resource_reservations a
+        JOIN session_identities s ON s.id = a.session_id WHERE a.status = 'active' AND s.campaign_id <> %s AND a.occupied_range && tstzrange(%s, %s)""", (campaign, lo, hi))
+    for r, a, b in cur.fetchall():
+        busy[r].append([a, b, None])
+    cur.execute("SELECT lower(r), upper(r) FROM calendar_exceptions x, LATERAL (SELECT tstzrange(x.starts_at, x.ends_at) r) z WHERE x.policy_id = %s AND x.kind <> 'opening'", (inst.meta["policy"],))
+    closed = cur.fetchall()
+    cur.execute("SELECT id::text, teacher_id::text FROM schedulable_resources WHERE kind = 'teacher'")
+    teacher_of = dict(cur.fetchall())
+
+    def hit(spans, a, b, skip=None) -> bool:
+        return any(x[0] < b and a < x[1] and (len(x) < 3 or x[2] != skip) for x in spans)
+
+    def available(res, day: int, m0: int, m1: int) -> bool:
+        for r in res:
+            t = inst.teachers.get(teacher_of.get(r, ""))
+            if t and t.available is not None and not any(w.day == day and w.start <= m0 and m1 <= w.end for w in t.available):
+                return False
+        return True
+
+    moved = unresolved = 0
+    for oid, a, b, res in occ:
+        if not any(hit(blocks[r], a, b) for r in res):
+            continue
+        dur = b - a
+        la = a.astimezone(tz)
+        monday = la.date() - timedelta(days=la.weekday())
+        orig = la.isoweekday() * 1440 + la.hour * 60 + la.minute
+        cands = []
+        for w in inst.calendar.windows:
+            day = monday + timedelta(days=w.day - 1)
+            if not effective <= day <= end:
+                continue
+            for m0 in range(w.start, w.end - int(dur.total_seconds() // 60) + 1, inst.calendar.step):
+                s0 = datetime.combine(day, time(m0 // 60, m0 % 60), tz)
+                cands.append((abs(w.day * 1440 + m0 - orig) + (0 if w.day == la.isoweekday() else 10000), s0, w.day, m0))
+        for _, s0, wd, m0 in sorted(cands, key=lambda c: c[0]):
+            s1 = s0 + dur
+            if any(c0 < s1 and s0 < c1 for c0, c1 in closed):
+                continue
+            if any(hit(blocks[r], s0, s1) or hit(busy[r], s0, s1, oid) for r in res):
+                continue
+            if not available(res, wd, m0, m0 + int(dur.total_seconds() // 60)):
+                continue
+            cur.execute("UPDATE course_occurrences SET starts_at = %s, ends_at = %s WHERE id = %s", (s0, s1, oid))
+            for r in res:
+                for x in busy[r]:
+                    if x[2] == oid:
+                        x[0], x[1] = s0, s1
+            moved += 1
+            break
+        else:
+            unresolved += 1
+    return {"moved": moved, "unresolved": unresolved}

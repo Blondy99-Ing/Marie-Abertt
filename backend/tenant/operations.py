@@ -1,6 +1,8 @@
-"""Absences, changements après publication, constats."""
+"""Absences, disponibilités, appels et constats."""
 from itertools import pairwise
+from datetime import timedelta
 
+from django.db import models
 from django.db.backends.postgresql.psycopg_any import DateTimeTZRange
 from django.utils import timezone
 from rest_framework import serializers
@@ -8,10 +10,12 @@ from rest_framework.response import Response
 
 from control.errors import Problem
 
+from . import notify
 from .base import TenantView, audit, get, locked
-from .models import ApprovalStep, ChangeRequest, CourseOccurrence, OccurrenceGroup, OccurrenceResource, PlanningCampaign, ResourceBlock, SchedulableResource, SessionIdentity, Teacher, TeacherAvailability, TeacherPreference, TeachingDemand, TeachingDemandGroup, TimetableVersion
-from .planning import change, create_steps, cursor, moment, recheck, request_node, resource
-from .timetable import occurrences, uuid_of
+from .models import AttendanceRecord, CalendarPolicy, CalendarTimeSlot, CourseOccurrence, OccurrenceGroup, OccurrenceResource, ResourceBlock, SessionIdentity, StudentEnrollment, TimetableVersion, Teacher, TeacherAvailability, TeacherPreference, TeachingGroupMember
+from .planning import moment, resource
+from .timetable import occurrences
+from .users import call_window
 
 
 def impacted(b: ResourceBlock) -> list[dict]:
@@ -26,6 +30,26 @@ def str_range(b):
 
 def view(b: ResourceBlock) -> dict:
     return {"id": b.id, "resource": b.resource_id, "kind": b.block_kind, "from": b.occupied_range.lower, "to": b.occupied_range.upper, "reason": b.reason, "state": b.state}
+
+
+def span(b: ResourceBlock) -> str:
+    """Journées entières (de minuit à minuit) sans heure ; sinon « du … à … au … à … »."""
+    a, z = b.occupied_range.lower, b.occupied_range.upper
+    if notify.midnight(a) and notify.midnight(z):
+        first, last = notify.day(a), notify.day(z - timedelta(hours=1))
+        text = f"Le {first}" if first == last else f"Du {first} au {last}"
+        return text.removesuffix(".") + "."  # « déc. » porte déjà son point
+    return f"Du {notify.when(a)} au {notify.when(z)}."
+
+
+def tell(request, b: ResourceBlock, hit: list[dict], title: str, yours: str, more: str = "") -> None:
+    """Prévient l'enseignant concerné et ceux qui gèrent les séances touchées, à défaut l'établissement. Le motif reste sur la fiche."""
+    t, body = b.resource.teacher, f"{span(b)} {more}".strip()
+    nodes = {v.campaign.owner_node_id for v in TimetableVersion.objects.select_related("campaign").filter(id__in={o["version_id"] for o in hit})} or {None}
+    staff = {u for n in nodes for u in notify.holders(n, "operations.manage")} - {t.global_user_id}
+    kind, at = f"absence.{b.state}", b.occupied_range.lower.isoformat()
+    notify.send(staff, kind, b.id, f"{title} : " + " ".join(x for x in (t.title, t.last_name, t.first_name) if x), body, "absences", request.user.id, date=at)
+    notify.send([t.global_user_id], kind, b.id, yours, body, "absences", request.user.id, date=at)
 
 
 def own_teacher(user_id):
@@ -59,7 +83,12 @@ class Blocks(TenantView):
         kind = d.get("kind", "absence" if kinds[0] == "teacher" else "maintenance")
         x = ResourceBlock.objects.create(resource=r, block_kind=kind, occupied_range=DateTimeTZRange(a, b, "[)"), reason=reason[:500], created_by=request.user.id)
         audit(request, "declare", "resource-blocks", x.id)
-        return Response({**view(x), "impacted": impacted(x)}, status=201)
+        hit = impacted(x)
+        if r.teacher_id:
+            n = len(hit)
+            todo = f"{n} séance{'s' if n > 1 else ''} à traiter." if n else "Aucune séance publiée touchée."
+            tell(request, x, hit, "Absence déclarée", "Une absence est déclarée pour vous", todo)
+        return Response({**view(x), "impacted": hit}, status=201)
 
 
 class BlockAction(TenantView):
@@ -92,119 +121,12 @@ class BlockAction(TenantView):
         else:
             raise Problem(404, "not_found", "Action inconnue.")
         b.save()
+        if b.resource.teacher_id and action == "activate":
+            notify.send([b.resource.teacher.global_user_id], "absence.active", b.id, "Absence prise en compte", f"{span(b)} Vos séances ont été traitées.", "absences", request.user.id)
+        elif b.resource.teacher_id:
+            tell(request, b, impacted(b), "Absence annulée", "Votre absence est annulée")
         audit(request, action, "resource-blocks", b.id)
         return Response(view(b))
-
-
-def change_view(c: ChangeRequest) -> dict:
-    return {"id": c.id, "kind": c.request_kind, "session": c.session_id, "demand": c.demand_id, "reason": c.reason, "proposed": c.proposed_changes, "status": c.status, "requested_by": c.requested_by, "result_version": c.result_version_id,
-            "steps": list(ApprovalStep.objects.filter(change_request=c).order_by("step_order").values("id", "step_order", "role__code", "decision", "comment"))}
-
-
-class Changes(TenantView):
-    def get(self, request):
-        qs = ChangeRequest.objects.order_by("-created_at")
-        if self.access.nodes("operations.manage") is False and self.access.nodes("planning.approve") is False:
-            self.access.require_any("changes.request")
-            qs = qs.filter(requested_by=request.user.id)
-        return Response([change_view(c) for c in qs[:200]])
-
-    def post(self, request):
-        self.access.require_any("changes.request")
-        d = request.data
-        kind, reason = d.get("kind"), str(d.get("reason", "")).strip()
-        if kind not in ("move", "cancel", "replace", "makeup", "add") or not reason:
-            raise Problem(422, "invalid", "Nature et motif obligatoires.")
-        prop = d.get("proposed", {})
-        if not isinstance(prop, dict):
-            raise Problem(422, "invalid", "« proposed » doit être un objet.")
-        kw: dict = {}
-        if kind in ("makeup", "add"):
-            kw["demand"] = get(TeachingDemand, uuid_of(d.get("demand")), "Besoin")
-            if d.get("session"):
-                kw["session"] = get(SessionIdentity, uuid_of(d["session"]), "Séance")
-        else:
-            kw["session"] = get(SessionIdentity, uuid_of(d.get("session")), "Séance")
-        if self.access.nodes("operations.manage") is False:
-            # un enseignant ne demande que pour ses propres séances ou besoins
-            t = own_teacher(request.user.id)
-            mine = t and (OccurrenceResource.objects.filter(occurrence__session=kw.get("session"), resource__teacher=t).exists() if kw.get("session") else
-                          cursor_exists("SELECT 1 FROM teaching_assignments WHERE demand_id = %s AND teacher_id = %s AND status = 'confirmed'", (kw["demand"].id, t.id)))
-            if not mine:
-                raise Problem(403, "forbidden", "Vous ne pouvez demander un changement que pour vos séances.")
-        check_proposal(kind, prop)
-        c = ChangeRequest.objects.create(request_kind=kind, reason=reason[:2000], proposed_changes=prop, requested_by=request.user.id, status="submitted", submitted_at=timezone.now(), **kw)
-        create_steps("change", change_request=c)
-        audit(request, "request", "change-requests", c.id, nature=kind)
-        return Response(change_view(c), status=201)
-
-
-def cursor_exists(sql, params) -> bool:
-    with cursor() as cur:
-        cur.execute(sql, params)
-        return cur.fetchone() is not None
-
-
-FIELDS = {"move": ({"starts_at"}, {"ends_at", "room"}), "cancel": (set(), set()), "replace": (set(), {"teacher", "room"}), "makeup": ({"starts_at", "ends_at", "room", "teacher"}, set()), "add": ({"starts_at", "ends_at", "room", "teacher"}, set())}
-
-
-def check_proposal(kind: str, p: dict) -> None:
-    need, may = FIELDS[kind]
-    if not need <= set(p) or not set(p) <= need | may or (kind == "replace" and not p):
-        raise Problem(422, "invalid", f"Proposition attendue : {', '.join(sorted(need | may)) or 'aucune'}.")
-    for k in ("starts_at", "ends_at"):
-        if k in p:
-            moment(p[k])
-    for k in ("room", "teacher"):
-        if k in p:
-            resource(k, p[k])
-
-
-class ChangeAction(TenantView):
-    """draft : applique la demande approuvée dans une version de travail. apply : la clôt une fois cette version publiée."""
-
-    def post(self, request, pk, action):
-        c = locked(ChangeRequest, pk, "Demande")
-        self.access.require("planning.manage", request_node(c))
-        if c.status != "approved":
-            raise Problem(409, "state", "Demande non approuvée.")
-        if action == "draft":
-            return self.draft(request, c)
-        if action == "apply":
-            v = get(TimetableVersion, uuid_of(request.data.get("version")), "Version")
-            if v.state not in ("published", "superseded"):
-                raise Problem(409, "state", "Publiez d'abord la version.")
-            if c.session_id and v.campaign_id != c.session.campaign_id:
-                raise Problem(422, "invalid", "Version d'une autre campagne.")
-            c.status, c.result_version = "applied", v
-            c.save()
-            audit(request, "apply", "change-requests", c.id)
-            return Response(change_view(c))
-        raise Problem(404, "not_found", "Action inconnue.")
-
-    def draft(self, request, c):
-        camp = c.session.campaign if c.session_id else PlanningCampaign.objects.filter(period_id=c.demand.planning_period_id).order_by("created_at").first()
-        pub = TimetableVersion.objects.filter(campaign=camp, state="published").first()
-        if pub is None:
-            raise Problem(409, "state", "Aucune version publiée à modifier.")
-        with cursor() as cur:
-            cur.execute("SELECT fork_version(%s, %s)", (pub.id, request.user.id))
-            new = cur.fetchone()[0]
-        p = c.proposed_changes
-        if c.request_kind in ("makeup", "add"):
-            s = SessionIdentity.objects.create(campaign=camp, demand=c.demand, origin="makeup" if c.request_kind == "makeup" else "manual", replaces_session=c.session if c.session_id else None)
-            o = CourseOccurrence.objects.create(version_id=new, session=s, starts_at=moment(p["starts_at"]), ends_at=moment(p["ends_at"]))
-            OccurrenceGroup.objects.bulk_create([OccurrenceGroup(occurrence=o, teaching_group_id=g) for g in TeachingDemandGroup.objects.filter(demand=c.demand).values_list("teaching_group_id", flat=True)])
-            OccurrenceResource.objects.create(occurrence=o, resource=resource("teacher", p["teacher"]), role="lead")
-            OccurrenceResource.objects.create(occurrence=o, resource=resource("room", p["room"]), role="room")
-        else:
-            o = CourseOccurrence.objects.filter(version_id=new, session=c.session).first()
-            if o is None:
-                raise Problem(409, "state", "Cette séance n'est plus dans la version publiée.")
-            change(o, {"status": "cancelled"} if c.request_kind == "cancel" else dict(p))
-        TimetableVersion.objects.filter(id=new).update(label=f"Demande {c.request_kind}")
-        audit(request, "draft", "change-requests", c.id, version=str(new))
-        return Response({"version": new, "conflicts": [x for x in recheck(new) if x["resolved_at"] is None]}, status=201)
 
 
 class WindowIn(serializers.Serializer):
@@ -223,6 +145,7 @@ class AvailabilityIn(serializers.Serializer):
     valid_from = serializers.DateField()
     available = WindowIn(many=True, max_length=100)
     preferences = WindowIn(many=True, max_length=100, default=list)
+    note = serializers.CharField(max_length=500, required=False, allow_blank=True, allow_null=True)
 
     def validate_available(self, ws):
         for a, b in pairwise(sorted(ws, key=lambda w: (w["weekday"], w["start"]))):
@@ -243,8 +166,11 @@ class MyAvailability(TenantView):
 
     def get(self, request):
         t = self.teacher(request)
-        return Response({"available": [{"weekday": a.weekday, "start": a.time_start, "end": a.time_end, "valid_from": a.valid_from, "valid_to": a.valid_to} for a in TeacherAvailability.objects.filter(teacher=t, effect="available").order_by("weekday", "time_start")],
-                         "preferences": [{"weekday": p.weekday, "start": p.time_start, "end": p.time_end, "weight": p.weight} for p in TeacherPreference.objects.filter(teacher=t).order_by("weekday", "time_start")]})
+        policies = CalendarPolicy.objects.values_list("id", flat=True)
+        slots = CalendarTimeSlot.objects.filter(policy_id__in=policies, slot_kind="teaching").order_by("weekday", "start_time")
+        return Response({"note": t.availability_note or "", "available": [{"weekday": a.weekday, "start": a.time_start, "end": a.time_end, "valid_from": a.valid_from, "valid_to": a.valid_to} for a in TeacherAvailability.objects.filter(teacher=t, effect="available").order_by("weekday", "time_start")],
+                         "preferences": [{"weekday": p.weekday, "start": p.time_start, "end": p.time_end, "weight": p.weight} for p in TeacherPreference.objects.filter(teacher=t).order_by("weekday", "time_start")],
+                         "slots": [{"id": s.id, "weekday": s.weekday, "start": s.start_time, "end": s.end_time, "label": s.label} for s in slots]})
 
     def put(self, request):
         t = self.teacher(request)
@@ -255,8 +181,107 @@ class MyAvailability(TenantView):
         TeacherPreference.objects.filter(teacher=t).delete()
         TeacherAvailability.objects.bulk_create([TeacherAvailability(teacher=t, weekday=w["weekday"], time_start=w["start"], time_end=w["end"], effect="available", valid_from=d["valid_from"]) for w in d["available"]])
         TeacherPreference.objects.bulk_create([TeacherPreference(teacher=t, weekday=w["weekday"], time_start=w["start"], time_end=w["end"], weight=w["weight"]) for w in d["preferences"]])
+        if "note" in d:
+            t.availability_note = (d["note"] or "").strip() or None
+            t.save()
         audit(request, "availability", "teachers", t.id)
         return self.get(request)
+
+
+class MyProfile(TenantView):
+    """Profil professionnel du compte enseignant connecté."""
+
+    def get(self, request):
+        self.access.require_any("availability.self")
+        t = own_teacher(request.user.id)
+        if t is None:
+            raise Problem(403, "no_teacher", "Aucune fiche d'enseignant n'est liée à ce compte.")
+        return Response({"id": t.id, "employee_code": t.employee_code, "title": t.title, "first_name": t.first_name,
+                         "last_name": t.last_name, "grade": t.grade, "email": t.email, "phone": t.phone, "status": t.status})
+
+
+def duration(minutes: int) -> str:
+    """« 15 minutes », « 2 heures », « 7 jours »."""
+    for size, label in ((1440, "jour"), (60, "heure")):
+        if minutes and minutes % size == 0:
+            n = minutes // size
+            return f"{n} {label}{'s' if n > 1 else ''}"
+    return f"{minutes} minute{'s' if minutes > 1 else ''}"
+
+
+class AttendanceIn(serializers.Serializer):
+    student = serializers.UUIDField()
+    status = serializers.ChoiceField(("present", "absent"))
+    note = serializers.CharField(max_length=250, allow_blank=True, allow_null=True, required=False)
+
+
+class Attendance(TenantView):
+    """Appel d'une occurrence publiée, limité à son enseignant ou au coordonnateur."""
+
+    def occurrence(self, request, pk):
+        o = CourseOccurrence.objects.select_related("version").filter(pk=pk, version__state="published", status="planned").first()
+        if o is None:
+            raise Problem(404, "not_found", "Séance publiée inconnue.")
+        t = own_teacher(request.user.id)
+        mine = bool(t and OccurrenceResource.objects.filter(occurrence=o, resource__teacher=t).exists())
+        if mine:
+            self.access.require_any("attendance.self")
+        else:
+            self.access.require("operations.manage", o.version.campaign.owner_node_id)
+        return o
+
+    def reason_if_late(self, o, reason) -> str | None:
+        """Refuse un appel hors délai, sauf correction motivée d'un coordonnateur une fois le cours passé."""
+        now, (opens, closes) = timezone.now(), call_window()
+        if o.starts_at - timedelta(minutes=opens) <= now <= o.ends_at + timedelta(minutes=closes):
+            return None
+        if now < o.starts_at or not self.access.has("operations.manage", o.version.campaign.owner_node_id):
+            raise Problem(409, "attendance_window", f"L'appel est ouvert {duration(opens)} avant le cours et jusqu'à {duration(closes)} après sa fin. Ensuite, demandez une correction à la scolarité.")
+        reason = reason.strip() if isinstance(reason, str) else ""
+        if not 3 <= len(reason) <= 250:
+            raise Problem(422, "reason", "Indiquez le motif de la correction (3 à 250 caractères).")
+        return reason
+
+    @staticmethod
+    def roster(o):
+        groups = OccurrenceGroup.objects.filter(occurrence=o).values_list("teaching_group_id", flat=True)
+        atomic = TeachingGroupMember.objects.filter(teaching_group_id__in=groups).values_list("atomic_group_id", flat=True)
+        day = o.starts_at.date()
+        return StudentEnrollment.objects.select_related("student", "atomic_group").filter(
+            atomic_group_id__in=atomic, student__status="active", valid_from__lte=day
+        ).filter(models.Q(valid_to__isnull=True) | models.Q(valid_to__gte=day)).order_by("student_id", "atomic_group__code").distinct("student_id")
+
+    def get(self, request, pk):
+        o = self.occurrence(request, pk)
+        saved = {r.student_id: r for r in AttendanceRecord.objects.filter(occurrence=o)}
+        students = []
+        # ordre alphabétique, comme une liste d'appel
+        for e in sorted(self.roster(o), key=lambda e: (e.student.last_name.casefold(), e.student.first_name.casefold())):
+            r = saved.get(e.student_id)
+            students.append({"id": e.student_id, "registration_number": e.student.registration_number,
+                             "first_name": e.student.first_name, "last_name": e.student.last_name,
+                             "group": e.atomic_group.code, "status": r.status if r else None, "note": (r.note or "") if r else ""})
+        return Response({"occurrence": o.id, "starts_at": o.starts_at, "ends_at": o.ends_at, "students": students,
+                         "closed": bool(students) and all(x["status"] for x in students)})
+
+    def put(self, request, pk):
+        """Corps : la liste des statuts, ou {students, reason} pour une correction après le délai."""
+        o = self.occurrence(request, pk)
+        late = isinstance(request.data, dict)
+        reason = self.reason_if_late(o, request.data.get("reason") if late else None)
+        serializer = AttendanceIn(data=request.data.get("students") if late else request.data, many=True)
+        serializer.is_valid(raise_exception=True)
+        roster = {e.student_id for e in self.roster(o)}
+        given = serializer.validated_data
+        ids = [x["student"] for x in given]
+        if len(ids) != len(set(ids)) or set(ids) != roster:
+            raise Problem(422, "roster", "L'appel doit contenir exactement les étudiants inscrits à cette séance.")
+        for row in given:
+            AttendanceRecord.objects.update_or_create(occurrence=o, student_id=row["student"], defaults={
+                "status": row["status"], "note": row.get("note") or None, "marked_by": request.user.id, "marked_at": timezone.now()
+            })
+        audit(request, "attendance", "occurrences", o.id, present=sum(x["status"] == "present" for x in given), total=len(given), **({"correction": reason} if reason else {}))
+        return self.get(request, pk)
 
 
 class Execution(TenantView):

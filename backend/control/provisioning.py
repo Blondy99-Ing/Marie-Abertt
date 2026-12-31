@@ -24,16 +24,17 @@ def admin_connection(dbname: str | None = None):
 
 
 @transaction.atomic
-def request_tenant(*, name: str, slug: str, timezone_name: str, admin_email: str, key: str, hostname: str | None = None) -> tuple[Tenant, ProvisioningJob, bool]:
+def request_tenant(*, name: str, slug: str, timezone_name: str, admin_email: str, key: str, hostname: str | None = None) -> tuple[Tenant, ProvisioningJob, bool, str | None]:
+    """Rend aussi le jeton d'invitation de l'administrateur, une seule fois, à la création."""
     job = ProvisioningJob.objects.select_related("tenant").filter(idempotency_key=key).first()
     if job:
-        return job.tenant, job, False
+        return job.tenant, job, False, None
     t = Tenant.objects.create(name=name, slug=slug, status="pending", timezone=timezone_name)
     TenantDomain.objects.create(tenant=t, hostname=(hostname or f"{slug}.{settings.BASE_DOMAIN}").lower(), kind="platform", verification_state="pending", tls_state="pending")
     TenantBranding.objects.create(tenant=t, display_name=name)
     job = ProvisioningJob.objects.create(tenant=t, job_type="create", idempotency_key=key, state="queued", step="database")
-    invite(t, admin_email, "admin", None, None)
-    return t, job, True
+    token = invite(t, admin_email, "admin", None, None)
+    return t, job, True, token
 
 
 def invite(tenant: Tenant, email: str, role: str, scope, author) -> str:
@@ -57,7 +58,7 @@ def run_job(job_id) -> ProvisioningJob:
         t.status = "provisioning" if t.status == "pending" else t.status
         t.save()
         try:
-            for step in (database, role, migrate, seed, check, activate):
+            for step in (database, role, migrate, seed, check, identity, activate):
                 job.step = step.__name__
                 job.save()
                 step(t)
@@ -138,6 +139,13 @@ def check(t: Tenant) -> None:
     with tenancy.use(tenancy.context_for(t)):
         root = OrganizationNode.objects.get(is_root=True)
         assert TenantSettings.objects.get().root_node_id == root.id and str(TenantSettings.objects.get().tenant_id) == str(t.id)
+
+
+def identity(t: Tenant) -> None:
+    """Organisation Keycloak et adresse autorisée ; sans Keycloak configuré, rien à faire."""
+    from . import keycloak_admin
+    if keycloak_admin.enabled():
+        keycloak_admin.sync_tenant(t.slug, t.name, list(TenantDomain.objects.filter(tenant=t).values_list("hostname", flat=True)))
 
 
 def activate(t: Tenant) -> None:

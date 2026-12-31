@@ -14,6 +14,8 @@ class TenantSettings(models.Model):
     locale = models.CharField(max_length=16, default='fr')
     timezone = models.CharField(max_length=64)
     only_row = models.BooleanField(default=True)
+    attendance_opens_minutes = models.IntegerField(default=15, validators=[MinValueValidator(0), MaxValueValidator(1440)])
+    attendance_closes_minutes = models.IntegerField(default=120, validators=[MinValueValidator(0), MaxValueValidator(43200)])
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -208,12 +210,27 @@ class NotificationDelivery(models.Model):
     channel = models.CharField(max_length=16, choices=[('email', 'email'), ('in_app', 'in_app')])
     status = models.CharField(max_length=16, default='pending', choices=[('pending', 'pending'), ('sent', 'sent'), ('failed', 'failed')])
     attempts = models.IntegerField(default=0, validators=[MinValueValidator(0)])
+    read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         managed = False
         db_table = "notification_deliveries"
+
+
+class PushDevice(models.Model):
+    """Téléphones à prévenir quand l'application est fermée."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    user_id = models.UUIDField()
+    installation = models.CharField(max_length=64)
+    last_seen_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "push_devices"
 
 
 class AcademicYear(models.Model):
@@ -556,6 +573,7 @@ class Teacher(models.Model):
     email = models.CharField(max_length=254, null=True, blank=True)
     phone = models.CharField(max_length=35, null=True, blank=True)
     status = models.CharField(max_length=16, default='active', choices=[('pending', 'pending'), ('active', 'active'), ('inactive', 'inactive')])
+    availability_note = models.CharField(max_length=500, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -865,6 +883,28 @@ class CalendarTimeSlot(models.Model):
     class Meta:
         managed = False
         db_table = "calendar_time_slots"
+
+
+class CalendarPolicyProgram(models.Model):
+    """Programmes utilisant un profil horaire réutilisable."""
+    pk = models.CompositePrimaryKey('policy_id', 'program_id')
+    policy = models.ForeignKey("CalendarPolicy", models.DO_NOTHING, db_column='policy_id', related_name='+')
+    program = models.ForeignKey("Program", models.DO_NOTHING, db_column='program_id', related_name='+')
+
+    class Meta:
+        managed = False
+        db_table = "calendar_policy_programs"
+
+
+class CalendarTimeSlotModality(models.Model):
+    """Modalités autorisées sur un créneau ; vide signifie toutes."""
+    pk = models.CompositePrimaryKey('slot_id', 'modality_id')
+    slot = models.ForeignKey("CalendarTimeSlot", models.DO_NOTHING, db_column='slot_id', related_name='+')
+    modality = models.ForeignKey("TeachingModality", models.DO_NOTHING, db_column='modality_id', related_name='+')
+
+    class Meta:
+        managed = False
+        db_table = "calendar_time_slot_modalities"
 
 
 class CalendarException(models.Model):
@@ -1186,10 +1226,12 @@ class ChangeRequest(models.Model):
     demand = models.ForeignKey("TeachingDemand", models.DO_NOTHING, db_column='demand_id', related_name='+', null=True, blank=True)
     reason = models.TextField()
     proposed_changes = models.JSONField(default=dict)
-    status = models.CharField(max_length=12, default='draft', choices=[('draft', 'draft'), ('submitted', 'submitted'), ('approved', 'approved'), ('rejected', 'rejected'), ('applied', 'applied')])
+    status = models.CharField(max_length=12, default='draft', choices=[('draft', 'draft'), ('submitted', 'submitted'), ('approved', 'approved'), ('rejected', 'rejected'), ('applied', 'applied'), ('withdrawn', 'withdrawn')])
     requested_by = models.UUIDField()
     submitted_at = models.DateTimeField(null=True, blank=True)
     result_version = models.ForeignKey("TimetableVersion", models.DO_NOTHING, db_column='result_version_id', related_name='+', null=True, blank=True)
+    draft_version = models.ForeignKey("TimetableVersion", models.DO_NOTHING, db_column='draft_version_id', related_name='+', null=True, blank=True)
+    snapshot = models.JSONField(default=dict)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1268,3 +1310,111 @@ class ImportJobRow(models.Model):
     class Meta:
         managed = False
         db_table = "import_job_rows"
+
+
+class Student(models.Model):
+    """Étudiant connu de l'établissement, indépendamment de son compte de connexion."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    global_user_id = models.UUIDField(null=True, blank=True)
+    registration_number = models.CharField(max_length=80)
+    first_name = models.CharField(max_length=120)
+    last_name = models.CharField(max_length=120)
+    email = models.CharField(max_length=254, null=True, blank=True)
+    status = models.CharField(max_length=16, default='active', choices=[('active', 'active'), ('inactive', 'inactive')])
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "students"
+
+
+class StudentEnrollment(models.Model):
+    """Inscription datée d'un étudiant dans un groupe élémentaire."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    student = models.ForeignKey("Student", models.DO_NOTHING, db_column='student_id', related_name='+')
+    atomic_group = models.ForeignKey("AtomicGroup", models.DO_NOTHING, db_column='atomic_group_id', related_name='+')
+    valid_from = models.DateField()
+    valid_to = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "student_enrollments"
+
+
+class AttendanceRecord(models.Model):
+    """Présence relevée pour une séance."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    occurrence = models.ForeignKey("CourseOccurrence", models.DO_NOTHING, db_column='occurrence_id', related_name='+')
+    student = models.ForeignKey("Student", models.DO_NOTHING, db_column='student_id', related_name='+')
+    status = models.CharField(max_length=16, choices=[('present', 'present'), ('absent', 'absent')])
+    marked_by = models.UUIDField()
+    marked_at = models.DateTimeField(default=timezone.now)
+    note = models.CharField(max_length=250, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "attendance_records"
+
+
+class LessonLog(models.Model):
+    """Cahier de texte : ce qui a été fait pendant une séance."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    session = models.ForeignKey("SessionIdentity", models.DO_NOTHING, db_column='session_id', related_name='+')
+    content = models.TextField()
+    homework = models.TextField(null=True, blank=True)
+    written_by = models.UUIDField()
+    written_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "lesson_logs"
+
+
+class Conversation(models.Model):
+    """Échange entre membres d'un établissement."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    kind = models.CharField(max_length=10, choices=[('direct', 'direct'), ('group', 'group')])
+    subject = models.CharField(max_length=160, null=True, blank=True)
+    direct_key = models.CharField(max_length=80, null=True, blank=True)
+    created_by = models.UUIDField()
+    last_message_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "conversations"
+
+
+class ConversationMember(models.Model):
+    """Participants et point de lecture."""
+    pk = models.CompositePrimaryKey('conversation_id', 'user_id')
+    conversation = models.ForeignKey("Conversation", models.DO_NOTHING, db_column='conversation_id', related_name='+')
+    user_id = models.UUIDField()
+    last_read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = "conversation_members"
+
+
+class ConversationMessage(models.Model):
+    """Messages, en ajout seul."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    conversation = models.ForeignKey("Conversation", models.DO_NOTHING, db_column='conversation_id', related_name='+')
+    sender_user_id = models.UUIDField()
+    body = models.TextField()
+    sent_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "conversation_messages"

@@ -16,6 +16,8 @@ from .diagnose import legal_starts, merge, pieces_of
 from .model import Instance, Proposal, Session, Window
 
 PROFILES: dict[str, dict[str, int]] = {
+    # La stabilité n'est plus une pondération : elle constitue le deuxième niveau strict de
+    # l'optimisation lexicographique, après le volume et avant le confort.
     "equilibre": {"gaps": 4, "preferences": 4, "rooms": 1, "late": 1},
     "etudiants": {"gaps": 10, "preferences": 1, "rooms": 1, "late": 3},
     "enseignants": {"gaps": 1, "preferences": 10, "rooms": 1, "late": 1},
@@ -243,11 +245,20 @@ class Model:
 
     def soft_terms(self) -> dict[str, object]:
         inst, m, cal = self.inst, self.m, self.cal
-        terms: dict[str, list] = {"gaps": [], "preferences": [], "rooms": [], "late": []}
+        terms: dict[str, list] = {"gaps": [], "preferences": [], "rooms": [], "late": [], "stability": []}
+        before = previous_slots(inst)
         for k, v in enumerate(self.vars):
             d = inst.demands[v.demand]
             if v.locked:
                 continue
+            # stabilité : 0 sur un créneau de la version de base (de même durée si possible), 1 ailleurs
+            if before.get(v.demand):
+                same = {s for s, dur in before[v.demand] if dur == v.duration} or {s for s, _ in before[v.demand]}
+                cost = {s: 0 if s in same else 1 for s in v.starts}
+                if len(set(cost.values())) > 1:
+                    x = m.new_bool_var(f"moved{k}")
+                    m.add_allowed_assignments([v.start, x], list(cost.items()))
+                    terms["stability"].append(x)
             # préférences et fin de journée : coût par départ
             cost_pref, cost_late = {}, {}
             for s in v.starts:
@@ -286,6 +297,23 @@ class Model:
                     m.add(gap + first + sum(load) >= last)
                     terms["gaps"].append(gap)
         return {k: sum(t) if t else 0 for k, t in terms.items()}
+
+
+def previous_slots(inst: Instance) -> dict[str, list[tuple[int, int]]]:
+    """Créneaux (indice, durée) de la version de base, par besoin."""
+    out: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for p in inst.previous:
+        if p.demand in inst.demands:
+            out[p.demand].append((inst.calendar.slot(p.day, p.start), p.duration))
+    return out
+
+
+def moved_sessions(inst: Instance, sessions: list[Session]) -> int:
+    """Séances non verrouillées qui ne retrouvent pas un créneau (jour, heure) de la version de base."""
+    seen: dict[str, set[tuple[int, int]]] = defaultdict(set)
+    for p in inst.previous:
+        seen[p.demand].add((p.day, p.start))
+    return sum(1 for x in sessions if not x.locked and seen.get(x.demand) and (x.day, x.start) not in seen[x.demand])
 
 
 def _extract(md: Model, s: cp_model.CpSolver) -> list[Session]:
@@ -366,8 +394,47 @@ def warm_start(inst: Instance, md: Model, seconds: float, workers: int, seed: in
             md.m.add_hint(b, 1 if ok and rooms.get((v.demand, v.index)) == rid else 0)
 
 
+def hint_previous(inst: Instance, md: Model) -> None:
+    """Amorce le recalcul avec la version de base par appariement besoin/durée.
+
+    C'est l'équivalent d'un matching biparti très simple : chaque séance précédente est affectée
+    à une variable encore libre de même besoin et, prioritairement, de même durée et même rythme,
+    dans l'ordre de la semaine : le modèle l'impose aux séances identiques, et une amorce qui le
+    contredit serait rejetée en bloc. Une référence
+    devenue impossible reste un simple indice que CP-SAT peut ignorer.
+    """
+    available: dict[str, list[_Var]] = defaultdict(list)
+    for v in md.vars:
+        if not v.locked:
+            available[v.demand].append(v)
+    for p in sorted(inst.previous, key=lambda x: (x.day, x.start)):
+        choices = available.get(p.demand, [])
+        if not choices:
+            continue
+        i = min(range(len(choices)), key=lambda i: (choices[i].duration != p.duration, choices[i].biweekly != (p.parity != "AB")))
+        v = choices.pop(i)
+        slot = md.cal.slot(p.day, p.start)
+        if slot not in v.starts:
+            continue
+        md.m.add_hint(v.present, 1)
+        md.m.add_hint(v.start, slot)
+        for day, lit in v.day.items():
+            md.m.add_hint(lit, 1 if day == p.day else 0)
+        if v.biweekly:
+            for parity, lit in v.in_week.items():
+                md.m.add_hint(lit, 1 if parity == p.parity else 0)
+        if p.room is not None:
+            for room, lit in v.rooms.items():
+                md.m.add_hint(lit, 1 if room == p.room else 0)
+
+
 def solve(inst: Instance, profile: str = "equilibre", time_limit: float = 60, workers: int = 8, seed: int = 1, log: bool = False) -> Proposal | None:
-    """Renvoie une proposition, ou None si même les séances verrouillées sont contradictoires."""
+    """Optimisation lexicographique : volume, stabilité, puis confort.
+
+    Une somme pondérée ne garantit pas la stabilité : assez de petits gains de confort pouvaient
+    autrefois justifier des dizaines de déplacements. Chaque niveau est maintenant figé avant de
+    passer au suivant, ce qui donne une priorité mathématique stricte.
+    """
     t0 = time.perf_counter()
     md = Model(inst)
     s = cp_model.CpSolver()
@@ -377,12 +444,25 @@ def solve(inst: Instance, profile: str = "equilibre", time_limit: float = 60, wo
     n = len(md.parities)
     total = sum(v.duration * (1 if v.biweekly else n) for v in md.vars)
 
-    # 1. volume placé, à partir de l'amorce agrégée
-    if zones_are_fixed(inst):
-        warm_start(inst, md, time_limit * 0.45, workers, seed)
+    # 1. volume placé. Une version de base encore valable et complète suffit : la retrouver d'emblée laisse
+    # le temps de calcul à la stabilité et au confort. Sinon, recherche à partir de l'amorce agrégée.
     md.m.maximize(md.placed_minutes())
-    s.parameters.max_time_in_seconds = max(1.0, time_limit * 0.75 - (time.perf_counter() - t0))
-    st = s.solve(md.m)
+    st = cp_model.UNKNOWN
+    if inst.previous:
+        hint_previous(inst, md)
+        s.parameters.fix_variables_to_their_hinted_value = True
+        s.parameters.max_time_in_seconds = max(1.0, time_limit * 0.2)
+        st = s.solve(md.m)
+        s.parameters.fix_variables_to_their_hinted_value = False
+        md.m.clear_hints()
+    kept = st in (cp_model.OPTIMAL, cp_model.FEASIBLE) and int(s.objective_value) == total
+    if kept:
+        st = cp_model.OPTIMAL  # tout est placé : la borne absolue est atteinte
+    else:
+        if zones_are_fixed(inst):
+            warm_start(inst, md, time_limit * 0.45, workers, seed)
+        s.parameters.max_time_in_seconds = max(1.0, time_limit * 0.75 - (time.perf_counter() - t0))
+        st = s.solve(md.m)
     if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         return None
     placed, first_status = int(s.objective_value), st
@@ -390,14 +470,37 @@ def solve(inst: Instance, profile: str = "equilibre", time_limit: float = 60, wo
     hint = {i: s.value(md.m.get_int_var_from_proto_index(i)) for i in range(len(md.m.proto.variables))}
     sessions = _extract(md, s)
 
-    # 2. confort, sans perdre de volume
+    # 2. stabilité, sans perdre de volume. C'est un objectif distinct : aucun gain de confort ne
+    # peut ensuite déplacer une séance supplémentaire.
     w = PROFILES[profile]
     terms = md.soft_terms()
     md.m.add(md.placed_minutes() >= placed)
     md.m.clear_hints()
-    for i, val in hint.items():
-        md.m.add_hint(md.m.get_int_var_from_proto_index(i), val)
-    md.m.minimize(sum(w[k] * t for k, t in terms.items()))
+    if inst.previous and not kept:
+        hint_previous(inst, md)
+    else:
+        for i, val in hint.items():
+            md.m.add_hint(md.m.get_int_var_from_proto_index(i), val)
+    stability_status = cp_model.OPTIMAL
+    if not isinstance(terms["stability"], int):
+        md.m.minimize(terms["stability"])
+        remaining = max(1.0, time_limit - (time.perf_counter() - t0))
+        s.parameters.max_time_in_seconds = max(1.0, remaining * 0.40)
+        stability_status = s.solve(md.m)
+        if stability_status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            best_stability = int(s.value(terms["stability"]))
+            if best_stability == 0:  # somme de booléens : zéro atteint sa borne absolue
+                stability_status = cp_model.OPTIMAL
+            md.m.add(terms["stability"] <= best_stability)
+            hint = {i: s.value(md.m.get_int_var_from_proto_index(i)) for i in range(len(md.m.proto.variables))}
+            sessions = _extract(md, s)
+            md.m.clear_hints()
+            for i, val in hint.items():
+                md.m.add_hint(md.m.get_int_var_from_proto_index(i), val)
+
+    # 3. confort à stabilité minimale fixée.
+    comfort = sum(w[k] * terms[k] for k in w)
+    md.m.minimize(comfort)
     s.parameters.max_time_in_seconds = max(1.0, time_limit - (time.perf_counter() - t0))
     st2 = s.solve(md.m)
     soft, objective = {}, 0.0
@@ -415,9 +518,15 @@ def solve(inst: Instance, profile: str = "equilibre", time_limit: float = 60, wo
     for k, x in md.impossible.items():
         want[k] += x
     unplaced = {k: want[k] - done[k] for k in want if want[k] > done[k]}
-    status = "optimal" if first_status == cp_model.OPTIMAL and st2 == cp_model.OPTIMAL else "feasible"
+    status = "optimal" if first_status == cp_model.OPTIMAL and stability_status == cp_model.OPTIMAL and st2 == cp_model.OPTIMAL else "feasible"
+    if inst.previous:
+        soft["moved"] = moved_sessions(inst, sessions)
+        soft["base_sessions"] = len(inst.previous)
     prop = Proposal(profile, status, sessions, unplaced, soft, objective, round(time.perf_counter() - t0, 2))
     prop.placed_seconds, prop.placed_optimal = placed_at, first_status == cp_model.OPTIMAL
+    if st2 in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        prop.best_bound = float(s.best_objective_bound)
+        prop.relative_gap = abs(prop.objective - prop.best_bound) / max(1.0, abs(prop.objective))
     prop.reasons = explain(inst, prop, md, proven=first_status == cp_model.OPTIMAL) if unplaced else {}
     return prop
 

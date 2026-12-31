@@ -26,6 +26,7 @@ u tenant_id | is_primary : un seul domaine principal par client
 tenant_id uuid pk ->tenants cascade : Client
 display_name varchar(200) : Marque affichée
 logo_asset_key varchar(512)? : Référence du média
+login_background_asset_key varchar(512)? : Image de fond de la page de connexion
 primary_color char(7)? : Couleur principale
 accent_color char(7)? : Couleur secondaire
 theme_version integer =1 : Invalidation du cache
@@ -131,6 +132,8 @@ root_node_id uuid ->organization_nodes : Groupe parent unique
 locale varchar(16) =fr : Langue
 timezone varchar(64) : Fuseau
 only_row boolean =true : Garantit l'unicité
+attendance_opens_minutes integer =15 {between 0 and 1440} : L'appel s'ouvre tant de minutes avant le cours
+attendance_closes_minutes integer =120 {between 0 and 43200} : L'enseignant peut le corriger tant de minutes après la fin
 ! CHECK (only_row) : valeur unique autorisée
 u only_row : une seule ligne par base
 u root_node_id : racine référencée une fois
@@ -227,7 +230,16 @@ recipient_user_id uuid : Destinataire
 channel varchar(16) {email,in_app} : Canal
 status varchar(16) =pending {pending,sent,failed} : État
 attempts integer =0 {>=0} : Essais
+read_at timestamptz? : Lecture dans l'application
 u outbox_event_id, recipient_user_id, channel : envoi idempotent
+i recipient_user_id, created_at DESC : boîte d'une personne
+# push_devices : Téléphones à prévenir quand l'application est fermée.
+id uuid pk : Téléphone
+user_id uuid : Personne connectée en dernier
+installation varchar(64) : Identifiant Firebase de l'installation
+last_seen_at timestamptz =now : Dernière ouverture de l'application
+u installation : un téléphone, une seule personne
+i user_id : téléphones d'une personne
 
 ## Pédagogie
 # academic_years : Années académiques.
@@ -407,6 +419,7 @@ grade varchar(80)? : Grade
 email varchar(254)? : Courriel
 phone varchar(35)? : Téléphone
 status varchar(16) =active {pending,active,inactive} : État
+availability_note varchar(500)? : Précision de l'enseignant sur ses disponibilités
 u employee_code | employee_code IS NOT NULL : matricule unique
 u global_user_id | global_user_id IS NOT NULL : un compte, un enseignant
 i last_name, first_name : répertoire
@@ -570,6 +583,14 @@ slot_kind varchar(16) {teaching,break,closed} : Nature
 label varchar(80)? : Libellé
 ! CHECK (end_time > start_time) : plage dans la journée
 u policy_id, weekday, start_time : plage identifiée
+# calendar_policy_programs : Programmes utilisant un profil horaire réutilisable.
+policy_id uuid ->calendar_policies cascade : Profil horaire
+program_id uuid ->programs cascade : Programme concerné
+! PRIMARY KEY (policy_id, program_id) : sans doublon
+# calendar_time_slot_modalities : Modalités autorisées sur un créneau ; vide signifie toutes.
+slot_id uuid ->calendar_time_slots cascade : Créneau
+modality_id uuid ->teaching_modalities cascade : Modalité autorisée
+! PRIMARY KEY (slot_id, modality_id) : sans doublon
 # calendar_exceptions : Jours fériés, vacances, fermetures, ouvertures.
 id uuid pk : Exception
 policy_id uuid ->calendar_policies cascade : Règle
@@ -759,10 +780,12 @@ session_id uuid? ->session_identities : Séance visée
 demand_id uuid? ->teaching_demands : Besoin, pour un ajout ou un rattrapage
 reason text : Motif
 proposed_changes jsonb ={} : Horaire, salle ou enseignant proposés
-status varchar(12) =draft {draft,submitted,approved,rejected,applied} : État
+status varchar(12) =draft {draft,submitted,approved,rejected,applied,withdrawn} : État
 requested_by uuid : Demandeur
 submitted_at timestamptz? : Dépôt
 result_version_id uuid? ->timetable_versions : Version qui l'applique
+draft_version_id uuid? ->timetable_versions : Version de travail qui la prépare
+snapshot jsonb ={} : Séance et demandeur, tels qu'au dépôt
 ! CHECK (CASE WHEN request_kind IN ('makeup','add') THEN demand_id IS NOT NULL ELSE session_id IS NOT NULL END) : cible selon la nature
 ! CHECK ((status='applied') = (result_version_id IS NOT NULL)) : application tracée
 i status, submitted_at : file de validation
@@ -810,3 +833,68 @@ state varchar(10) {valid,rejected,applied} : Résultat
 raw jsonb : Contenu lu
 errors jsonb =[] : Erreurs
 u job_id, row_no : une ligne, un résultat
+
+## Étudiants et présences
+# students : Étudiant connu de l'établissement, indépendamment de son compte de connexion.
+id uuid pk : Étudiant
+global_user_id uuid? : Compte lié, s'il existe
+registration_number varchar(80) : Matricule
+first_name varchar(120) : Prénom
+last_name varchar(120) : Nom
+email varchar(254)? : Courriel
+status varchar(16) {active,inactive} =active : Situation
+! UNIQUE (registration_number) : un matricule désigne un étudiant
+# student_enrollments : Inscription datée d'un étudiant dans un groupe élémentaire.
+id uuid pk : Inscription
+student_id uuid ->students : Étudiant
+atomic_group_id uuid ->atomic_groups : Groupe
+valid_from date : Début
+valid_to date? : Fin
+! CHECK (valid_to IS NULL OR valid_to >= valid_from) : période cohérente
+! UNIQUE (student_id, atomic_group_id, valid_from) : pas de doublon
+i atomic_group_id, valid_from, valid_to : liste d'appel d'un groupe
+# attendance_records : Présence relevée pour une séance.
+id uuid pk : Relevé
+occurrence_id uuid ->course_occurrences : Séance
+student_id uuid ->students : Étudiant
+status varchar(16) {present,absent} : Constat
+marked_by uuid : Auteur du relevé
+marked_at timestamptz =now : Moment du relevé
+note varchar(250)? : Remarque
+! UNIQUE (occurrence_id, student_id) : un constat par étudiant et par séance
+i occurrence_id : relevés d'une séance
+# lesson_logs : Cahier de texte : ce qui a été fait pendant une séance.
+id uuid pk : Page
+session_id uuid ->session_identities : Séance, conservée d'une version à l'autre
+content text : Contenu traité
+homework text? : Travail à faire
+written_by uuid : Auteur
+written_at timestamptz =now : Dernière écriture
+u session_id : une page par séance
+
+## Messagerie
+# conversations : Échange entre membres d'un établissement.
+id uuid pk : Conversation
+kind varchar(10) {direct,group} : À deux ou en groupe
+subject varchar(160)? : Objet d'un groupe
+direct_key varchar(80)? : Les deux personnes, triées
+created_by uuid : Auteur
+last_message_at timestamptz =now : Dernier message
+! CHECK ((kind='direct') = (direct_key IS NOT NULL)) : un échange à deux est identifié par ses deux personnes
+! CHECK (kind='direct' OR subject IS NOT NULL) : un groupe a un objet
+u direct_key | direct_key IS NOT NULL : un seul échange par paire
+i last_message_at : tri par activité
+# conversation_members : Participants et point de lecture.
+conversation_id uuid ->conversations cascade : Conversation
+user_id uuid : Participant
+last_read_at timestamptz? : Lu jusqu'ici
+! PRIMARY KEY (conversation_id, user_id) : une seule fois par conversation
+i user_id : conversations d'une personne
+# conversation_messages : Messages, en ajout seul.
+id uuid pk : Message
+conversation_id uuid ->conversations cascade : Conversation
+sender_user_id uuid : Auteur
+body text : Texte
+sent_at timestamptz =now : Envoi
+! CHECK (length(body) BETWEEN 1 AND 4000) : texte borné
+i conversation_id, sent_at : fil d'une conversation
