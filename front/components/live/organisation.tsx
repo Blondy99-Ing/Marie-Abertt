@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- le logo d'établissement peut venir de son propre domaine. */
 
-import { Archive, Building, ChevronRight, FolderTree, GitBranch, Palette, Plus, RotateCcw, Save, Sparkles, Upload } from "lucide-react";
+import { Archive, Building, ChevronRight, FolderTree, GitBranch, Palette, Plus, RotateCcw, Save, Sparkles, Upload, UserCheck } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Kpi, Modal, PageHeader, Select, inputClass } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -198,7 +198,7 @@ export function createdSummary(made: Record<string, number>) {
   return parts.length ? `Ajouté : ${parts.join(", ")}.` : "Tout était déjà en place : rien n'a été ajouté.";
 }
 
-interface Settings { slug: string; name: string; logo: string | null; login_background: string | null; primary_color: string | null; accent_color: string | null; timezone: string; locale: string }
+interface Settings { slug: string; name: string; logo: string | null; login_background: string | null; primary_color: string | null; accent_color: string | null; timezone: string; locale: string; attendance_opens_minutes: number; attendance_closes_minutes: number }
 
 export function LiveIdentite() {
   const { me } = useSession();
@@ -209,7 +209,53 @@ export function LiveIdentite() {
       {s.error && <Failure error={s.error} retry={s.reload} />}
       {s.loading && !s.data && <Loading />}
       {s.data && <IdentityForm key={JSON.stringify(s.data)} s={s.data} manage={can(me, "organization.manage")} onSaved={s.reload} />}
+      {s.data && <AttendanceWindow key={`${s.data.attendance_opens_minutes}-${s.data.attendance_closes_minutes}`} s={s.data} manage={can(me, "organization.manage")} onSaved={s.reload} />}
     </div>
+  );
+}
+
+const UNITS = [["minutes", 1], ["heures", 60], ["jours", 1440]] as const;
+
+/** Une durée saisie dans l'unité la plus lisible, rendue en minutes. */
+function DurationField({ id, label, hint, value, max, disabled, onChange }: { id: string; label: string; hint: string; value: number; max: number; disabled: boolean; onChange: (minutes: number) => void }) {
+  const [unit, setUnit] = useState<number>(value && value % 1440 === 0 ? 1440 : value && value % 60 === 0 ? 60 : 1);
+  const [text, setText] = useState(String(value / unit));
+  const minutes = Number(text) * unit;
+  const ok = text.trim() !== "" && Number.isInteger(minutes) && minutes >= 0 && minutes <= max;
+  const set = (t: string, u: number) => {
+    setText(t);
+    setUnit(u);
+    const m = Number(t) * u;
+    onChange(t.trim() !== "" && Number.isInteger(m) && m >= 0 && m <= max ? m : NaN);
+  };
+  return (
+    <Field label={label} htmlFor={id} hint={hint} error={ok ? "" : `De 0 à ${max / 1440} jour${max > 1440 ? "s" : ""}.`}>
+      <div className="flex gap-2">
+        <input id={id} type="number" min={0} className={`${inputClass} w-24`} value={text} disabled={disabled} onChange={(e) => set(e.target.value, unit)} />
+        <Select className="min-w-32" aria-label={`Unité : ${label.toLowerCase()}`} value={unit} disabled={disabled} onChange={(e) => set(text, Number(e.target.value))}>
+          {UNITS.map(([name, size]) => <option key={size} value={size}>{name}</option>)}
+        </Select>
+      </div>
+    </Field>
+  );
+}
+
+function AttendanceWindow({ s, manage, onSaved }: { s: Settings; manage: boolean; onSaved: () => void }) {
+  const act = useAction();
+  const [opens, setOpens] = useState(s.attendance_opens_minutes);
+  const [closes, setCloses] = useState(s.attendance_closes_minutes);
+  const dirty = opens !== s.attendance_opens_minutes || closes !== s.attendance_closes_minutes;
+  return (
+    <Card>
+      <CardHeader icon={UserCheck} title="Délai pour faire l'appel" subtitle="Hors de ce délai, l'enseignant ne peut plus modifier l'appel ; la scolarité garde la main, avec un motif." />
+      <div className="space-y-4 p-5">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <DurationField id="ao" label="Ouverture avant le début du cours" hint="Un jour au plus." value={s.attendance_opens_minutes} max={1440} disabled={!manage} onChange={setOpens} />
+          <DurationField id="ac" label="Fermeture après la fin du cours" hint="Trente jours au plus." value={s.attendance_closes_minutes} max={43200} disabled={!manage} onChange={setCloses} />
+        </div>
+        {manage && <Button variant="primary" icon={Save} disabled={act.busy || !dirty || Number.isNaN(opens) || Number.isNaN(closes)} onClick={() => act.run(async () => { await api("settings", "PATCH", { attendance_opens_minutes: opens, attendance_closes_minutes: closes }); showToast("Délai enregistré."); onSaved(); })}>Enregistrer le délai</Button>}
+      </div>
+    </Card>
   );
 }
 

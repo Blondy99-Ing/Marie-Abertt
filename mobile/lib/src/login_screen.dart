@@ -29,6 +29,16 @@ class _LoginScreenState extends State<LoginScreen> {
   bool remember = true;
 
   @override
+  void initState() {
+    super.initState();
+    final notice = widget.state.notice;
+    widget.state.notice = null;
+    if (notice != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _say(notice));
+    }
+  }
+
+  @override
   void dispose() {
     url.dispose();
     identifier.dispose();

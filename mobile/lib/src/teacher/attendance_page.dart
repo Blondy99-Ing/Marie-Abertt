@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../theme.dart';
+import 'lesson_log_page.dart';
 import 'models.dart';
 import 'widgets.dart';
 
@@ -761,13 +762,35 @@ class _AttendancePageState extends State<AttendancePage> {
           ),
           if (canCorrect) ...[
             const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => setState(() => correcting = true),
-                icon: const Icon(Icons.edit_outlined),
-                label: const Text('Corriger l’appel'),
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: () => setState(() => correcting = true),
+                    icon: const Icon(Icons.edit_outlined, size: 19),
+                    label: const _ButtonText('Corriger l’appel'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                // l'appel fait, il reste à dire ce qui a été vu
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: () => Navigator.of(context).push(
+                      epRoute<void>(
+                        LessonLogPage(state: widget.state, session: s),
+                      ),
+                    ),
+                    icon: const Icon(Icons.menu_book_outlined, size: 19),
+                    label: const _ButtonText('Cahier de texte'),
+                  ),
+                ),
+              ],
             ),
           ] else if (!locked) ...[
             const SizedBox(height: 10),

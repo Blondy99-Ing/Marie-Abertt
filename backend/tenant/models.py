@@ -14,6 +14,8 @@ class TenantSettings(models.Model):
     locale = models.CharField(max_length=16, default='fr')
     timezone = models.CharField(max_length=64)
     only_row = models.BooleanField(default=True)
+    attendance_opens_minutes = models.IntegerField(default=15, validators=[MinValueValidator(0), MaxValueValidator(1440)])
+    attendance_closes_minutes = models.IntegerField(default=120, validators=[MinValueValidator(0), MaxValueValidator(43200)])
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -208,6 +210,7 @@ class NotificationDelivery(models.Model):
     channel = models.CharField(max_length=16, choices=[('email', 'email'), ('in_app', 'in_app')])
     status = models.CharField(max_length=16, default='pending', choices=[('pending', 'pending'), ('sent', 'sent'), ('failed', 'failed')])
     attempts = models.IntegerField(default=0, validators=[MinValueValidator(0)])
+    read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -556,6 +559,7 @@ class Teacher(models.Model):
     email = models.CharField(max_length=254, null=True, blank=True)
     phone = models.CharField(max_length=35, null=True, blank=True)
     status = models.CharField(max_length=16, default='active', choices=[('pending', 'pending'), ('active', 'active'), ('inactive', 'inactive')])
+    availability_note = models.CharField(max_length=500, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1341,3 +1345,62 @@ class AttendanceRecord(models.Model):
     class Meta:
         managed = False
         db_table = "attendance_records"
+
+
+class LessonLog(models.Model):
+    """Cahier de texte : ce qui a été fait pendant une séance."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    session = models.ForeignKey("SessionIdentity", models.DO_NOTHING, db_column='session_id', related_name='+')
+    content = models.TextField()
+    homework = models.TextField(null=True, blank=True)
+    written_by = models.UUIDField()
+    written_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "lesson_logs"
+
+
+class Conversation(models.Model):
+    """Échange entre membres d'un établissement."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    kind = models.CharField(max_length=10, choices=[('direct', 'direct'), ('group', 'group')])
+    subject = models.CharField(max_length=160, null=True, blank=True)
+    direct_key = models.CharField(max_length=80, null=True, blank=True)
+    created_by = models.UUIDField()
+    last_message_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "conversations"
+
+
+class ConversationMember(models.Model):
+    """Participants et point de lecture."""
+    pk = models.CompositePrimaryKey('conversation_id', 'user_id')
+    conversation = models.ForeignKey("Conversation", models.DO_NOTHING, db_column='conversation_id', related_name='+')
+    user_id = models.UUIDField()
+    last_read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        managed = False
+        db_table = "conversation_members"
+
+
+class ConversationMessage(models.Model):
+    """Messages, en ajout seul."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4)
+    conversation = models.ForeignKey("Conversation", models.DO_NOTHING, db_column='conversation_id', related_name='+')
+    sender_user_id = models.UUIDField()
+    body = models.TextField()
+    sent_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        managed = False
+        db_table = "conversation_messages"

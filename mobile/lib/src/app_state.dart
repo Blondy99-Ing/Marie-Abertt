@@ -3,13 +3,16 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'api_client.dart';
 import 'teacher/changes_page.dart' show ChangeRequest;
+import 'teacher/messages_page.dart' show Conversation;
 import 'teacher/models.dart';
 
 enum SessionStatus { loading, anonymous, ready }
 
 class AppState extends ChangeNotifier {
   AppState(this.api, {DateTime Function()? clock})
-    : now = clock ?? DateTime.now;
+    : now = clock ?? DateTime.now {
+    api.onExpired = _expire;
+  }
   final ApiClient api;
   final DateTime Function() now;
   final _rosters = <String, Map<String, dynamic>>{};
@@ -19,10 +22,27 @@ class AppState extends ChangeNotifier {
   List<Map<String, dynamic>> courses = const [];
   Map<String, dynamic>? availability;
 
+  /// Heures par période et par matière ; null tant que rien n'est lu.
+  List<Map<String, dynamic>>? hours;
+
+  /// Absences déclarées, telles que rendues par le serveur.
+  List<Map<String, dynamic>> absences = const [];
+
+  /// Fils de discussion, le plus récent d'abord.
+  List<Conversation> conversations = const [];
+  int unreadNotifications = 0, unreadMessages = 0;
+
+  /// Le serveur ne répond pas : on montre ce qui a été lu à [syncedAt].
+  bool offline = false;
+  DateTime? syncedAt;
+
   /// Demandes de changement de l'enseignant, les plus récentes d'abord.
   List<ChangeRequest> changes = const [];
   String? error;
   bool busy = false;
+
+  /// Au démarrage, attente du serveur avant de montrer la copie du téléphone.
+  static const grace = Duration(seconds: 3);
 
   Future<void> initialize() async {
     if (!await api.restore()) {
@@ -31,11 +51,33 @@ class AppState extends ChangeNotifier {
       return;
     }
     try {
-      await refresh();
+      final fresh = refresh();
+      await fresh.timeout(
+        grace,
+        onTimeout: () async {
+          // réseau lent ou absent : le planning gardé s'affiche sans attendre
+          if (await _restoreCache()) {
+            status = SessionStatus.ready;
+            notifyListeners();
+          }
+          await fresh;
+        },
+      );
       status = SessionStatus.ready;
+    } on ApiException catch (e) {
+      if (!e.unreachable) {
+        await logout(e.status == 401 ? e.message : null);
+        return;
+      }
+      if (await _restoreCache()) {
+        status = SessionStatus.ready;
+      } else {
+        error = e.message;
+        status = SessionStatus.anonymous;
+      }
     } catch (_) {
-      await api.logout();
-      status = SessionStatus.anonymous;
+      await logout();
+      return;
     }
     notifyListeners();
   }
@@ -57,6 +99,18 @@ class AppState extends ChangeNotifier {
   });
 
   Future<void> refresh() async {
+    try {
+      await _refresh();
+    } on ApiException catch (e) {
+      if (e.unreachable && me != null) {
+        offline = true;
+        notifyListeners();
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _refresh() async {
     final today = now();
     final values = await Future.wait([
       api.get('me'),
@@ -74,16 +128,202 @@ class AppState extends ChangeNotifier {
         .toList();
     availability = Map<String, dynamic>.from(values[3] as Map);
     _rosters.clear();
-    try {
-      if (canAskChange) await loadChanges();
-    } on ApiException {
-      // le planning reste utilisable ; l'écran des demandes dira l'erreur
-    }
+    offline = false;
+    syncedAt = today;
+    // le planning reste utilisable si l'un échoue ; son écran dira l'erreur
+    await Future.wait([
+      if (canAskChange) _quiet(loadChanges),
+      _quiet(loadHours),
+      _quiet(loadInbox),
+    ]);
+    await _saveCache();
     notifyListeners();
   }
 
-  bool get canAskChange =>
-      (me?['permissions'] as Map?)?.containsKey('changes.request') ?? false;
+  static Future<void> _quiet(Future<void> Function() load) async {
+    try {
+      await load();
+    } on ApiException {
+      // repris à la prochaine actualisation
+    }
+  }
+
+  bool _can(String right) =>
+      (me?['permissions'] as Map?)?.containsKey(right) ?? false;
+  bool get canAskChange => _can('changes.request');
+  bool get canWrite => _can('messages.use');
+
+  // ── hors réseau ────────────────────────────────────────────────
+  static const _cacheKey = 'cache';
+
+  /// Un mois en arrière, quatre à venir : de quoi travailler sans réseau
+  /// sans chiffrer une année entière à chaque actualisation.
+  Future<void> _saveCache() async {
+    if (!api.remember || me?['teacher'] == null) return;
+    final from = now().subtract(const Duration(days: 31));
+    final to = now().add(const Duration(days: 120));
+    final kept = [
+      for (final c in courses)
+        if (DateTime.parse(c['starts_at'].toString()).isAfter(from) &&
+            DateTime.parse(c['starts_at'].toString()).isBefore(to))
+          c,
+    ];
+    await api.writeLocal(
+      _cacheKey,
+      jsonEncode({
+        'at': syncedAt!.toIso8601String(),
+        'me': me,
+        'profile': profile,
+        'availability': availability,
+        'courses': kept,
+        'hours': hours,
+      }),
+    );
+  }
+
+  Future<bool> _restoreCache() async {
+    try {
+      final raw = await api.readLocal(_cacheKey);
+      if (raw == null) return false;
+      final c = jsonDecode(raw) as Map<String, dynamic>;
+      me = c['me'] as Map<String, dynamic>;
+      profile = c['profile'] as Map<String, dynamic>?;
+      availability = c['availability'] as Map<String, dynamic>?;
+      courses = (c['courses'] as List).cast<Map<String, dynamic>>();
+      hours = (c['hours'] as List?)?.cast<Map<String, dynamic>>();
+      syncedAt = DateTime.parse(c['at'].toString());
+      return offline = true;
+    } catch (_) {
+      return false; // copie illisible : comme s'il n'y en avait pas
+    }
+  }
+
+  // ── heures, absences, cahier de texte ──────────────────────────
+  Future<void> loadHours() async {
+    hours = (await api.get('me/hours') as List).cast<Map<String, dynamic>>();
+    notifyListeners();
+  }
+
+  Future<void> loadAbsences() async {
+    absences = (await api.get('resource-blocks') as List)
+        .cast<Map<String, dynamic>>();
+    notifyListeners();
+  }
+
+  /// Rend le nombre de séances publiées à traiter, compté par le serveur.
+  Future<int> declareAbsence(DateTime from, DateTime to, String reason) async {
+    final b =
+        await api.post('resource-blocks', {
+              'teacher': me?['teacher'],
+              'from': from.toUtc().toIso8601String(),
+              'to': to.toUtc().toIso8601String(),
+              'reason': reason,
+            })
+            as Map;
+    await _quiet(loadAbsences);
+    return ((b['impacted'] as List?) ?? const []).length;
+  }
+
+  Future<void> cancelAbsence(String id) async {
+    await api.post('resource-blocks/$id/cancel', const {});
+    absences = [
+      for (final b in absences)
+        if (b['id'] != id) b,
+    ];
+    notifyListeners();
+  }
+
+  Future<Map<String, dynamic>> lessonLog(String sessionId) async =>
+      Map<String, dynamic>.from(
+        await api.get('sessions/$sessionId/log') as Map,
+      );
+  Future<Map<String, dynamic>> saveLessonLog(
+    String sessionId,
+    String content,
+    String homework,
+  ) async => Map<String, dynamic>.from(
+    await api.put('sessions/$sessionId/log', {
+          'content': content,
+          'homework': homework,
+        })
+        as Map,
+  );
+
+  // ── notifications et messages ──────────────────────────────────
+  Future<void> loadInbox() async {
+    final r = await api.get('me/inbox') as Map;
+    final n = r['notifications'] as int, m = r['messages'] as int;
+    if (n == unreadNotifications && m == unreadMessages) return;
+    unreadNotifications = n;
+    unreadMessages = m;
+    notifyListeners();
+  }
+
+  /// Battement régulier : les pastilles, et la reprise dès que le réseau revient.
+  Future<void> pulse() async {
+    if (status != SessionStatus.ready) return;
+    try {
+      if (offline) return await refresh();
+      final before = unreadNotifications;
+      await loadInbox();
+      // une nouveauté peut avoir changé le planning
+      if (unreadNotifications > before) await refresh();
+    } on ApiException catch (e) {
+      // on réessaiera ; d'ici là, la bannière dit de quand date l'affichage
+      if (e.unreachable && !offline) {
+        offline = true;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> notifications() async =>
+      (await api.get('me/notifications') as List).cast<Map<String, dynamic>>();
+  Future<void> readNotifications(List<String> ids) async {
+    await api.post('me/notifications', {'ids': ids});
+    await loadInbox();
+  }
+
+  Future<void> loadConversations() async {
+    conversations = [
+      for (final x in await api.get('conversations') as List)
+        Conversation.fromJson(x as Map<String, dynamic>),
+    ];
+    unreadMessages = conversations.fold(0, (n, c) => n + c.unread);
+    notifyListeners();
+  }
+
+  Future<List<Map<String, dynamic>>> contacts() async =>
+      ((await api.get('contacts') as Map)['people'] as List)
+          .cast<Map<String, dynamic>>();
+  Future<Conversation> startConversation(String to, String body) async =>
+      Conversation.fromJson(
+        await api.post('conversations', {
+              'members': [to],
+              'body': body,
+            })
+            as Map<String, dynamic>,
+      );
+  Future<Map<String, dynamic>> thread(
+    String id, {
+    String? after,
+    String? before,
+  }) async =>
+      await api.get(
+            'conversations/$id${after != null
+                ? '?after=$after'
+                : before != null
+                ? '?before=$before'
+                : ''}',
+          )
+          as Map<String, dynamic>;
+  Future<Map<String, dynamic>> sendMessage(String id, String body) async =>
+      await api.post('conversations/$id', {'body': body})
+          as Map<String, dynamic>;
+  Future<void> readUntil(String id, String message) async {
+    await api.post('conversations/$id/read', {'message': message});
+    await loadInbox();
+  }
 
   Future<void> loadChanges() async {
     final all = await api.get('change-requests') as List;
@@ -122,7 +362,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> saveAvailability(Map<String, int> choices) => run(() async {
+  Future<void> saveAvailability(
+    Map<String, int> choices, {
+    required String note,
+  }) => run(() async {
     final slots = ((availability?['slots'] as List?) ?? const []).cast<Map>();
     final selected = slots
         .where((s) => (choices[s['id'].toString()] ?? 0) > 0)
@@ -130,6 +373,7 @@ class AppState extends ChangeNotifier {
     availability = Map<String, dynamic>.from(
       await api.put('me/availability', {
             'valid_from': date(DateTime.now()),
+            'note': note,
             'available': selected
                 .map(
                   (s) => {
@@ -156,7 +400,11 @@ class AppState extends ChangeNotifier {
   });
 
   List<Session> get sessions =>
-      courses.map(Session.fromJson).toList()
+      courses
+          .map(
+            (c) => Session.fromJson(c, attendance: me?['attendance'] as Map?),
+          )
+          .toList()
         ..sort((a, b) => a.start.compareTo(b.start));
 
   Future<Map<String, dynamic>> attendance(
@@ -193,12 +441,29 @@ class AppState extends ChangeNotifier {
 
   Future<void> saveDraft(String id, Map<String, String>? marks) =>
       api.writeLocal(_draftKey(id), marks == null ? null : jsonEncode(marks));
-  Future<void> logout() async {
+
+  /// À dire une fois sur l'écran de connexion.
+  String? notice;
+
+  Future<void> _expire() async {
+    if (status != SessionStatus.ready) return;
+    status = SessionStatus.anonymous;
+    await logout('Votre session a expiré. Reconnectez-vous.');
+  }
+
+  Future<void> logout([String? why]) async {
+    notice = why;
     await api.logout();
+    await api.writeLocal(_cacheKey, null);
     status = SessionStatus.anonymous;
     me = profile = availability = null;
-    courses = const [];
+    courses = absences = const [];
     changes = const [];
+    conversations = const [];
+    hours = null;
+    unreadNotifications = unreadMessages = 0;
+    offline = false;
+    syncedAt = null;
     _rosters.clear();
     notifyListeners();
   }

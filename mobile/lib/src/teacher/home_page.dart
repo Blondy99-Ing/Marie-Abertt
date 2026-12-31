@@ -17,12 +17,14 @@ class HomePage extends StatefulWidget {
     required this.onCall,
     required this.onPlanning,
     required this.onProfile,
+    required this.onBell,
+    required this.onMessages,
     required this.onRefresh,
   });
   final AppState state;
   final ValueChanged<Session> onOpen, onCall;
   final ValueChanged<DateTime> onPlanning;
-  final VoidCallback onProfile;
+  final VoidCallback onProfile, onBell, onMessages;
   final Future<void> Function() onRefresh;
   @override
   State<HomePage> createState() => _HomePageState();
@@ -90,7 +92,10 @@ class _HomePageState extends State<HomePage> {
           initials: initialsOf(
             '${p['first_name'] ?? ''} ${p['last_name'] ?? ''}',
           ),
+          state: widget.state,
           onProfile: widget.onProfile,
+          onBell: widget.onBell,
+          onMessages: widget.onMessages,
         ),
         Expanded(
           child: RefreshIndicator(
@@ -651,9 +656,16 @@ class _TimelineItem extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.initials, required this.onProfile});
+  const _Header({
+    required this.initials,
+    required this.state,
+    required this.onProfile,
+    required this.onBell,
+    required this.onMessages,
+  });
   final String initials;
-  final VoidCallback onProfile;
+  final AppState state;
+  final VoidCallback onProfile, onBell, onMessages;
   @override
   Widget build(BuildContext context) => Container(
     decoration: const BoxDecoration(
@@ -687,23 +699,28 @@ class _Header extends StatelessWidget {
                   color: Ep.navy,
                 ),
               ),
-              Text(
-                'Espace Enseignant',
-                style: TextStyle(fontSize: 12.5, color: Ep.navy),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'Espace Enseignant',
+                  style: TextStyle(fontSize: 12.5, color: Ep.navy),
+                ),
               ),
             ],
           ),
         ),
-        IconButton(
-          tooltip: 'Notifications',
-          onPressed: () => ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('Aucune notification.'))),
-          icon: const Icon(
-            Icons.notifications_none_rounded,
-            color: Ep.navy,
-            size: 28,
+        if (state.canWrite)
+          BadgeIcon(
+            Icons.forum_outlined,
+            label: 'Messages',
+            count: state.unreadMessages,
+            onPressed: onMessages,
           ),
+        BadgeIcon(
+          Icons.notifications_none_rounded,
+          label: 'Notifications',
+          count: state.unreadNotifications,
+          onPressed: onBell,
         ),
         const SizedBox(width: 6),
         Semantics(

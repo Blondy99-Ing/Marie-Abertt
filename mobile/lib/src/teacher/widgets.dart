@@ -495,3 +495,253 @@ class _WavePainter extends CustomPainter {
   @override
   bool shouldRepaint(_WavePainter old) => false;
 }
+
+void toast(BuildContext context, String text) => ScaffoldMessenger.of(context)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(content: Text(text)));
+
+class Hint extends StatelessWidget {
+  const Hint(this.icon, this.text, {super.key});
+  final IconData icon;
+  final String text;
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 8),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFFF6E5),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: const Color(0xFFF5DDAE)),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 20, color: const Color(0xFF8A5200)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontSize: 13.5,
+              height: 1.4,
+              color: Color(0xFF6B4000),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Page ouverte par-dessus les onglets : titre, liste centrée, et une action
+/// facultative en bas, au-dessus du clavier.
+class EpPage extends StatelessWidget {
+  const EpPage({
+    super.key,
+    required this.title,
+    required this.children,
+    this.onRefresh,
+    this.actions,
+    this.bottom,
+  });
+  final String title;
+  final List<Widget> children;
+  final Future<void> Function()? onRefresh;
+  final List<Widget>? actions;
+  final Widget? bottom;
+
+  @override
+  Widget build(BuildContext context) {
+    final list = ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      children: children,
+    );
+    return Scaffold(
+      appBar: AppBar(title: Text(title), actions: actions),
+      body: SafeArea(
+        top: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: onRefresh == null
+                ? list
+                : RefreshIndicator(onRefresh: onRefresh!, child: list),
+          ),
+        ),
+      ),
+      bottomNavigationBar: bottom == null ? null : BottomAction(child: bottom!),
+    );
+  }
+}
+
+class BottomAction extends StatelessWidget {
+  const BottomAction({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
+    shape: const Border(top: BorderSide(color: Ep.border)),
+    child: SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          10,
+          16,
+          10 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: child,
+      ),
+    ),
+  );
+}
+
+/// Bouton principal d'un formulaire, avec son état d'envoi.
+class SendButton extends StatelessWidget {
+  const SendButton(
+    this.label, {
+    super.key,
+    required this.icon,
+    required this.busy,
+    required this.onPressed,
+  });
+  final String label;
+  final IconData icon;
+  final bool busy;
+  final VoidCallback? onPressed;
+  @override
+  Widget build(BuildContext context) => FilledButton.icon(
+    onPressed: busy ? null : onPressed,
+    icon: busy
+        ? const SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Icon(icon),
+    label: Text(busy ? 'Envoi…' : label),
+  );
+}
+
+/// Ligne touchable qui ouvre une page : icône, libellé, compteur éventuel.
+class LinkCard extends StatelessWidget {
+  const LinkCard(
+    this.icon,
+    this.label, {
+    super.key,
+    required this.onTap,
+    this.note,
+  });
+  final IconData icon;
+  final String label;
+  final String? note;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: EpCard(
+      onTap: onTap,
+      child: Row(
+        children: [
+          Icon(icon, color: Ep.blue),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: Ep.ink,
+              ),
+            ),
+          ),
+          if (note != null) Pill(note!, color: Ep.royal, background: Ep.infoBg),
+          const Icon(Icons.chevron_right_rounded, color: Color(0xFF8A9BC0)),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Titre d'une partie de formulaire ou de liste.
+class PartTitle extends StatelessWidget {
+  const PartTitle(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8, bottom: 8),
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+        color: Ep.ink,
+      ),
+    ),
+  );
+}
+
+/// Icône avec son compteur de nouveautés.
+class BadgeIcon extends StatelessWidget {
+  const BadgeIcon(
+    this.icon, {
+    super.key,
+    required this.label,
+    required this.count,
+    required this.onPressed,
+  });
+  final IconData icon;
+  final String label;
+  final int count;
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: count == 0
+        ? label
+        : '$label : $count non lu${count > 1 ? 's' : ''}',
+    constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+    padding: EdgeInsets.zero,
+    onPressed: onPressed,
+    icon: Badge(
+      isLabelVisible: count > 0,
+      label: Text(count > 99 ? '99+' : '$count'),
+      backgroundColor: Ep.error,
+      child: Icon(icon, color: Ep.navy, size: 27),
+    ),
+  );
+}
+
+/// Question avant une action qui engage.
+Future<bool> confirm(
+  BuildContext context,
+  String title,
+  String body, {
+  required String yes,
+  required String no,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(no),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(yes),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+/// « 14:05 » aujourd'hui, « Hier », sinon la date.
+String ago(DateTime at, DateTime now) {
+  if (sameDay(at, now)) return clock(at);
+  if (sameDay(at, DateTime(now.year, now.month, now.day - 1))) return 'Hier';
+  return '${at.day} ${fullMonth(at)}';
+}

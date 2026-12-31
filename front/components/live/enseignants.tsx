@@ -11,7 +11,7 @@ import { showToast } from "@/lib/store";
 import { hours, today } from "@/lib/time";
 import { useAction, useApi } from "@/lib/use-api";
 import { Failure, Loading } from "./common";
-import { covered, useCalendarShape, loadByTeacher, periodAt, teacherName, useReference, weeksOf, type Assignment, type Availability, type Demand, type Preference, type Shape, type Teacher, type Workload } from "./resources";
+import { clipped, coverage, useCalendarShape, loadByTeacher, periodAt, teacherName, useReference, weeksOf, type Assignment, type Availability, type Demand, type Preference, type Shape, type Teacher, type Workload } from "./resources";
 
 import { InviteDialog, pending, type Invitation } from "./utilisateurs";
 
@@ -89,7 +89,7 @@ export function LiveEnseignants() {
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_440px]">
         <Card className="min-w-0">
           <div className="flex flex-wrap items-end gap-3 border-b border-line px-5 py-4">
-            <label className="relative min-w-0 flex-1">
+            <label className="relative min-w-52 flex-1">
               <span className="sr-only">Rechercher un enseignant</span>
               <Search aria-hidden className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
               <input className={cn(inputClass, "pl-9")} placeholder="Nom ou courriel" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -214,8 +214,14 @@ function TeacherPanel({
   const [form, setForm] = useState({ title: t.title ?? "", first_name: t.first_name, last_name: t.last_name, grade: t.grade ?? "", email: t.email ?? "", phone: t.phone ?? "", status: t.status });
   const [weekly, setWeekly] = useState(workload ? String(workload.max_weekly_minutes / 60) : "");
   const [daily, setDaily] = useState(workload ? String(workload.max_daily_minutes / 60) : "");
-  const [grid, setGrid] = useState(() => new Set(shape.days.flatMap((_, i) => shape.halves.filter((h) => covered(avail, i + 1, h.start, h.end)).map((h) => `${i + 1}${h.key}`))));
-  const [preferred, setPreferred] = useState(() => new Set(shape.days.flatMap((_, i) => shape.halves.filter((h) => preferences.some((p) => p.weekday === i + 1 && p.time_start.slice(0, 5) <= h.start && p.time_end.slice(0, 5) >= h.end && p.weight > 0)).map((h) => `${i + 1}${h.key}`))));
+  const available = avail.filter((a) => a.effect === "available");
+  const liked = preferences.filter((p) => p.weight > 0);
+  const cells = shape.days.flatMap((_, i) => shape.halves.map((h) => ({ k: `${i + 1}${h.key}`, day: i + 1, h })));
+  const keys = (rows: typeof available | typeof liked, want: "all" | "part") => new Set(cells.filter((c) => coverage(rows, c.day, c.h.start, c.h.end) === want).map((c) => c.k));
+  const [grid, setGrid] = useState(() => keys(available, "all"));
+  // quelques créneaux seulement, choisis par l'enseignant : montrés, et gardés tant qu'on n'y touche pas
+  const [partial, setPartial] = useState(() => keys(available, "part"));
+  const [preferred, setPreferred] = useState(() => keys(liked, "all"));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
   const dirty = form.title !== (t.title ?? "") || form.first_name !== t.first_name || form.last_name !== t.last_name || form.grade !== (t.grade ?? "") || form.email !== (t.email ?? "") || form.phone !== (t.phone ?? "") || form.status !== t.status;
@@ -237,26 +243,30 @@ function TeacherPanel({
       showToast("Charge maximale enregistrée.");
       onChanged();
     });
-  const everyDay = () => setGrid(new Set(shape.days.flatMap((_, i) => shape.halves.map((h) => `${i + 1}${h.key}`))));
+  const everyDay = () => (setGrid(new Set(cells.map((c) => c.k))), setPartial(new Set()));
+  const before = { grid: keys(available, "all"), partial: keys(available, "part"), preferred: keys(liked, "all") };
+  const touched = (k: string) => before.grid.has(k) !== grid.has(k) || before.partial.has(k) !== partial.has(k) || before.preferred.has(k) !== preferred.has(k);
+  const gridDirty = cells.some((c) => touched(c.k));
   const saveGrid = () =>
     act.run(async () => {
-      // les plages « indisponible » saisies ailleurs sont conservées ; la grille remplace les plages « disponible »
-      const from = avail.find((a) => a.effect === "available")?.valid_from ?? today(tz);
-      for (const a of avail.filter((x) => x.effect === "available")) await api(`availability/${a.id}`, "DELETE");
-      for (const p of preferences) await api(`preferences/${p.id}`, "DELETE");
-      for (const k of grid) {
-        const h = shape.halves.find((x) => k.endsWith(x.key))!;
-        await api("availability", "POST", { teacher: t.id, weekday: Number(k.slice(0, -h.key.length)), time_start: h.start, time_end: h.end, effect: "available", valid_from: from });
-        if (preferred.has(k)) await api("preferences", "POST", { teacher: t.id, weekday: Number(k.slice(0, -h.key.length)), time_start: h.start, time_end: h.end, weight: 5 });
+      // seuls les jours modifiés sont réécrits ; leurs demi-journées intactes gardent les créneaux de l'enseignant.
+      // Les plages « indisponible » saisies ailleurs sont conservées.
+      const days = new Set(cells.filter((c) => touched(c.k)).map((c) => c.day));
+      const from = available[0]?.valid_from ?? today(tz);
+      for (const a of available) if (days.has(a.weekday)) await api(`availability/${a.id}`, "DELETE");
+      for (const p of preferences) if (days.has(p.weekday)) await api(`preferences/${p.id}`, "DELETE");
+      for (const { k, day, h } of cells.filter((c) => days.has(c.day))) {
+        const whole = { time_start: h.start, time_end: h.end };
+        const kept = !touched(k);
+        for (const w of kept ? clipped(available, day, h.start, h.end) : grid.has(k) ? [whole] : [])
+          await api("availability", "POST", { teacher: t.id, weekday: day, time_start: w.time_start, time_end: w.time_end, effect: "available", valid_from: from });
+        for (const w of kept ? clipped(preferences, day, h.start, h.end) : preferred.has(k) ? [{ ...whole, weight: 5 }] : [])
+          await api("preferences", "POST", { teacher: t.id, weekday: day, time_start: w.time_start, time_end: w.time_end, weight: w.weight });
       }
-      showToast(grid.size ? "Disponibilités et préférences enregistrées." : "Aucune disponibilité : l'enseignant ne pourra pas être planifié.", grid.size ? "success" : "warning");
+      const some = grid.size + partial.size > 0;
+      showToast(some ? "Disponibilités et préférences enregistrées." : "Aucune disponibilité : l'enseignant ne pourra pas être planifié.", some ? "success" : "warning");
       onChanged();
     });
-  const gridDirty = (() => {
-    const before = new Set(shape.days.flatMap((_, i) => shape.halves.filter((h) => covered(avail, i + 1, h.start, h.end)).map((h) => `${i + 1}${h.key}`)));
-    const beforePreferred = new Set(shape.days.flatMap((_, i) => shape.halves.filter((h) => preferences.some((p) => p.weekday === i + 1 && p.time_start.slice(0, 5) <= h.start && p.time_end.slice(0, 5) >= h.end && p.weight > 0)).map((h) => `${i + 1}${h.key}`)));
-    return before.size !== grid.size || [...grid].some((k) => !before.has(k)) || beforePreferred.size !== preferred.size || [...preferred].some((k) => !beforePreferred.has(k));
-  })();
 
   return (
     <Card className="xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
@@ -357,12 +367,13 @@ function TeacherPanel({
                 <Button size="sm" variant="ghost" onClick={everyDay}>
                   Toute la semaine
                 </Button>
-                <Button size="sm" variant="ghost" disabled={!grid.size} onClick={() => (setGrid(new Set()), setPreferred(new Set()))}>
+                <Button size="sm" variant="ghost" disabled={!grid.size && !partial.size} onClick={() => (setGrid(new Set()), setPartial(new Set()), setPreferred(new Set()))}>
                   Effacer
                 </Button>
               </span>
             )}
           </div>
+          {t.availability_note && <Callout title="Précision de l'enseignant">{t.availability_note}</Callout>}
           <p className="text-[13px] text-muted">Un clic : disponible. Deux clics : préféré. Trois clics : indisponible.</p>
           <table className="w-full text-[13px]">
             <thead>
@@ -387,20 +398,21 @@ function TeacherPanel({
                     const k = `${i + 1}${h.key}`;
                     const on = grid.has(k);
                     const pref = preferred.has(k);
+                    const part = !on && partial.has(k);
                     return (
                       <td key={h.key} className="py-1 pr-2">
                         <button
                           type="button"
                           aria-pressed={on}
-                          aria-label={`${d} ${h.label.toLowerCase()} : ${pref ? "préféré" : on ? "disponible" : "indisponible"}`}
+                          aria-label={`${d} ${h.label.toLowerCase()} : ${pref ? "préféré" : on ? "disponible" : part ? "disponible en partie" : "indisponible"}`}
                           disabled={!manage}
                           onClick={() =>
                             // à partir de l'état courant : des clics rapprochés ne s'annulent pas
-                            { if (!on) setGrid((prev) => new Set(prev).add(k)); else if (!pref) setPreferred((prev) => new Set(prev).add(k)); else { setPreferred((prev) => { const n = new Set(prev); n.delete(k); return n; }); setGrid((prev) => { const n = new Set(prev); n.delete(k); return n; }); } }
+                            { if (part) setPartial((prev) => { const n = new Set(prev); n.delete(k); return n; }); if (!on) setGrid((prev) => new Set(prev).add(k)); else if (!pref) setPreferred((prev) => new Set(prev).add(k)); else { setPreferred((prev) => { const n = new Set(prev); n.delete(k); return n; }); setGrid((prev) => { const n = new Set(prev); n.delete(k); return n; }); } }
                           }
-                          className={cn("h-9 w-full cursor-pointer rounded-md border text-[12px] font-semibold disabled:cursor-default", pref ? "border-violet-300 bg-violet-50 text-violet-800" : on ? "border-emerald-300 bg-emerald-50 text-emerald-800" : "border-line bg-surface text-muted")}
+                          className={cn("h-9 w-full cursor-pointer rounded-md border text-[12px] font-semibold disabled:cursor-default", pref ? "border-violet-300 bg-violet-50 text-violet-800" : on ? "border-emerald-300 bg-emerald-50 text-emerald-800" : part ? "border-dashed border-emerald-300 bg-surface text-emerald-800" : "border-line bg-surface text-muted")}
                         >
-                          {pref ? "Préféré" : on ? "Disponible" : "—"}
+                          {pref ? "Préféré" : on ? "Disponible" : part ? "En partie" : "—"}
                         </button>
                       </td>
                     );

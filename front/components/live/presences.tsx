@@ -4,7 +4,7 @@ import { ClipboardCheck, Clock, Pencil, TriangleAlert, UserCheck, UserX } from "
 import { useState } from "react";
 import { Badge, Button, ButtonLink, Callout, Card, CardHeader, EmptyState, Field, Kpi, Modal, PageHeader, Select, type Tone } from "@/components/ui";
 import { useSession } from "@/lib/session";
-import { addDays, hours, local, longDate, monday, today } from "@/lib/time";
+import { addDays, delay, hours, local, longDate, monday, today } from "@/lib/time";
 import { useApi } from "@/lib/use-api";
 import { Failure, Loading, type Occurrence } from "./common";
 import { Attendance, type AttendanceData } from "./teacher-portal";
@@ -155,13 +155,14 @@ export function LivePresences() {
 
 function Roster({ o, tz, onClose, onFix }: { o: Session; tz: string; onClose: () => void; onFix?: () => void }) {
   const live = o.attendance !== "cancelled";
+  const { opens, closes } = useSession().me?.attendance ?? { opens: 15, closes: 120 };
   const data = useApi<AttendanceData>(live ? `occurrences/${o.id}/attendance` : null);
   const sorted = [...(data.data?.students ?? [])].sort((a, b) => a.last_name.localeCompare(b.last_name));
   return (
     <Modal open onClose={onClose} title={`${o.course} (${o.modality})`} description={`${longDate(local(o.starts_at, tz).date)}, ${local(o.starts_at, tz).time}`} footer={<><Button onClick={onClose}>Fermer</Button>{onFix && <Button variant="primary" icon={Pencil} onClick={onFix}>{o.attendance === "done" ? "Corriger l'appel" : "Faire l'appel"}</Button>}</>}>
       <Badge tone={LABEL[o.attendance][1]}>{LABEL[o.attendance][0]}</Badge>
-      {o.attendance === "upcoming" && <p className="mt-2 text-sm text-muted">L&apos;appel s&apos;ouvre 15 minutes avant le cours. Voici la liste attendue.</p>}
-      {o.attendance === "missing" && <p className="mt-2 text-sm text-muted">L&apos;enseignant ne peut plus faire l&apos;appel (2 heures après le cours). Vous pouvez le faire à sa place, avec un motif.</p>}
+      {o.attendance === "upcoming" && <p className="mt-2 text-sm text-muted">L&apos;appel s&apos;ouvre {delay(opens)} avant le cours. Voici la liste attendue.</p>}
+      {o.attendance === "missing" && <p className="mt-2 text-sm text-muted">L&apos;enseignant ne peut plus faire l&apos;appel ({delay(closes)} après le cours). Vous pouvez le faire à sa place, avec un motif.</p>}
       {data.error && <Failure error={data.error} retry={data.reload} />}
       {data.loading && !data.data && <Loading />}
       <ul className="mt-3 divide-y divide-line rounded-lg border border-line empty:hidden">

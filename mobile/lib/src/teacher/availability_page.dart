@@ -14,6 +14,15 @@ class AvailabilityPage extends StatefulWidget {
 
 class _AvailabilityPageState extends State<AvailabilityPage> {
   late Map<String, int> choices;
+  late final note = TextEditingController(
+    text: widget.state.availability?['note']?.toString() ?? '',
+  );
+
+  @override
+  void dispose() {
+    note.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -53,7 +62,7 @@ class _AvailabilityPageState extends State<AvailabilityPage> {
       padding: const EdgeInsets.all(16),
       children: [
         const Text(
-          'Touchez un créneau : indisponible → disponible → préféré',
+          'Touchez un créneau : indisponible, disponible, puis préféré',
           style: TextStyle(color: Ep.muted),
         ),
         const SizedBox(height: 16),
@@ -127,19 +136,37 @@ class _AvailabilityPageState extends State<AvailabilityPage> {
           },
         ),
         const SizedBox(height: 18),
+        TextField(
+          controller: note,
+          minLines: 2,
+          maxLines: 4,
+          maxLength: 500,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            labelText: 'Précision pour la scolarité (facultatif)',
+            hintText: 'Ex. : pas avant 9 h le lundi',
+            alignLabelWithHint: true,
+          ),
+        ),
+        const SizedBox(height: 10),
         FilledButton.icon(
           onPressed: widget.state.busy || slots.isEmpty
               ? null
               : () async {
                   try {
-                    await widget.state.saveAvailability(choices);
+                    await widget.state.saveAvailability(
+                      choices,
+                      note: note.text.trim(),
+                    );
                     if (context.mounted)
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text('Disponibilités enregistrées.'),
                         ),
                       );
-                  } catch (_) {}
+                  } catch (e) {
+                    if (context.mounted) toast(context, 'Non enregistré : $e');
+                  }
                 },
           icon: const Icon(Icons.save_rounded),
           label: const Padding(

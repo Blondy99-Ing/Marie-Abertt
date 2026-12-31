@@ -32,15 +32,17 @@ import { PHASES, SCREENS, findScreen, normalizePath, screenIndex, type Screen } 
 import { dismissToast, exportSimulation, hydrateFromStorage, importSimulation, resetDemo, setLastPath, showToast, useStore } from "@/lib/store";
 import { useDoneCount, MILESTONES } from "@/lib/progress";
 import { downloadText } from "@/lib/format";
-import { initSession, logout, useSession } from "@/lib/session";
+import { useInbox } from "@/lib/inbox";
+import { can, initSession, logout, useSession } from "@/lib/session";
 import { AcceptInvitation, Login, Notice } from "@/components/live/login";
 import { ConsoleApp } from "@/components/console/console";
 import { typeCount } from "@/lib/org";
 import { Avatar, Button, Modal, Tabs } from "@/components/ui";
-import { NAV_BOTTOM, NAV_DISABLED, NAV_TOP, groupsFor, isActive, type NavItem } from "./nav";
+import { InboxButtons } from "./bell";
+import { NAV_BOTTOM, NAV_DISABLED, NAV_MESSAGES, NAV_TOP, groupsFor, isActive, type NavItem } from "./nav";
 
 /** Écrans reliés à l'API. Les autres affichent des données fictives, et le disent. */
-const LIVE = ["/auth/callback", "/", "/enseignant", "/enseignant/apercu", "/planification/campagne", "/planification/diagnostic", "/planification/propositions", "/planification/publication", "/exploitation/suivi", "/exploitation/changements", "/exploitation/presences", "/configuration/utilisateurs", "/ressources/etudiants", "/ressources/enseignants", "/ressources/enseignants/nouveau", "/ressources/enseignants/import", "/ressources/matieres", "/ressources/affectations", "/configuration/identite", "/configuration/organisation", "/configuration/pedagogie", "/configuration/pedagogie/nouvelle-formation", "/configuration/infrastructures", "/configuration/infrastructures/salles-en-lot", "/configuration/infrastructures/salle", "/configuration/infrastructures/import", "/configuration/regles", "/maquettes"];
+const LIVE = ["/auth/callback", "/", "/enseignant", "/enseignant/apercu", "/planification/campagne", "/planification/diagnostic", "/planification/propositions", "/planification/publication", "/exploitation/suivi", "/exploitation/changements", "/exploitation/presences", "/messagerie", "/configuration/utilisateurs", "/ressources/etudiants", "/ressources/enseignants", "/ressources/enseignants/nouveau", "/ressources/enseignants/import", "/ressources/matieres", "/ressources/affectations", "/configuration/identite", "/configuration/organisation", "/configuration/pedagogie", "/configuration/pedagogie/nouvelle-formation", "/configuration/infrastructures", "/configuration/infrastructures/salles-en-lot", "/configuration/infrastructures/salle", "/configuration/infrastructures/import", "/configuration/regles", "/maquettes"];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const session = useSession();
@@ -76,7 +78,7 @@ function Shell({ children, connected }: { children: ReactNode; connected: boolea
   const teacherOnly = Boolean(session.me?.teacher && !session.me.permissions["organization.read"]);
 
   useEffect(() => {
-    if (teacherOnly && pathname !== "/enseignant/") router.replace("/enseignant/");
+    if (teacherOnly && !["/enseignant/", "/messagerie/"].includes(pathname)) router.replace("/enseignant/");
   }, [pathname, router, teacherOnly]);
 
   // Referme la navigation mobile et le panneau maquette à chaque changement d'écran.
@@ -151,6 +153,7 @@ function Shell({ children, connected }: { children: ReactNode; connected: boolea
 function Sidebar({ pathname, open, onClose }: { pathname: string; open: boolean; onClose: () => void }) {
   const org = useStore((s) => s.org);
   const session = useSession();
+  const { messages } = useInbox();
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const teacherOnly = Boolean(session.me?.teacher && !session.me.permissions["organization.read"]);
 
@@ -181,6 +184,7 @@ function Sidebar({ pathname, open, onClose }: { pathname: string; open: boolean;
         {(teacherOnly ? [{ label: "Mon espace enseignant", href: "/enseignant/", icon: GraduationCap, match: "/enseignant" }] : NAV_TOP).map((item) => (
           <NavLink key={item.href} item={item} active={isActive(pathname, item)} />
         ))}
+        {can(session.me, "messages.use") && <NavLink item={NAV_MESSAGES} active={isActive(pathname, NAV_MESSAGES)} count={messages} />}
 
         {!teacherOnly && groupsFor(session.me?.permissions ?? null).map((g) => {
           const isCollapsed = collapsed.includes(g.label);
@@ -267,7 +271,7 @@ function SidebarProgress() {
   );
 }
 
-function NavLink({ item, active, small }: { item: NavItem; active: boolean; small?: boolean }) {
+function NavLink({ item, active, small, count = 0 }: { item: NavItem; active: boolean; small?: boolean; count?: number }) {
   const Icon = item.icon;
   return (
     <Link
@@ -281,6 +285,7 @@ function NavLink({ item, active, small }: { item: NavItem; active: boolean; smal
     >
       <Icon aria-hidden className={cn("transition-transform duration-200 ease-soft group-hover:scale-110", small ? "size-4" : "size-5")} />
       {item.label}
+      {count > 0 && <span className="ml-auto rounded-full bg-red-600 px-1.5 text-[11px] font-bold leading-4.5 text-white tabular-nums" aria-label={`${count} non lu${count > 1 ? "s" : ""}`}>{count}</span>}
     </Link>
   );
 }
@@ -301,6 +306,7 @@ function Topbar({
   onSearch: () => void;
 }) {
   const session = useSession();
+  const teacherOnly = Boolean(session.me?.teacher && !session.me.permissions["organization.read"]);
   const i = screenIndex(pathname);
   const prev = i > 0 ? SCREENS[i - 1] : undefined;
   const next = i >= 0 && i < SCREENS.length - 1 ? SCREENS[i + 1] : i === -1 && pathname === "/" ? SCREENS[0] : undefined;
@@ -357,6 +363,7 @@ function Topbar({
           </Button>
         )}
 
+        {session.me && <InboxButtons teacherOnly={teacherOnly} />}
         {session.me ? <AccountMenu email={session.me.email} /> : <SimulationMenu />}
       </div>
     </header>
@@ -583,6 +590,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
   const entries = useMemo(() => {
     const base: Array<{ href: string; title: string; summary: string; group: string; action?: () => void }> = me ? [
       { href: "/", title: "Accueil", summary: "Ce qu'il reste à faire", group: "Général" },
+      ...(can(me, "messages.use") ? [{ href: NAV_MESSAGES.href, title: NAV_MESSAGES.label, summary: "", group: "Général" }] : []),
       ...groupsFor(me.permissions).flatMap((g) => g.items.map((i) => ({ href: i.href, title: i.label, summary: "", group: g.label }))),
     ] : [
       { href: "/", title: "Accueil — présentation du parcours", summary: "Les 4 phases et les 17 écrans", group: "Général" },

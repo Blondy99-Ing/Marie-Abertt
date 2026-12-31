@@ -17,6 +17,8 @@ export interface Me {
   tenant_name: string;
   timezone: string;
   teacher: string | null;
+  /** ouverture de l'appel, en minutes avant le début et après la fin du cours */
+  attendance?: { opens: number; closes: number };
   permissions: Record<string, string[]>;
 }
 

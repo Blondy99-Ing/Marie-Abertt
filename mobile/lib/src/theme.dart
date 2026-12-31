@@ -136,6 +136,18 @@ ThemeData eduTheme() {
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
+    // calendrier et horloge aux couleurs de l'application, pas au gris par défaut
+    datePickerTheme: const DatePickerThemeData(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      headerForegroundColor: Ep.navy,
+      dividerColor: Ep.border,
+    ),
+    timePickerTheme: const TimePickerThemeData(
+      backgroundColor: Colors.white,
+      dialBackgroundColor: Color(0xFFEEF3FF),
+      hourMinuteColor: Color(0xFFEEF3FF),
+    ),
     bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,

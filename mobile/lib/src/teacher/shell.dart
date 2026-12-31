@@ -1,12 +1,18 @@
-/* Navigation basse et ouverture des séances. */
+/* Navigation basse, ouverture des séances et des pages, battement réseau. */
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../theme.dart';
+import 'absences_page.dart';
 import 'attendance_page.dart';
+import 'changes_page.dart';
 import 'detail_page.dart';
 import 'home_page.dart';
+import 'messages_page.dart';
 import 'models.dart';
+import 'notifications_page.dart';
 import 'tabs.dart';
 import 'widgets.dart';
 
@@ -17,9 +23,60 @@ class TeacherShell extends StatefulWidget {
   State<TeacherShell> createState() => _TeacherShellState();
 }
 
-class _TeacherShellState extends State<TeacherShell> {
+class _TeacherShellState extends State<TeacherShell>
+    with WidgetsBindingObserver {
   int index = 0;
   late DateTime week = widget.state.now();
+  Timer? pulse;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    pulse = Timer.periodic(const Duration(seconds: 20), (_) {
+      // en arrière-plan, on ne relève rien et la session n'est pas prolongée
+      final phase = WidgetsBinding.instance.lifecycleState;
+      if (phase == null || phase == AppLifecycleState.resumed) {
+        widget.state.pulse();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    pulse?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) widget.state.pulse();
+  }
+
+  Future<void> push(Widget page) =>
+      Navigator.of(context).push(epRoute<void>(page));
+
+  void absences() => push(AbsencesPage(state: widget.state, onOpen: open));
+
+  Future<void> bell() async {
+    final n = await Navigator.of(context).push(
+      epRoute<Map<String, dynamic>>(NotificationsPage(state: widget.state)),
+    );
+    if (n == null || !mounted) return;
+    switch (n['screen']) {
+      case 'planning':
+        final day = DateTime.tryParse('${n['date']}')?.toLocal();
+        setState(() {
+          week = day ?? week;
+          index = 1;
+        });
+      case 'changes':
+        await push(ChangesPage(state: widget.state));
+      case 'absences':
+        absences();
+    }
+  }
 
   Future<void> refresh() async {
     try {
@@ -38,6 +95,7 @@ class _TeacherShellState extends State<TeacherShell> {
       epRoute<DateTime>(DetailPage(state: widget.state, session: session)),
     );
     if (planning != null && mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
       setState(() {
         week = planning;
         index = 1;
@@ -58,97 +116,135 @@ class _TeacherShellState extends State<TeacherShell> {
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
-            child: _TabFade(
-              index: index,
+            child: Column(
               children: [
-                HomePage(
-                  state: state,
-                  onOpen: open,
-                  onCall: call,
-                  onPlanning: (d) => setState(() {
-                    week = d;
-                    index = 1;
-                  }),
-                  onProfile: () => setState(() => index = 4),
-                  onRefresh: refresh,
-                ),
-                PlanningTab(
-                  state: state,
-                  day: week,
-                  onDay: (d) => setState(() => week = d),
-                  onOpen: open,
-                  onRefresh: refresh,
-                ),
-                CoursesTab(state: state, onOpen: open, onRefresh: refresh),
-                AttendanceTab(state: state, onCall: call, onRefresh: refresh),
-                ProfileTab(state: state, onRefresh: refresh),
+                if (state.offline) _Offline(state),
+                Expanded(child: _tabs(state)),
               ],
             ),
           ),
         ),
       ),
-      bottomNavigationBar: DecoratedBox(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: Ep.border)),
-          boxShadow: Ep.cardShadow,
+      bottomNavigationBar: _bar(),
+    );
+  }
+
+  Widget _tabs(AppState state) => _TabFade(
+    index: index,
+    children: [
+      HomePage(
+        state: state,
+        onOpen: open,
+        onCall: call,
+        onPlanning: (d) => setState(() {
+          week = d;
+          index = 1;
+        }),
+        onProfile: () => setState(() => index = 4),
+        onBell: bell,
+        onMessages: () => push(MessagesPage(state: state)),
+        onRefresh: refresh,
+      ),
+      PlanningTab(
+        state: state,
+        day: week,
+        onDay: (d) => setState(() => week = d),
+        onOpen: open,
+        onAbsences: absences,
+        onRefresh: refresh,
+      ),
+      CoursesTab(state: state, onOpen: open, onRefresh: refresh),
+      AttendanceTab(state: state, onCall: call, onRefresh: refresh),
+      ProfileTab(state: state, onAbsences: absences, onRefresh: refresh),
+    ],
+  );
+
+  Widget _bar() => DecoratedBox(
+    decoration: const BoxDecoration(
+      color: Colors.white,
+      border: Border(top: BorderSide(color: Ep.border)),
+      boxShadow: Ep.cardShadow,
+    ),
+    child: NavigationBarTheme(
+      data: NavigationBarThemeData(
+        height: 68,
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: Ep.blue,
+        iconTheme: WidgetStateProperty.resolveWith(
+          (s) => IconThemeData(
+            color: s.contains(WidgetState.selected)
+                ? Colors.white
+                : const Color(0xFF273C66),
+          ),
         ),
-        child: NavigationBarTheme(
-          data: NavigationBarThemeData(
-            height: 68,
-            backgroundColor: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            indicatorColor: Ep.blue,
-            iconTheme: WidgetStateProperty.resolveWith(
-              (s) => IconThemeData(
-                color: s.contains(WidgetState.selected)
-                    ? Colors.white
-                    : const Color(0xFF273C66),
-              ),
-            ),
-            labelTextStyle: WidgetStateProperty.resolveWith(
-              (s) => TextStyle(
-                fontSize: 12,
-                fontWeight: s.contains(WidgetState.selected)
-                    ? FontWeight.w700
-                    : FontWeight.w500,
-                color: s.contains(WidgetState.selected)
-                    ? Ep.blue
-                    : const Color(0xFF273C66),
-              ),
-            ),
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (s) => TextStyle(
+            fontSize: 12,
+            fontWeight: s.contains(WidgetState.selected)
+                ? FontWeight.w700
+                : FontWeight.w500,
+            color: s.contains(WidgetState.selected)
+                ? Ep.blue
+                : const Color(0xFF273C66),
           ),
-          child: NavigationBar(
-            selectedIndex: index,
-            onDestinationSelected: (v) => setState(() => index = v),
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.home_outlined),
-                selectedIcon: Icon(Icons.home_rounded),
-                label: 'Accueil',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.calendar_today_outlined),
-                selectedIcon: Icon(Icons.calendar_today_rounded),
-                label: 'Planning',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.library_books_outlined),
-                selectedIcon: Icon(Icons.library_books_rounded),
-                label: 'Cours',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.check_box_outlined),
-                selectedIcon: Icon(Icons.check_box_rounded),
-                label: 'Présences',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.person_outline_rounded),
-                selectedIcon: Icon(Icons.person_rounded),
-                label: 'Profil',
-              ),
-            ],
+        ),
+      ),
+      child: NavigationBar(
+        selectedIndex: index,
+        onDestinationSelected: (v) => setState(() => index = v),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Accueil',
           ),
+          NavigationDestination(
+            icon: Icon(Icons.calendar_today_outlined),
+            selectedIcon: Icon(Icons.calendar_today_rounded),
+            label: 'Planning',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.library_books_outlined),
+            selectedIcon: Icon(Icons.library_books_rounded),
+            label: 'Cours',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.check_box_outlined),
+            selectedIcon: Icon(Icons.check_box_rounded),
+            label: 'Présences',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
+            label: 'Profil',
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Le serveur ne répond pas : de quand datent les données affichées.
+class _Offline extends StatelessWidget {
+  const _Offline(this.state);
+  final AppState state;
+  @override
+  Widget build(BuildContext context) {
+    final at = state.syncedAt;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        width: double.infinity,
+        color: const Color(0xFFFFF0D6),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Meta(
+          Icons.cloud_off_rounded,
+          at == null
+              ? 'Hors connexion'
+              : 'Hors connexion · planning lu ${sameDay(at, state.now()) ? 'à ${clock(at)}' : 'le ${shortDay(at).toLowerCase()}'}',
+          color: const Color(0xFF6B4000),
+          weight: FontWeight.w600,
         ),
       ),
     );

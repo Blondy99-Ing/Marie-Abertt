@@ -16,7 +16,7 @@ from .base import TenantView, audit, get, locked
 from .models import ApprovalStep, ChangeRequest, CourseOccurrence, OccurrenceGroup, OccurrenceResource, PlanningCampaign, SessionIdentity, TeachingDemand, TeachingDemandGroup, TimetableVersion
 from .operations import own_teacher
 from .perms import rows
-from .planning import change, conflicts, create_steps, cursor, moment, recheck, resource
+from .planning import change, conflicts, create_steps, cursor, moment, recheck, resource, your_turn
 from .timetable import occurrences, uuid_of
 
 OPEN = ("submitted", "approved")
@@ -150,6 +150,7 @@ class Changes(TenantView):
         c = ChangeRequest.objects.create(request_kind=kind, reason=reason[:2000], proposed_changes=prop, requested_by=request.user.id, status="submitted", submitted_at=now, session=session, demand=demand,
                                          snapshot=snapshot(o, demand or session.demand) | {"proposed": names, "by": asker(request)})
         create_steps("change", change_request=c)
+        your_turn(c, request.user.id)
         audit(request, "request", "change-requests", c.id, nature=kind)
         return Response(view(self, request, c), status=201)
 

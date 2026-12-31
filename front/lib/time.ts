@@ -58,3 +58,16 @@ export function hours(min: number): string {
   const h = Math.floor(min / 60);
   return min % 60 ? `${h} h ${String(min % 60).padStart(2, "0")}` : `${h} h`;
 }
+
+/** « 14:05 » aujourd'hui, « Hier », sinon la date courte. */
+export function ago(iso: string, tz: string): string {
+  const at = local(iso, tz);
+  const now = today(tz);
+  return at.date === now ? at.time : at.date === addDays(now, -1) ? "Hier" : shortDate(at.date);
+}
+
+/** Délai réglé par l'établissement : « 15 minutes », « 2 heures », « 7 jours ». */
+export function delay(min: number): string {
+  const [n, unit] = min && min % 1440 === 0 ? [min / 1440, "jour"] : min && min % 60 === 0 ? [min / 60, "heure"] : [min, "minute"];
+  return `${n} ${unit}${n > 1 ? "s" : ""}`;
+}

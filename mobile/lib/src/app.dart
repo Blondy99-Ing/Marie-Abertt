@@ -23,6 +23,8 @@ class _EduPlanAppState extends State<EduPlanApp> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: state,
     builder: (_, _) => MaterialApp(
+      // session finie : les pages ouvertes par-dessus se ferment aussi
+      key: ValueKey(state.status == SessionStatus.anonymous),
       debugShowCheckedModeBanner: false,
       title: 'EduPlan Enseignant',
       theme: eduTheme(),

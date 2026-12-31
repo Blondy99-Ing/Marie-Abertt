@@ -14,6 +14,7 @@ export interface Teacher {
   email: string | null;
   phone: string | null;
   employee_code: string | null;
+  availability_note: string | null;
   status: "pending" | "active" | "inactive";
   global_user_id: string | null;
 }
@@ -97,9 +98,30 @@ export const DAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"
 
 const hm = (t: string) => t.slice(0, 5);
 
-/** Une demi-journée est disponible si une plage « disponible » la couvre entièrement. */
-export function covered(rows: Availability[], weekday: number, start: string, end: string) {
-  return rows.some((r) => r.effect === "available" && r.weekday === weekday && hm(r.time_start) <= start && hm(r.time_end) >= end);
+const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+/** Pause entre deux cours : l'application enseignant enregistre créneau par créneau, ce n'est pas un trou. */
+const BREAK = 30;
+type Window = { weekday: number; time_start: string; time_end: string };
+
+/** Plages d'un jour ramenées à une demi-journée. */
+export function clipped<W extends Window>(rows: W[], weekday: number, start: string, end: string) {
+  return rows
+    .filter((r) => r.weekday === weekday && hm(r.time_start) < end && hm(r.time_end) > start)
+    .map((r) => ({ ...r, time_start: hm(r.time_start) < start ? start : hm(r.time_start), time_end: hm(r.time_end) > end ? end : hm(r.time_end) }))
+    .sort((a, b) => a.time_start.localeCompare(b.time_start));
+}
+
+/** Demi-journée couverte en entier, en partie ou pas du tout. */
+export function coverage(rows: Window[], weekday: number, start: string, end: string): "all" | "part" | "none" {
+  const windows = clipped(rows, weekday, start, end);
+  if (!windows.length) return "none";
+  let at = minutes(windows[0].time_end);
+  if (windows[0].time_start > start) return "part";
+  for (const w of windows.slice(1)) {
+    if (minutes(w.time_start) - at > BREAK) return "part";
+    at = Math.max(at, minutes(w.time_end));
+  }
+  return at >= minutes(end) ? "all" : "part";
 }
 
 /** Minutes affectées (hors remplacées) sur une période, par enseignant. */

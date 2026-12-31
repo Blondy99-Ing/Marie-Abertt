@@ -5,19 +5,164 @@ import 'package:eduplan_mobile/src/api_client.dart';
 import 'package:eduplan_mobile/src/app.dart';
 import 'package:eduplan_mobile/src/app_state.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+/// Téléphone dont la clé de chiffrement a été perdue.
+class _LostKey extends FlutterSecureStorage {
+  const _LostKey();
+  @override
+  Future<String?> read({
+    required String key,
+    IOSOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    MacOsOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) => throw PlatformException(code: 'BadPaddingException');
+}
+
 /// Serveur minimal : 42 inscrits, dont les 28 premiers présents une fois notés.
 class FakeServer {
-  bool offline = false, attendanceDown = false;
+  bool offline = false, attendanceDown = false, expired = false;
   final saved = <String, String>{};
   int puts = 0;
   List<Map<String, Object>> extra = const [];
   bool canAsk = true;
   final changes = <Map<String, dynamic>>[];
+  final absences = <Map<String, dynamic>>[];
+  final notes = <Map<String, dynamic>>[];
+  final messages = <Map<String, dynamic>>[];
+  Map<String, dynamic>? log;
+  int unread = 0;
+  Map<String, int>? delay;
+
+  Map<String, dynamic> message(String body, {bool mine = true}) => {
+    'id': 'm${messages.length + 1}',
+    'mine': mine,
+    'by': mine ? '' : 'Mbarga',
+    'body': body,
+    'at': DateTime(2026, 12, 14, 8, messages.length + 1).toIso8601String(),
+  };
+
+  Map<String, dynamic> conversation() => {
+    'id': 'k1',
+    'kind': 'direct',
+    'title': 'planif@demo.test',
+    'role': 'Planificateur',
+    'members': [
+      {'id': 'u2'},
+    ],
+    'at': messages.last['at'],
+    'last': messages.last['body'],
+    'last_mine': messages.last['mine'],
+    'last_by': '',
+    'unread': unread,
+    'seen_at': DateTime(2026, 12, 14, 9).toIso8601String(),
+  };
+
+  /// Routes des services ajoutés en 1.5 ; null si l'adresse n'en est pas une.
+  Object? services(String path, http.Request request) {
+    final body = request.body.isEmpty ? const {} : jsonDecode(request.body);
+    final writing = request.method != 'GET';
+    if (path == 'me/inbox') {
+      return {
+        'notifications': notes.where((n) => n['read'] != true).length,
+        'messages': unread,
+      };
+    }
+    if (path == 'me/notifications') {
+      if (!writing) return [for (final n in notes) Map.of(n)];
+      for (final n in notes) {
+        if ((body['ids'] as List).contains(n['id'])) n['read'] = true;
+      }
+      return {'read': 1};
+    }
+    if (path == 'me/hours') {
+      Map<String, Object> course(String name, int done, int coming, int rest) =>
+          {
+            'course': name,
+            'modality': 'CM',
+            'groups': 'L1-INF',
+            'total': done + coming + rest,
+            'done': done,
+            'confirmed': 0,
+            'coming': coming,
+            'unplanned': rest,
+            'lost': rest == 0 ? 0 : 90,
+          };
+      return [
+        {
+          'id': 'p1',
+          'name': 'Semestre 1',
+          'from': '2026-10-01',
+          'to': '2027-01-31',
+          'courses': [
+            course('Analyse Mathématique I', 600, 1110, 90),
+            course('Algèbre Linéaire', 300, 0, 0),
+          ],
+        },
+      ];
+    }
+    if (path == 'resource-blocks') {
+      if (!writing) return absences;
+      absences.insert(0, {
+        ...body as Map<String, dynamic>,
+        'id': 'b${absences.length + 1}',
+        'state': 'declared',
+      });
+      return {
+        ...absences.first,
+        'impacted': [1, 2],
+      };
+    }
+    if (path.startsWith('resource-blocks/')) {
+      absences.removeWhere((b) => b['id'] == path.split('/')[1]);
+      return const {};
+    }
+    if (path.endsWith('/log')) {
+      if (writing) log = {...body as Map<String, dynamic>, 'at': ''};
+      return {
+        'open': path.contains('o1'),
+        'log': log,
+        'previous': {
+          'content': 'Limites et continuité',
+          'homework': 'Exercice 7',
+          'starts_at': '2026-12-07T07:00:00Z',
+        },
+      };
+    }
+    if (path == 'contacts') {
+      return {
+        'broadcast': false,
+        'people': [
+          {'id': 'u2', 'name': 'planif@demo.test', 'role': 'Planificateur'},
+          {'id': 'u3', 'name': 'Dr. Mbarga Jean', 'role': 'Enseignant'},
+        ],
+      };
+    }
+    if (path == 'conversations') {
+      if (writing) messages.add(message(body['body'] as String));
+      if (writing) return conversation();
+      return [if (messages.isNotEmpty) conversation()];
+    }
+    if (path.endsWith('/read')) {
+      unread = 0;
+      return const {};
+    }
+    if (path.startsWith('conversations/')) {
+      if (!writing) {
+        return {...conversation(), 'more': false, 'messages': messages};
+      }
+      messages.add(message(body['body'] as String));
+      return messages.last;
+    }
+    return null;
+  }
 
   Map<String, dynamic> change(Map body, {String stage = 'submitted'}) => {
     'id': 'c${changes.length + 1}',
@@ -118,17 +263,25 @@ class FakeServer {
 
   Future<http.Response> handle(http.Request request) async {
     if (offline) throw http.ClientException('hors ligne');
+    if (expired) return http.Response('{}', 401);
     final path = request.url.path.replaceFirst('/api/v1/', '');
     Object body;
     if (path == 'me') {
       body = {
         'id': 'u1',
         'email': 'e@demo.test',
+        'teacher': 't1',
+        'attendance': ?delay,
         'tenant_name': 'Démo',
-        'permissions': {if (canAsk) 'changes.request': null},
+        'permissions': {
+          if (canAsk) 'changes.request': null,
+          'messages.use': null,
+        },
       };
     } else if (path == 'me/profile') {
       body = {'title': 'Dr.', 'first_name': 'Paul', 'last_name': 'Kamga'};
+    } else if (services(path, request) case final served?) {
+      body = served;
     } else if (path == 'timetable') {
       body = [
         occurrence('o1', 8, 'Analyse Mathématique I'),
@@ -670,5 +823,365 @@ void main() {
     await tester.tap(find.text('Planning').last);
     await tester.pumpAndSettle();
     expect(find.text('Mes demandes'), findsNothing);
+  });
+
+  // ── services ajoutés en 1.5 ────────────────────────────────────
+  for (final size in const [Size(320, 640), Size(390, 844)]) {
+    testWidgets(
+      'absence : déclarer, voir les cours touchés, annuler en $size',
+      (tester) async {
+        final server = await start(tester, size: size);
+        await tester.tap(find.text('Planning').last);
+        await tester.pumpAndSettle();
+        await press(tester, find.text('Déclarer une absence'));
+        expect(find.textContaining('Aucune absence déclarée'), findsOneWidget);
+        await press(tester, find.text('Déclarer une absence'));
+
+        // aujourd'hui, journée entière : les deux cours sont touchés
+        expect(find.textContaining('Analyse Mathématique I (CM)'), findsOne);
+        expect(find.textContaining('Algèbre Linéaire (CM)'), findsOne);
+        final sendable = find.ancestor(
+          of: find.text('Déclarer l’absence'),
+          matching: find.bySubtype<ButtonStyleButton>(),
+        );
+        bool enabled() =>
+            tester.widget<ButtonStyleButton>(sendable).onPressed != null;
+        expect(enabled(), isFalse);
+        await writeReason(tester, 'Formation');
+        expect(enabled(), isTrue);
+        await press(tester, find.text('Déclarer l’absence'));
+
+        expect(tester.takeException(), isNull);
+        final sent = server.absences.single;
+        expect(sent['teacher'], 't1');
+        expect(DateTime.parse(sent['from']).toLocal(), DateTime(2026, 12, 14));
+        expect(DateTime.parse(sent['to']).toLocal(), DateTime(2026, 12, 15));
+        expect(find.textContaining('2 cours à traiter'), findsOneWidget);
+        expect(find.text('Lundi 14 décembre'), findsOneWidget);
+        expect(find.text('2 cours encore au planning'), findsOneWidget);
+        // le message de confirmation s'efface avant qu'on touche la carte
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+
+        await press(tester, find.text('Annuler l’absence'));
+        await tester.tap(find.text('Annuler l’absence').last);
+        await tester.pumpAndSettle();
+        expect(server.absences, isEmpty);
+      },
+    );
+  }
+
+  testWidgets('absence : quelques heures seulement, et jamais à l’envers', (
+    tester,
+  ) async {
+    await start(tester);
+    await tester.tap(find.text('Planning').last);
+    await tester.pumpAndSettle();
+    await press(tester, find.text('Déclarer une absence'));
+    await press(tester, find.text('Déclarer une absence'));
+    await press(tester, find.text('Journées entières'));
+    expect(find.text('08:00'), findsOneWidget);
+    expect(find.text('18:00'), findsOneWidget);
+    expect(find.text('La fin doit suivre le début.'), findsNothing);
+    // le dernier jour ne peut pas précéder le premier : seul l'horaire le pourrait
+    await tester.tap(find.text('18:00'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TimePickerDialog), findsOneWidget);
+  });
+
+  testWidgets('absence : sans réseau, rien n’est annoncé déclaré', (
+    tester,
+  ) async {
+    final server = await start(tester);
+    await tester.tap(find.text('Planning').last);
+    await tester.pumpAndSettle();
+    await press(tester, find.text('Déclarer une absence'));
+    await press(tester, find.text('Déclarer une absence'));
+    await writeReason(tester, 'Formation');
+    server.offline = true;
+    await press(tester, find.text('Déclarer l’absence'));
+    expect(find.textContaining('Absence non déclarée'), findsOneWidget);
+    expect(find.text('Formation'), findsOneWidget);
+    expect(server.absences, isEmpty);
+  });
+
+  testWidgets('notifications : la pastille, la lecture et le bon jour', (
+    tester,
+  ) async {
+    final server = await start(
+      tester,
+      setup: (s) => s.notes.add({
+        'id': 'n1',
+        'kind': 'timetable.changed',
+        'title': 'Votre emploi du temps a changé',
+        'body': 'Algèbre du mar. 5 janv. à 10:15 : annulé',
+        'screen': 'planning',
+        'date': '2027-01-05T09:15:00Z',
+        'at': '2026-12-14T06:40:00Z',
+        'read': false,
+      }),
+    );
+    expect(find.byTooltip('Notifications : 1 non lu'), findsOneWidget);
+    await tester.tap(find.byTooltip('Notifications : 1 non lu'));
+    await tester.pumpAndSettle();
+    expect(server.notes.single['read'], isTrue);
+    await press(tester, find.text('Votre emploi du temps a changé'));
+    expect(find.textContaining('4 janv. 2027'), findsOneWidget);
+    await tester.tap(find.text('Accueil').last);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Notifications'), findsOneWidget);
+  });
+
+  testWidgets('hors réseau : le planning lu reste, puis revient seul', (
+    tester,
+  ) async {
+    final server = await start(tester);
+    server.offline = true;
+    // l'application est relancée : elle repart de la copie du téléphone
+    await tester.pumpWidget(const SizedBox());
+    FlutterSecureStorage.setMockInitialValues({
+      ...await const FlutterSecureStorage().readAll(),
+      'access': 'a',
+      'refresh': 'r',
+    });
+    final again = AppState(
+      ApiClient(client: MockClient(server.handle)),
+      clock: () => DateTime(2026, 12, 14, 8, 30),
+    );
+    await again.initialize();
+    await tester.pumpWidget(EduPlanApp(state: again));
+    await tester.pumpAndSettle();
+    expect(find.text('Hors connexion · planning lu à 08:10'), findsOneWidget);
+    expect(find.text('Algèbre Linéaire'), findsOneWidget);
+    server.offline = false;
+    await tester.pump(const Duration(seconds: 21));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Hors connexion'), findsNothing);
+
+    // se déconnecter efface la copie
+    await again.logout();
+    expect(await const FlutterSecureStorage().read(key: 'cache'), isNull);
+  });
+
+  testWidgets('réseau lent au démarrage : la copie d’abord, puis le serveur', (
+    tester,
+  ) async {
+    final server = await start(tester);
+    await tester.pumpWidget(const SizedBox());
+    FlutterSecureStorage.setMockInitialValues({
+      ...await const FlutterSecureStorage().readAll(),
+      'access': 'a',
+      'refresh': 'r',
+    });
+    final again = AppState(
+      ApiClient(
+        client: MockClient((r) async {
+          await Future<void>.delayed(const Duration(seconds: 6));
+          return server.handle(r);
+        }),
+      ),
+      clock: () => DateTime(2026, 12, 14, 8, 30),
+    );
+    final started = again.initialize();
+    await tester.pumpWidget(EduPlanApp(state: again));
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Hors connexion'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 6));
+    await started;
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Hors connexion'), findsNothing);
+    expect(find.text('Algèbre Linéaire'), findsOneWidget);
+  });
+
+  testWidgets('stockage illisible : on se reconnecte, sans rester bloqué', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({'access': 'a'});
+    final state = AppState(
+      ApiClient(
+        client: MockClient((_) async => http.Response('{}', 200)),
+        storage: const _LostKey(),
+      ),
+    );
+    await state.initialize();
+    expect(state.status, SessionStatus.anonymous);
+    expect(await const FlutterSecureStorage().readAll(), isEmpty);
+  });
+
+  testWidgets('session refusée par le serveur : retour à la connexion', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({'access': 'a', 'cache': '{}'});
+    final state = AppState(
+      ApiClient(
+        client: MockClient((_) async => http.Response('{"code":"x"}', 401)),
+      ),
+    );
+    await state.initialize();
+    expect(state.status, SessionStatus.anonymous);
+    expect(await const FlutterSecureStorage().read(key: 'access'), isNull);
+    expect(await const FlutterSecureStorage().read(key: 'cache'), isNull);
+  });
+
+  test('jeton renouvelé avant d’expirer, une seule fois pour tous', () async {
+    String jwt(int n) =>
+        'h.${base64Url.encode(utf8.encode('{"iat":0,"exp":1800,"n":$n}'))}.s';
+    FlutterSecureStorage.setMockInitialValues({
+      'access': jwt(1),
+      'refresh': 'r1',
+    });
+    var renewals = 0;
+    final used = <String?>{};
+    final api = ApiClient(
+      client: MockClient((r) async {
+        if (r.url.path.endsWith('auth/refresh')) {
+          renewals++;
+          return http.Response('{"access":"${jwt(2)}","refresh":"r2"}', 200);
+        }
+        used.add(r.headers['Authorization']);
+        return http.Response('{}', 200);
+      }),
+    );
+    await api.restore();
+    await Future.wait([api.get('a'), api.get('b'), api.get('c')]);
+    await api.get('d');
+    expect(renewals, 1);
+    expect(used, {'Bearer ${jwt(2)}'});
+    expect(await const FlutterSecureStorage().read(key: 'refresh'), 'r2');
+  });
+
+  test(
+    'renouvellement impossible hors réseau : la session est gardée',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'access': 'a',
+        'refresh': 'r',
+      });
+      var lost = false;
+      final api = ApiClient(
+        client: MockClient(
+          (r) async => r.url.path.endsWith('auth/refresh')
+              ? http.Response('<html>', 502)
+              : http.Response('{}', 401),
+        ),
+      )..onExpired = () => lost = true;
+      await api.restore();
+      await expectLater(
+        api.get('a'),
+        throwsA(
+          isA<ApiException>().having((e) => e.unreachable, 'panne', true),
+        ),
+      );
+      expect(lost, isFalse);
+    },
+  );
+
+  testWidgets('session finie sur une page ouverte : connexion et explication', (
+    tester,
+  ) async {
+    final server = await start(tester);
+    await tester.tap(find.text('Profil').last);
+    await tester.pumpAndSettle();
+    await press(tester, find.text('Mes absences'));
+    server.expired = true;
+    await press(tester, find.text('Déclarer une absence').last);
+    await tester.pump(const Duration(seconds: 25));
+    await tester.pumpAndSettle();
+    expect(find.text('Se connecter'), findsOneWidget);
+    expect(find.textContaining('Votre session a expiré'), findsOneWidget);
+    expect(find.byType(BackButton), findsNothing);
+  });
+
+  for (final size in const [Size(320, 640), Size(390, 844)]) {
+    testWidgets('heures : par matière, faites, programmées, reste en $size', (
+      tester,
+    ) async {
+      await start(tester, size: size);
+      await tester.tap(find.text('Cours').last);
+      await tester.pumpAndSettle();
+      await press(tester, find.text('Mes heures'));
+      expect(find.text('15 h faites sur 35 h'), findsOneWidget);
+      expect(find.text('10 h faites sur 30 h'), findsOneWidget);
+      expect(
+        find.text('18 h 30 programmées · 1 h 30 à programmer'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(find.text('Volume terminé'), 120);
+    });
+  }
+
+  testWidgets('cahier de texte : après l’appel, écrire puis relire', (
+    tester,
+  ) async {
+    final server = await start(tester);
+    await press(tester, find.text('Analyse Mathématique I'));
+    await press(tester, find.text('Cahier de texte'));
+    expect(find.text('Limites et continuité'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'Dérivées');
+    await tester.enterText(find.byType(TextField).last, 'Exercice 9');
+    await tester.pumpAndSettle();
+    await press(tester, find.text('Enregistrer'));
+    expect(server.log!['content'], 'Dérivées');
+    expect(server.log!['homework'], 'Exercice 9');
+    expect(find.text('Cahier de texte enregistré.'), findsOneWidget);
+    // modifié sans enregistrer : on demande avant de quitter
+    await tester.enterText(find.byType(TextField).first, 'Autre');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Quitter sans enregistrer ?'), findsOneWidget);
+  });
+
+  testWidgets('cahier de texte : rien à écrire avant le cours', (tester) async {
+    await start(tester);
+    await press(tester, find.text('Algèbre Linéaire'));
+    await press(tester, find.text('Cahier de texte'));
+    expect(find.text('À remplir une fois le cours commencé.'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets('messages : écrire, recevoir sans rien toucher, être lu', (
+    tester,
+  ) async {
+    final server = await start(tester);
+    await tester.tap(find.byTooltip('Messages'));
+    await tester.pumpAndSettle();
+    await press(tester, find.text('Nouveau message'));
+    await tester.enterText(find.byType(TextField), 'planif');
+    await tester.pumpAndSettle();
+    expect(find.text('Dr. Mbarga Jean'), findsNothing);
+    await press(tester, find.text('Planificateur'));
+    await tester.enterText(find.byType(TextField), 'Bonjour');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Envoyer'));
+    await tester.pumpAndSettle();
+    expect(server.messages.single['body'], 'Bonjour');
+    expect(find.textContaining('Lu'), findsOneWidget);
+
+    server
+      ..messages.add(server.message('Bien reçu', mine: false))
+      ..unread = 1;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Bien reçu'), findsOneWidget);
+    expect(server.unread, 0);
+
+    // hors réseau : le texte reste, rien n'est annoncé envoyé
+    server.offline = true;
+    await tester.enterText(find.byType(TextField), 'Perdu ?');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Envoyer'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Message non envoyé'), findsOneWidget);
+    expect(find.text('Perdu ?'), findsOneWidget);
+    expect(server.messages.length, 2);
+  });
+
+  testWidgets('délai d’appel : celui de l’établissement', (tester) async {
+    await start(tester, setup: (s) => s.delay = {'opens': 60, 'closes': 10080});
+    expect(find.text('Appel dès 09:00'), findsOneWidget);
   });
 }

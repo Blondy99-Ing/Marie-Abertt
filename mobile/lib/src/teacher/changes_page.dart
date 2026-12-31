@@ -111,10 +111,6 @@ Pill stagePill(String stage) => switch (stage) {
   ),
 };
 
-void _toast(BuildContext context, String text) => ScaffoldMessenger.of(context)
-  ..hideCurrentSnackBar()
-  ..showSnackBar(SnackBar(content: Text(text)));
-
 class ChangesPage extends StatefulWidget {
   const ChangesPage({super.key, required this.state});
   final AppState state;
@@ -171,7 +167,7 @@ class _ChangesPageState extends State<ChangesPage> {
     }
     if (!mounted) return;
     setState(() {});
-    _toast(context, text);
+    toast(context, text);
   }
 
   @override
@@ -503,7 +499,7 @@ class _ChangeFormPageState extends State<ChangeFormPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => sending = false);
-      _toast(context, 'Demande non envoyée : $e');
+      toast(context, 'Demande non envoyée : $e');
     }
   }
 
@@ -617,7 +613,7 @@ class _ChangeFormPageState extends State<ChangeFormPage> {
       if (timed) ..._times(),
       if ((timed && slot != null) || kind == 'room') _roomField(),
       if (kind == 'cancel')
-        const _Hint(
+        const Hint(
           Icons.warning_amber_rounded,
           'Les heures seront perdues tant qu’un rattrapage n’est pas demandé. Si vous connaissez déjà un autre horaire, choisissez plutôt « Déplacer ».',
         ),
@@ -817,7 +813,7 @@ class _ChangeFormPageState extends State<ChangeFormPage> {
         .toSet();
     final free = freeRooms;
     if (free.isEmpty) {
-      return const _Hint(
+      return const Hint(
         Icons.info_outline_rounded,
         'Aucune autre salle adaptée n’est libre à cet horaire.',
       );
@@ -848,37 +844,4 @@ class _ChangeFormPageState extends State<ChangeFormPage> {
       ],
     );
   }
-}
-
-class _Hint extends StatelessWidget {
-  const _Hint(this.icon, this.text);
-  final IconData icon;
-  final String text;
-  @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 8),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: const Color(0xFFFFF6E5),
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: const Color(0xFFF5DDAE)),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 20, color: const Color(0xFF8A5200)),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            text,
-            style: const TextStyle(
-              fontSize: 13.5,
-              height: 1.4,
-              color: Color(0xFF6B4000),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
 }

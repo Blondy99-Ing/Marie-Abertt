@@ -14,6 +14,7 @@ from .base import TenantView, audit, get
 from .models import AtomicGroup, Student, StudentEnrollment
 from .perms import rows
 from .timetable import filters, occurrences, uuid_of
+from .users import call_window
 
 
 class StudentRow(serializers.Serializer):
@@ -106,11 +107,11 @@ class AttendanceOverview(TenantView):
         ids = {"ids": [o["id"] for o in out]}
         expected = {r["id"]: r["n"] for r in rows(EXPECTED, ids)}
         marked = {r["id"]: r for r in rows(MARKED, ids)}
-        now = timezone.now()
+        now, (opens, closes) = timezone.now(), call_window()
         for o in out:
             m = marked.get(o["id"], {"present": 0, "absent": 0})
             n = expected.get(o["id"], 0)
             o.update(expected=n, present=m["present"], absent=m["absent"])
             o["attendance"] = ("cancelled" if o["status"] == "cancelled" else "done" if n and m["present"] + m["absent"] >= n else "empty" if not n
-                               else "upcoming" if now < o["starts_at"] - timedelta(minutes=15) else "open" if now <= o["ends_at"] + timedelta(hours=2) else "missing")
+                               else "upcoming" if now < o["starts_at"] - timedelta(minutes=opens) else "open" if now <= o["ends_at"] + timedelta(minutes=closes) else "missing")
         return Response({"sessions": out, "absences": rows(ABSENCES, ids)})

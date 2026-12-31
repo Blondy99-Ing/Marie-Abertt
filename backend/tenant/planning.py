@@ -16,6 +16,7 @@ from eduplan_solver import pipeline
 from eduplan_solver.diagnose import diagnose
 from eduplan_solver.solver import PROFILES
 
+from . import notify
 from .base import TenantView, audit, get, locked, on_commit
 from .models import ApprovalStep, ChangeRequest, CourseOccurrence, OccurrenceResource, PlanningCampaign, PlanningCampaignGroup, PlanningConflict, PlanningRun, PlanningScope, Role, SchedulableResource, TimetableVersion
 from .perms import rows
@@ -274,6 +275,7 @@ class VersionAction(TenantView):
         create_steps("version", version=v)
         v.state = "submitted"
         v.save()
+        your_turn(v, request.user.id)
         audit(request, "submit", "versions", v.id)
         return Response({"id": v.id, "state": v.state})
 
@@ -286,6 +288,7 @@ class VersionAction(TenantView):
 
     def publish(self, request, pk):
         v = version_for(self, pk, "planning.publish")
+        previous = TimetableVersion.objects.filter(campaign_id=v.campaign_id, state="published").values_list("id", flat=True).first()
         with cursor() as cur:
             cur.execute("SELECT kept_count, released_count, added_count FROM publish_version(%s, %s)", (v.id, request.user.id))
             k, r, a = cur.fetchone()
@@ -294,7 +297,12 @@ class VersionAction(TenantView):
                 WHERE r.occurrence_id = o.id AND o.version_id <> %(v)s AND NOT EXISTS (SELECT 1 FROM attendance_records x WHERE x.occurrence_id = n.id AND x.student_id = r.student_id)""", {"v": v.id})
         PlanningCampaign.objects.filter(id=v.campaign_id).update(status="review")
         # les demandes que cette version préparait sont satisfaites
-        ChangeRequest.objects.filter(draft_version=v, status="approved").update(status="applied", result_version=v, updated_at=timezone.now())
+        asked = list(ChangeRequest.objects.filter(draft_version=v, status="approved"))
+        ChangeRequest.objects.filter(id__in=[c.id for c in asked]).update(status="applied", result_version=v, updated_at=timezone.now())
+        told = notify.published(v.id, previous, request.user.id)
+        for c in asked:
+            if c.requested_by not in told:  # le détail du changement l'a déjà prévenu
+                notify.send([c.requested_by], "change.applied", c.id, "Votre demande est appliquée", f"{subject_of(c)} : l'emploi du temps publié en tient compte.", "changes", request.user.id)
         audit(request, "publish", "versions", v.id, kept=k, released=r, added=a)
         return Response({"id": v.id, "state": "published", "kept": k, "released": r, "added": a})
 
@@ -302,6 +310,25 @@ class VersionAction(TenantView):
 def create_steps(kind: str, **target) -> None:
     for i, code in enumerate(settings.APPROVAL_ROLES[kind], 1):
         ApprovalStep.objects.create(step_order=i, role=Role.objects.get(code=code), **target)
+
+
+def subject_of(c: ChangeRequest) -> str:
+    """« Algèbre du mar. 5 janv. à 10:15 », d'après la séance gardée au dépôt."""
+    at = parse_datetime(c.snapshot.get("starts_at") or "")
+    return c.snapshot.get("course", "Votre cours") + (f" du {notify.when(at)}" if at else "")
+
+
+def your_turn(target, actor) -> None:
+    """Prévient ceux qui doivent décider maintenant ; une fois tout approuvé, ceux qui prennent la suite."""
+    is_version = isinstance(target, TimetableVersion)
+    node = target.campaign.owner_node_id if is_version else request_node(target)
+    what = f"{target.campaign.name}, version {target.version_no}" if is_version else f"{subject_of(target)}, demandé par {target.snapshot.get('by', 'un membre')}"
+    screen = "approvals" if is_version else "changes"
+    s = ApprovalStep.objects.filter(**{"version" if is_version else "change_request": target}).exclude(decision="approved").order_by("step_order").first()
+    if s:
+        notify.send(notify.holders(node, "planning.approve", s.role_id), "approval.waiting", target.id, "Emploi du temps à valider" if is_version else "Demande de changement à valider", what, screen, actor)
+    else:
+        notify.send(notify.holders(node, "planning.publish" if is_version else "planning.manage"), "approval.done", target.id, "Emploi du temps à publier" if is_version else "Demande approuvée à intégrer", what, screen, actor)
 
 
 class OccurrenceDetail(TenantView):
@@ -419,5 +446,13 @@ class Decide(TenantView):
         elif not ApprovalStep.objects.filter(version=s.version, change_request=s.change_request).exclude(decision="approved").exists():
             setattr(target, field, "approved")
         target.save()
+        if dec == "approved":
+            your_turn(target, request.user.id)
+        if s.version_id and dec == "rejected":
+            notify.send([target.created_by], "version.rejected", target.id, "Emploi du temps refusé", f"{target.campaign.name}, version {target.version_no} : {comment}", "approvals", request.user.id)
+        elif not s.version_id and target.status in ("approved", "rejected"):
+            yes = dec == "approved"
+            notify.send([target.requested_by], f"change.{target.status}", target.id, "Demande acceptée" if yes else "Demande refusée",
+                        f"{subject_of(target)} : " + ("le changement sera effectif à la prochaine publication." if yes else comment), "changes", request.user.id)
         audit(request, "decide", "approval-steps", s.id, decision=dec)
         return Response({"id": s.id, "decision": dec, "target_state": getattr(target, field)})

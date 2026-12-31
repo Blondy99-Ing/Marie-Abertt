@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftRight, CalendarCheck, CalendarX, Check, Download, Plus, X } from "lucide-react";
+import { ArrowLeftRight, BookText, CalendarCheck, CalendarX, Check, Download, Plus, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Modal, PageHeader, Select, inputClass } from "@/components/ui";
@@ -9,6 +9,7 @@ import { can, useSession } from "@/lib/session";
 import { showToast } from "@/lib/store";
 import { addDays, instant, local, longDate, monday, today } from "@/lib/time";
 import { useAction, useApi } from "@/lib/use-api";
+import { LessonLog } from "./cahier";
 import { AskChange } from "./changements";
 import { Failure, Loading, type Occurrence } from "./common";
 import { WeekGrid, WeekNav } from "./week-grid";
@@ -103,6 +104,7 @@ function Session({ o, tz, onDone }: { o: Occurrence; tz: string; onDone: () => v
   // comparé au chargement du détail : le serveur reste juge
   const [begun] = useState(() => Date.parse(o.starts_at) <= Date.now());
   const [asking, setAsking] = useState(false);
+  const [log, setLog] = useState(false);
   const lost = o.status === "cancelled" || o.execution_status === "not_delivered";
   const mark = (status: string) =>
     act.run(async () => {
@@ -128,18 +130,24 @@ function Session({ o, tz, onDone }: { o: Occurrence; tz: string; onDone: () => v
           </>
         )}
         {mine && o.status === "planned" && !begun && <span className="text-muted">Le constat sera possible une fois la séance commencée.</span>}
+        {mine && !lost && begun && (
+          <Button size="sm" icon={BookText} onClick={() => setLog(true)}>
+            Cahier de texte
+          </Button>
+        )}
         {mine && can(me, "changes.request") && (lost || !begun) && (
           <Button size="sm" icon={ArrowLeftRight} onClick={() => setAsking(true)}>
             {lost ? "Demander un rattrapage" : "Demander un changement"}
           </Button>
         )}
       </div>
+      {log && <LessonLog o={o} onClose={() => setLog(false)} />}
       {asking && <AskChange session={o.session_id} onClose={() => setAsking(false)} onDone={() => setAsking(false)} />}
     </Card>
   );
 }
 
-function Blocks({ tz }: { tz: string }) {
+export function Blocks({ tz }: { tz: string }) {
   const { me } = useSession();
   const list = useApi<Block[]>("resource-blocks");
   const [adding, setAdding] = useState(false);
@@ -151,9 +159,12 @@ function Blocks({ tz }: { tz: string }) {
       showToast(action === "activate" ? "Indisponibilité effective." : "Indisponibilité annulée.");
       list.reload();
     });
-  const when = (iso: string) => {
-    const l = local(iso, tz);
-    return `${l.date.split("-").reverse().join("/")} ${l.time}`;
+  const fr = (date: string) => date.split("-").reverse().join("/");
+  const span = (b: Block) => {
+    const [a, z] = [local(b.from, tz), local(b.to, tz)];
+    if (a.minutes || z.minutes) return `du ${fr(a.date)} ${a.time} au ${fr(z.date)} ${z.time}`;
+    const last = addDays(z.date, -1); // journées entières : de minuit à minuit
+    return a.date === last ? `le ${fr(a.date)}` : `du ${fr(a.date)} au ${fr(last)}`;
   };
   return (
     <Card>
@@ -175,7 +186,7 @@ function Blocks({ tz }: { tz: string }) {
             <Badge tone={b.state === "active" ? "red" : "orange"}>{b.state === "active" ? "Effective" : "Déclarée"}</Badge>
             <span className="font-semibold text-ink">{BLOCK[b.kind] ?? b.kind}</span>
             <span className="text-muted">
-              du {when(b.from)} au {when(b.to)} · {b.reason}
+              {span(b)} · {b.reason}
             </span>
             <span className="ml-auto flex gap-2">
               {manage && b.state === "declared" && (

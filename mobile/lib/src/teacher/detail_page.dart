@@ -5,6 +5,7 @@ import '../app_state.dart';
 import '../theme.dart';
 import 'attendance_page.dart';
 import 'changes_page.dart';
+import 'lesson_log_page.dart';
 import 'models.dart';
 import 'widgets.dart';
 
@@ -178,6 +179,19 @@ class _DetailPageState extends State<DetailPage> {
                           ),
                         ),
                       const SizedBox(height: 10),
+                      if (!s.lost)
+                        Reveal(
+                          order: 3,
+                          child: _Action(
+                            Icons.menu_book_outlined,
+                            'Cahier de texte',
+                            () => Navigator.of(context).push(
+                              epRoute<void>(
+                                LessonLogPage(state: widget.state, session: s),
+                              ),
+                            ),
+                          ),
+                        ),
                       if (change != null) Reveal(order: 3, child: change),
                       Reveal(
                         order: 3,

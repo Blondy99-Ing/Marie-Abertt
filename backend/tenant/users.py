@@ -40,13 +40,20 @@ def role_and_node(data) -> tuple[Role, OrganizationNode]:
     return role, node
 
 
+def call_window() -> tuple[int, int]:
+    """Délai d'appel de l'établissement : minutes avant le début, minutes après la fin."""
+    s = TenantSettings.objects.first()
+    return (s.attendance_opens_minutes, s.attendance_closes_minutes) if s else (15, 120)
+
+
 class Me(TenantView):
     def get(self, request):
         t = Teacher.objects.filter(global_user_id=request.user.id).first()
         perms: dict = {}
         for r in self.access.permissions():
             perms.setdefault(r["permission_code"], []).append(r["scope_node_id"])
-        return Response({"id": request.user.id, "email": request.user.email, "tenant": current().slug, "tenant_name": current().name, "timezone": current().timezone, "teacher": t and t.id, "permissions": perms})
+        return Response({"id": request.user.id, "email": request.user.email, "tenant": current().slug, "tenant_name": current().name, "timezone": current().timezone, "teacher": t and t.id, "permissions": perms,
+                         "attendance": dict(zip(("opens", "closes"), call_window()))})
 
 
 class SettingsIn(serializers.Serializer):
@@ -55,10 +62,12 @@ class SettingsIn(serializers.Serializer):
     login_background = serializers.CharField(max_length=512, required=False, allow_null=True, allow_blank=True)
     primary_color = serializers.RegexField(r"^#[0-9A-Fa-f]{6}$", required=False, allow_null=True)
     accent_color = serializers.RegexField(r"^#[0-9A-Fa-f]{6}$", required=False, allow_null=True)
+    attendance_opens_minutes = serializers.IntegerField(min_value=0, max_value=1440, required=False)
+    attendance_closes_minutes = serializers.IntegerField(min_value=0, max_value=43200, required=False)
 
 
 class Settings(TenantView):
-    """Identité de l'établissement : nom affiché et couleurs ; fuseau et langue en lecture."""
+    """Identité de l'établissement et délai d'appel ; fuseau et langue en lecture."""
 
     def out(self):
         from control.models import TenantBranding
@@ -67,7 +76,8 @@ class Settings(TenantView):
         return {"slug": t.slug, "name": b.display_name if b else t.name, "logo": b and b.logo_asset_key,
                 "login_background": b and b.login_background_asset_key,
                 "primary_color": b and b.primary_color, "accent_color": b and b.accent_color,
-                "timezone": s.timezone if s else t.timezone, "locale": s.locale if s else "fr"}
+                "timezone": s.timezone if s else t.timezone, "locale": s.locale if s else "fr",
+                **dict(zip(("attendance_opens_minutes", "attendance_closes_minutes"), call_window()))}
 
     def get(self, request):
         self.access.require_any("organization.read")
@@ -79,6 +89,8 @@ class Settings(TenantView):
         s = SettingsIn(data=request.data)
         s.is_valid(raise_exception=True)
         d = s.validated_data
+        if window := {k: d[k] for k in ("attendance_opens_minutes", "attendance_closes_minutes") if k in d}:
+            TenantSettings.objects.update(**window, updated_at=timezone.now())
         b, _ = TenantBranding.objects.get_or_create(tenant_id=current().id, defaults={"display_name": current().name})
         for k in ("primary_color", "accent_color"):
             if k in d:

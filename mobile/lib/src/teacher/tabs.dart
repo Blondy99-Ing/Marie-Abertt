@@ -5,6 +5,7 @@ import '../app_state.dart';
 import '../theme.dart';
 import 'availability_page.dart';
 import 'changes_page.dart';
+import 'hours_page.dart';
 import 'models.dart';
 import 'widgets.dart';
 
@@ -58,9 +59,11 @@ class PlanningTab extends StatelessWidget {
     required this.day,
     required this.onDay,
     required this.onOpen,
+    required this.onAbsences,
     required this.onRefresh,
   });
   final AppState state;
+  final VoidCallback onAbsences;
 
   /// Un jour quelconque de la semaine affichée.
   final DateTime day;
@@ -80,40 +83,20 @@ class PlanningTab extends StatelessWidget {
       title: 'Planning',
       onRefresh: onRefresh,
       children: [
-        if (state.canAskChange) ...[
-          EpCard(
+        if (state.canAskChange)
+          LinkCard(
+            Icons.event_repeat_rounded,
+            'Mes demandes',
+            note: open > 0 ? '$open en cours' : null,
             onTap: () => Navigator.of(
               context,
             ).push(epRoute<void>(ChangesPage(state: state))),
-            child: Row(
-              children: [
-                const Icon(Icons.event_repeat_rounded, color: Ep.blue),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'Mes demandes',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: Ep.ink,
-                    ),
-                  ),
-                ),
-                if (open > 0)
-                  Pill(
-                    '$open en cours',
-                    color: Ep.royal,
-                    background: Ep.infoBg,
-                  ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: Color(0xFF8A9BC0),
-                ),
-              ],
-            ),
           ),
-          const SizedBox(height: 10),
-        ],
+        LinkCard(
+          Icons.event_busy_outlined,
+          'Déclarer une absence',
+          onTap: onAbsences,
+        ),
         EpCard(
           padding: const EdgeInsets.all(4),
           child: Row(
@@ -179,6 +162,13 @@ class CoursesTab extends StatelessWidget {
       title: 'Mes cours',
       onRefresh: onRefresh,
       children: [
+        LinkCard(
+          Icons.timelapse_rounded,
+          'Mes heures',
+          onTap: () => Navigator.of(
+            context,
+          ).push(epRoute<void>(HoursPage(state: state))),
+        ),
         if (rows.isEmpty) const Notice('Aucun cours publié.'),
         for (final list in rows)
           Padding(
@@ -319,8 +309,14 @@ class AttendanceTab extends StatelessWidget {
 }
 
 class ProfileTab extends StatelessWidget {
-  const ProfileTab({super.key, required this.state, required this.onRefresh});
+  const ProfileTab({
+    super.key,
+    required this.state,
+    required this.onAbsences,
+    required this.onRefresh,
+  });
   final AppState state;
+  final VoidCallback onAbsences;
   final Future<void> Function() onRefresh;
 
   @override
@@ -396,6 +392,12 @@ class ProfileTab extends StatelessWidget {
           ),
           icon: const Icon(Icons.schedule_rounded),
           label: const Text('Mes disponibilités'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: onAbsences,
+          icon: const Icon(Icons.event_busy_outlined),
+          label: const Text('Mes absences'),
         ),
         const SizedBox(height: 10),
         OutlinedButton.icon(

@@ -2,7 +2,7 @@
 
 enum CourseStatus { upcoming, inProgress, completed, cancelled }
 
-/// Fenêtre d'appel appliquée par le serveur : 15 min avant le cours, 2 h après.
+/// Fenêtre d'appel ; son délai vient des réglages de l'établissement.
 enum CallWindow { before, open, after }
 
 class Session {
@@ -19,9 +19,11 @@ class Session {
     required this.end,
     this.cancelled = false,
     this.missed = false,
+    this.opens = const Duration(minutes: 15),
+    this.closes = const Duration(hours: 2),
   });
 
-  factory Session.fromJson(Map<String, dynamic> j) {
+  factory Session.fromJson(Map<String, dynamic> j, {Map? attendance}) {
     String codes(Object? list) => ((list as List?) ?? const [])
         .map((x) => (x as Map)['code'].toString())
         .join(', ');
@@ -38,12 +40,17 @@ class Session {
       end: DateTime.parse(j['ends_at'].toString()).toLocal(),
       cancelled: j['status'] == 'cancelled',
       missed: j['execution_status'] == 'not_delivered',
+      opens: Duration(minutes: (attendance?['opens'] as int?) ?? 15),
+      closes: Duration(minutes: (attendance?['closes'] as int?) ?? 120),
     );
   }
 
   final String id, sessionId, demandId, course, code, modality, room, groups;
   final DateTime start, end;
   final bool cancelled;
+
+  /// Appel ouvert tant de temps avant le début, et après la fin.
+  final Duration opens, closes;
 
   /// Constatée « non assurée » par l'établissement.
   final bool missed;
@@ -74,8 +81,8 @@ class Session {
   double progress(DateTime now) =>
       duration.inSeconds <= 0 ? 0 : elapsed(now).inSeconds / duration.inSeconds;
 
-  DateTime get callOpens => start.subtract(const Duration(minutes: 15));
-  DateTime get callCloses => end.add(const Duration(hours: 2));
+  DateTime get callOpens => start.subtract(opens);
+  DateTime get callCloses => end.add(closes);
 
   CallWindow windowAt(DateTime now) => now.isBefore(callOpens)
       ? CallWindow.before
@@ -210,6 +217,7 @@ String shortDay(DateTime d) =>
     '${_days[d.weekday - 1]} ${d.day} ${_months[d.month - 1]}';
 String clock(DateTime d) =>
     '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+String moment(DateTime d) => '${shortDay(d)} à ${clock(d)}';
 String span(Session s) => '${clock(s.start)} – ${clock(s.end)}';
 bool sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;

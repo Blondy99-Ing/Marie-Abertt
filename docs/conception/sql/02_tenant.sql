@@ -11,6 +11,8 @@ CREATE TABLE tenant_settings (
   locale varchar(16) NOT NULL DEFAULT 'fr',
   timezone varchar(64) NOT NULL,
   only_row boolean NOT NULL DEFAULT true,
+  attendance_opens_minutes integer NOT NULL DEFAULT 15 CHECK (attendance_opens_minutes between 0 and 1440),
+  attendance_closes_minutes integer NOT NULL DEFAULT 120 CHECK (attendance_closes_minutes between 0 and 43200),
   CHECK (only_row),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -144,6 +146,7 @@ CREATE TABLE notification_deliveries (
   channel varchar(16) NOT NULL CHECK (channel IN ('email', 'in_app')),
   status varchar(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed')),
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts >=0),
+  read_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -381,6 +384,7 @@ CREATE TABLE teachers (
   email varchar(254),
   phone varchar(35),
   status varchar(16) NOT NULL DEFAULT 'active' CHECK (status IN ('pending', 'active', 'inactive')),
+  availability_note varchar(500),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -951,6 +955,48 @@ CREATE TABLE attendance_records (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- Cahier de texte : ce qui a été fait pendant une séance.
+CREATE TABLE lesson_logs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  session_id uuid NOT NULL,
+  content text NOT NULL,
+  homework text,
+  written_by uuid NOT NULL,
+  written_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+-- Échange entre membres d'un établissement.
+CREATE TABLE conversations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  kind varchar(10) NOT NULL CHECK (kind IN ('direct', 'group')),
+  subject varchar(160),
+  direct_key varchar(80),
+  created_by uuid NOT NULL,
+  last_message_at timestamptz NOT NULL DEFAULT now(),
+  CHECK ((kind='direct') = (direct_key IS NOT NULL)),
+  CHECK (kind='direct' OR subject IS NOT NULL),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+-- Participants et point de lecture.
+CREATE TABLE conversation_members (
+  conversation_id uuid NOT NULL,
+  user_id uuid NOT NULL,
+  last_read_at timestamptz,
+  PRIMARY KEY (conversation_id, user_id)
+);
+-- Messages, en ajout seul.
+CREATE TABLE conversation_messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id uuid NOT NULL,
+  sender_user_id uuid NOT NULL,
+  body text NOT NULL,
+  sent_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (length(body) BETWEEN 1 AND 4000),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
 
 CREATE UNIQUE INDEX ON tenant_settings (only_row);
 CREATE UNIQUE INDEX ON tenant_settings (root_node_id);
@@ -1004,6 +1050,8 @@ CREATE UNIQUE INDEX ON approval_steps (change_request_id, step_order) WHERE chan
 CREATE UNIQUE INDEX ON approval_steps (version_id, step_order) WHERE version_id IS NOT NULL;
 CREATE UNIQUE INDEX ON import_jobs (import_type, file_hash) WHERE state='applied';
 CREATE UNIQUE INDEX ON import_job_rows (job_id, row_no);
+CREATE UNIQUE INDEX ON lesson_logs (session_id);
+CREATE UNIQUE INDEX ON conversations (direct_key) WHERE direct_key IS NOT NULL;
 
 ALTER TABLE tenant_settings ADD FOREIGN KEY (root_node_id) REFERENCES organization_nodes(id) ON DELETE RESTRICT;
 ALTER TABLE organization_nodes ADD FOREIGN KEY (parent_id) REFERENCES organization_nodes(id) ON DELETE RESTRICT;
@@ -1138,6 +1186,9 @@ ALTER TABLE student_enrollments ADD FOREIGN KEY (student_id) REFERENCES students
 ALTER TABLE student_enrollments ADD FOREIGN KEY (atomic_group_id) REFERENCES atomic_groups(id) ON DELETE RESTRICT;
 ALTER TABLE attendance_records ADD FOREIGN KEY (occurrence_id) REFERENCES course_occurrences(id) ON DELETE RESTRICT;
 ALTER TABLE attendance_records ADD FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE RESTRICT;
+ALTER TABLE lesson_logs ADD FOREIGN KEY (session_id) REFERENCES session_identities(id) ON DELETE RESTRICT;
+ALTER TABLE conversation_members ADD FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE;
+ALTER TABLE conversation_messages ADD FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE;
 
 ALTER TABLE curriculum_term_offerings ADD FOREIGN KEY (cohort_id, program_version_id, level_id) REFERENCES cohorts(id, program_version_id, level_id) ON DELETE RESTRICT;
 ALTER TABLE curriculum_term_offerings ADD FOREIGN KEY (curriculum_semester_id, program_version_id, level_id) REFERENCES curriculum_semesters(id, program_version_id, level_id) ON DELETE RESTRICT;
@@ -1158,6 +1209,7 @@ CREATE INDEX ON user_role_assignments (role_id);
 CREATE INDEX ON user_role_assignments (scope_node_id);
 CREATE INDEX ON tenant_audit_events (subject_type, subject_id, occurred_at DESC);
 CREATE INDEX ON tenant_outbox_events (created_at) WHERE published_at IS NULL;
+CREATE INDEX ON notification_deliveries (recipient_user_id, created_at DESC);
 CREATE INDEX ON programs (owner_node_id);
 CREATE INDEX ON curriculum_semesters (level_id);
 CREATE INDEX ON curriculum_courses (course_id);
@@ -1249,6 +1301,9 @@ CREATE INDEX ON publication_events (previous_version_id);
 CREATE INDEX ON student_enrollments (atomic_group_id, valid_from, valid_to);
 CREATE INDEX ON attendance_records (occurrence_id);
 CREATE INDEX ON attendance_records (student_id);
+CREATE INDEX ON conversations (last_message_at);
+CREATE INDEX ON conversation_members (user_id);
+CREATE INDEX ON conversation_messages (conversation_id, sent_at);
 
 -- EduPlan 4.2 : règles que de simples contraintes ne peuvent pas exprimer (base tenant).
 

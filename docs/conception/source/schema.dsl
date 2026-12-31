@@ -132,6 +132,8 @@ root_node_id uuid ->organization_nodes : Groupe parent unique
 locale varchar(16) =fr : Langue
 timezone varchar(64) : Fuseau
 only_row boolean =true : Garantit l'unicité
+attendance_opens_minutes integer =15 {between 0 and 1440} : L'appel s'ouvre tant de minutes avant le cours
+attendance_closes_minutes integer =120 {between 0 and 43200} : L'enseignant peut le corriger tant de minutes après la fin
 ! CHECK (only_row) : valeur unique autorisée
 u only_row : une seule ligne par base
 u root_node_id : racine référencée une fois
@@ -228,7 +230,9 @@ recipient_user_id uuid : Destinataire
 channel varchar(16) {email,in_app} : Canal
 status varchar(16) =pending {pending,sent,failed} : État
 attempts integer =0 {>=0} : Essais
+read_at timestamptz? : Lecture dans l'application
 u outbox_event_id, recipient_user_id, channel : envoi idempotent
+i recipient_user_id, created_at DESC : boîte d'une personne
 
 ## Pédagogie
 # academic_years : Années académiques.
@@ -408,6 +412,7 @@ grade varchar(80)? : Grade
 email varchar(254)? : Courriel
 phone varchar(35)? : Téléphone
 status varchar(16) =active {pending,active,inactive} : État
+availability_note varchar(500)? : Précision de l'enseignant sur ses disponibilités
 u employee_code | employee_code IS NOT NULL : matricule unique
 u global_user_id | global_user_id IS NOT NULL : un compte, un enseignant
 i last_name, first_name : répertoire
@@ -851,3 +856,38 @@ marked_at timestamptz =now : Moment du relevé
 note varchar(250)? : Remarque
 ! UNIQUE (occurrence_id, student_id) : un constat par étudiant et par séance
 i occurrence_id : relevés d'une séance
+# lesson_logs : Cahier de texte : ce qui a été fait pendant une séance.
+id uuid pk : Page
+session_id uuid ->session_identities : Séance, conservée d'une version à l'autre
+content text : Contenu traité
+homework text? : Travail à faire
+written_by uuid : Auteur
+written_at timestamptz =now : Dernière écriture
+u session_id : une page par séance
+
+## Messagerie
+# conversations : Échange entre membres d'un établissement.
+id uuid pk : Conversation
+kind varchar(10) {direct,group} : À deux ou en groupe
+subject varchar(160)? : Objet d'un groupe
+direct_key varchar(80)? : Les deux personnes, triées
+created_by uuid : Auteur
+last_message_at timestamptz =now : Dernier message
+! CHECK ((kind='direct') = (direct_key IS NOT NULL)) : un échange à deux est identifié par ses deux personnes
+! CHECK (kind='direct' OR subject IS NOT NULL) : un groupe a un objet
+u direct_key | direct_key IS NOT NULL : un seul échange par paire
+i last_message_at : tri par activité
+# conversation_members : Participants et point de lecture.
+conversation_id uuid ->conversations cascade : Conversation
+user_id uuid : Participant
+last_read_at timestamptz? : Lu jusqu'ici
+! PRIMARY KEY (conversation_id, user_id) : une seule fois par conversation
+i user_id : conversations d'une personne
+# conversation_messages : Messages, en ajout seul.
+id uuid pk : Message
+conversation_id uuid ->conversations cascade : Conversation
+sender_user_id uuid : Auteur
+body text : Texte
+sent_at timestamptz =now : Envoi
+! CHECK (length(body) BETWEEN 1 AND 4000) : texte borné
+i conversation_id, sent_at : fil d'une conversation

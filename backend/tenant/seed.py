@@ -8,14 +8,15 @@ PERMISSIONS = {
     "imports.manage": "Importer des fichiers", "planning.read": "Voir les campagnes", "planning.manage": "Préparer et ajuster les plannings",
     "planning.approve": "Approuver", "planning.publish": "Publier", "operations.manage": "Gérer absences, rattrapages et constats",
     "changes.request": "Demander un changement", "timetable.read": "Voir tous les plannings publiés", "timetable.self": "Voir son planning publié", "attendance.self": "Faire l'appel de ses cours", "audit.read": "Voir le journal",
+    "messages.use": "Utiliser la messagerie", "messages.broadcast": "Écrire à un groupe de personnes",
 }
 ROLES = {
     "admin": ("Administrateur", list(PERMISSIONS)),
-    "responsable_unite": ("Responsable d'unité", ["organization.read", "academics.read", "academics.manage", "assignments.manage", "resources.read", "resources.manage", "planning.read", "operations.manage", "changes.request", "timetable.read"]),
-    "planificateur": ("Planificateur", ["organization.read", "academics.read", "assignments.manage", "resources.read", "resources.manage", "calendar.manage", "imports.manage", "planning.read", "planning.manage", "operations.manage", "changes.request", "timetable.read"]),
-    "responsable": ("Responsable pédagogique", ["organization.read", "academics.read", "resources.read", "planning.read", "planning.approve", "timetable.read"]),
-    "direction": ("Direction académique", ["organization.read", "academics.read", "resources.read", "planning.read", "planning.approve", "planning.publish", "timetable.read"]),
-    "enseignant": ("Enseignant", ["availability.self", "changes.request", "timetable.self", "attendance.self"]),
+    "responsable_unite": ("Responsable d'unité", ["organization.read", "academics.read", "academics.manage", "assignments.manage", "resources.read", "resources.manage", "planning.read", "operations.manage", "changes.request", "timetable.read", "messages.use", "messages.broadcast"]),
+    "planificateur": ("Planificateur", ["organization.read", "academics.read", "assignments.manage", "resources.read", "resources.manage", "calendar.manage", "imports.manage", "planning.read", "planning.manage", "operations.manage", "changes.request", "timetable.read", "messages.use", "messages.broadcast"]),
+    "responsable": ("Responsable pédagogique", ["organization.read", "academics.read", "resources.read", "planning.read", "planning.approve", "timetable.read", "messages.use", "messages.broadcast"]),
+    "direction": ("Direction académique", ["organization.read", "academics.read", "resources.read", "planning.read", "planning.approve", "planning.publish", "timetable.read", "messages.use", "messages.broadcast"]),
+    "enseignant": ("Enseignant", ["availability.self", "changes.request", "timetable.self", "attendance.self", "messages.use"]),
     "apprenant": ("Apprenant", ["timetable.self"]),
 }
 CONSTRAINTS = {"demand_unplaced": "hard", "resource_overlap": "hard", "official_overlap": "hard", "resource_blocked": "hard", "room_capacity": "hard"}

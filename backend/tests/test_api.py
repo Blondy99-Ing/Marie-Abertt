@@ -893,7 +893,11 @@ def test_disponibilites_par_l_enseignant(world, plan):
     te = world["te"]
     body = {"valid_from": "2026-10-01", "available": [{"weekday": 1, "start": "07:00", "end": "13:30"}, {"weekday": 2, "start": "07:00", "end": "18:15"}], "preferences": [{"weekday": 2, "start": "07:00", "end": "11:15", "weight": 5}]}
     r = te.call("put", "me/availability", body, 200)
-    assert len(r["available"]) == 2 and r["preferences"][0]["weight"] == 5 and r["slots"]
+    assert len(r["available"]) == 2 and r["preferences"][0]["weight"] == 5 and r["slots"] and r["note"] == ""
+    assert te.call("put", "me/availability", {**body, "note": " Pas avant 9 h le lundi "}, 200)["note"] == "Pas avant 9 h le lundi"
+    assert te.call("put", "me/availability", body, 200)["note"] == "Pas avant 9 h le lundi"  # une application qui l'ignore ne l'efface pas
+    assert world["admin"].get(f"teachers/{world['t']['id']}")["availability_note"] == "Pas avant 9 h le lundi"
+    te.call("put", "me/availability", {**body, "note": "x" * 501}, 400)
     te.call("put", "me/availability", {**body, "available": [*body["available"], {"weekday": 1, "start": "13:00", "end": "14:00"}]}, 400)
     te.call("put", "me/availability", {**body, "available": [{"weekday": 1, "start": "10:00", "end": "09:00"}]}, 400)
     assert len(te.get("me/availability")["available"]) == 2
@@ -983,6 +987,17 @@ def test_liste_d_etudiants_et_suivi_des_presences(world, plan, monkeypatch):
     ad.call("put", url, {"students": fixed, "reason": "Trop tôt"}, 409)
     at(start + timedelta(days=30))
     assert any(x["attendance"] in ("missing", "empty") for x in ad.get("attendance", **{"from": "2026-12-07", "to": "2026-12-12"})["sessions"])
+    # délai propre à l'établissement : rouvert sept jours, l'enseignant corrige lui-même
+    at(start + timedelta(days=3))
+    assert "2 heures" in te.call("put", url, fixed, 409)["message"] and seen()[0]["attendance"] == "done"
+    assert te.get("me")["attendance"] == {"opens": 15, "closes": 120}
+    te.call("patch", "settings", {"attendance_closes_minutes": 10080}, 403)
+    ad.call("patch", "settings", {"attendance_closes_minutes": -1}, 400)
+    assert ad.call("patch", "settings", {"attendance_closes_minutes": 10080}, 200)["attendance_closes_minutes"] == 10080
+    te.call("put", url, fixed, 200)
+    assert te.get("me")["attendance"]["closes"] == 10080
+    ad.call("patch", "settings", {"attendance_closes_minutes": 120}, 200)
+    at(start + timedelta(days=30))
     ad.get("attendance", ok=422)
     te.get("attendance", ok=403, **{"from": "2026-12-07", "to": "2026-12-12"})
 
@@ -1025,8 +1040,16 @@ def test_absence(world, plan):
     other = next(x for x in ad.get("teachers")["results"] if x["last_name"] == "Mvondo")["id"]
     te.post("resource-blocks", {**body, "teacher": other}, ok=403)
     te.post("resource-blocks", {**body, "to": occ["starts_at"]}, ok=422)
+    # journées entières : annoncées sans heure, dernier jour compris
+    days = te.post("resource-blocks", {**body, "from": "2027-07-14T00:00:00+01:00", "to": "2027-07-16T00:00:00+01:00"})
+    assert ad.get("me/notifications")[0]["body"] == "Du mer. 14 juil. au jeu. 15 juil. Aucune séance publiée touchée."
+    te.post(f"resource-blocks/{days['id']}/cancel", ok=200)
     b = te.post("resource-blocks", body)
     assert b["state"] == "declared" and [x["session_id"] for x in b["impacted"]] == [occ["session_id"]]
+    # la scolarité est prévenue, sans le motif ; pas l'auteur
+    n = plan["pl"].get("me/notifications")[0]
+    assert n["title"].startswith("Absence déclarée : ") and "Ndongo" in n["title"] and "1 séance à traiter" in n["body"] and "Maladie" not in str(n) and not n["read"]
+    assert not any(x["kind"].startswith("absence") for x in te.get("me/notifications"))
     te.post(f"resource-blocks/{b['id']}/activate", ok=403)
     assert ad.post(f"resource-blocks/{b['id']}/activate", ok=409)["code"] == "impacted"
     # demande d'annulation, approuvée, publiée, puis absence effective
@@ -1057,6 +1080,10 @@ def test_absence(world, plan):
     assert next(x for x in te.get("change-requests") if x["id"] == c["id"])["stage"] == "applied"
     assert plan["pl"].post(f"change-requests/{c['id']}/apply", {"version": d["version"]}, ok=200)["status"] == "applied"
     assert ad.post(f"resource-blocks/{b['id']}/activate", ok=200)["state"] == "active"
+    got = te.get("me/notifications")
+    assert [x["title"] for x in got[:3]] == ["Absence prise en compte", "Votre emploi du temps a changé", "Demande acceptée"]
+    assert got[1]["body"].startswith(f"{occ['course']} du ") and got[1]["body"].endswith(" : annulé") and got[1]["screen"] == "planning"
+    assert "Demande approuvée à intégrer" in [x["title"] for x in plan["pl"].get("me/notifications")]
     plan["pub"], world["cancelled"], world["block"] = d["version"], occ, b
     # la dérogation suit la campagne : la version suivante n'a pas à la redemander
     f = plan["pl"].post(f"versions/{plan['pub']}/fork")["id"]
@@ -1105,7 +1132,8 @@ def test_demandes_regroupees_dans_une_version(world, plan):
     ids = {g["id"] for g in a["groups"]} | {t["id"] for t in a["teachers"]}
     near = [o for o in week if o["status"] == "planned" and o["id"] != a["id"] and ids & ({g["id"] for g in o["groups"]} | {t["id"] for t in o["teachers"]})]
     assert near and not any(at(s["starts_at"]) < at(o["ends_at"]) and at(o["starts_at"]) < at(s["ends_at"]) for s in opt["slots"] for o in near)
-    slot = next(s for s in opt["slots"] if not s["outside"])
+    # selon le calcul, une quinzaine peut n'avoir aucun créneau libre dans ses disponibilités : on regarde les suivantes
+    slot = next(s for day in ("2027-01-18", "2027-02-01", "2027-02-15") for s in te.get(f"sessions/{a['session_id']}/change-options", **{"from": day})["slots"] if not s["outside"])
     move = te.post("change-requests", {"kind": "move", "session": a["session_id"], "reason": "Réunion", "proposed": {"starts_at": slot["starts_at"], "room": slot["rooms"][0]}})
     assert move["snapshot"]["starts_at"] and move["snapshot"]["proposed"]["room"]
     te.post("change-requests", {"kind": "move", "session": b["session_id"], "reason": "Passé", "proposed": {"starts_at": "2026-01-05T08:00:00+01:00"}}, ok=422)
@@ -1119,6 +1147,8 @@ def test_demandes_regroupees_dans_une_version(world, plan):
     resp.post(f"approval-steps/{next(x for x in resp.get('change-requests') if x['id'] == no['id'])['decide']}/decide", {"decision": "rejected", "comment": "Examen proche"}, ok=200)
     no = next(x for x in te.get("change-requests") if x["id"] == no["id"])
     assert no["stage"] == "rejected" and no["steps"][0]["comment"] == "Examen proche"
+    n = te.get("me/notifications")[0]
+    assert n["title"] == "Demande refusée" and n["body"].endswith("Examen proche") and n["screen"] == "changes"
     both = [move["id"], swap["id"]]
     pl.post("change-requests/prepare", {"ids": both}, ok=409)  # pas encore approuvées
     for x in both:
@@ -1143,6 +1173,9 @@ def test_demandes_regroupees_dans_une_version(world, plan):
     now = {o["session_id"]: o for o in te.get("timetable", **{"from": "2027-01-18", "to": "2027-02-28"})}
     assert at(now[a["session_id"]]["starts_at"]) == at(slot["starts_at"]) and now[b["session_id"]]["rooms"][0]["id"] == room["id"]
     plan["pub"] = v["id"]
+    # une seule notification résume les deux changements ; aucune « demande appliquée » en double
+    n = te.get("me/notifications")[0]
+    assert n["title"] == "Votre emploi du temps a changé" and len(n["body"].splitlines()) == 2 and "déplacé au" in n["body"] and f"salle {room['code']}" in n["body"]
 
 
 def test_publication_refusee_sur_absence_declaree(world, plan):
@@ -1181,6 +1214,112 @@ def test_constat_et_passe_intouchable(world, plan):
     approve(plan, version=d)
     assert "passée" in plan["dir"].post(f"versions/{d}/publish", ok=422)["message"]
     assert world["admin"].get(f"versions/{plan['pub']}")["state"] == "published"
+
+
+def test_notifications(world, plan):
+    te, pl = world["te"], plan["pl"]
+    mine, inbox = te.get("me/notifications"), te.get("me/inbox")
+    assert inbox["notifications"] == len([x for x in mine if not x["read"]]) > 2
+    other = pl.get("me/notifications")[0]["id"]
+    assert te.post("me/notifications", {"ids": [other]}, ok=200)["read"] == 0  # jamais celles d'un autre
+    assert te.post("me/notifications", {"ids": [mine[0]["id"]]}, ok=200)["read"] == 1
+    assert te.get("me/notifications")[0]["read"] and te.get("me/inbox")["notifications"] == inbox["notifications"] - 1
+    te.post("me/notifications", {"ids": "x"}, ok=422)
+    te.post("me/notifications", {}, ok=200)
+    assert te.get("me/inbox")["notifications"] == 0 and pl.get("me/inbox")["notifications"] > 0
+
+
+def test_mes_heures(world, plan, monkeypatch):
+    """Les heures se recoupent avec le planning publié de l'enseignant."""
+    from tenant import teaching
+    te, at, now = world["te"], datetime.fromisoformat, datetime(2026, 12, 14, tzinfo=timezone.utc)
+    monkeypatch.setattr(teaching, "timezone", SimpleNamespace(now=lambda: now))
+    seen = {o["id"]: o for a, b in (("2026-10-01", "2026-12-31"), ("2027-01-01", "2027-03-31")) for o in te.get("timetable", **{"from": a, "to": b})}.values()
+    mn = lambda xs: sum((at(o["ends_at"]) - at(o["starts_at"])).total_seconds() / 60 for o in xs)
+    on = [o for o in seen if o["status"] == "planned" and o["execution_status"] != "not_delivered"]
+    courses = [c for p in te.get("me/hours") for c in p["courses"]]
+    assert sum(c["done"] for c in courses) == mn([o for o in on if at(o["ends_at"]) <= now]) > 0
+    assert sum(c["coming"] for c in courses) == mn([o for o in on if at(o["ends_at"]) > now]) > 0
+    assert sum(c["confirmed"] for c in courses) == mn([o for o in on if o["execution_status"] == "delivered"]) > 0
+    assert sum(c["lost"] for c in courses) == mn([o for o in seen if o["status"] == "cancelled"]) > 0
+    assert all(c["total"] <= c["done"] + c["coming"] + c["unplanned"] for c in courses)
+    world["st"].get("me/hours", ok=403)
+
+
+def test_cahier_de_texte(world, plan, monkeypatch):
+    from tenant import teaching
+    ad, te = world["admin"], world["te"]
+    a = te.get("timetable", **{"from": "2026-12-07", "to": "2026-12-12"})[0]
+    b = next(o for o in te.get("timetable", **{"from": "2026-12-14", "to": "2027-01-15"}) if o["demand_id"] == a["demand_id"] and o["status"] == "planned")
+    start = datetime.fromisoformat(a["starts_at"])
+    url = f"sessions/{a['session_id']}/log"
+    body = {"content": "  Chapitre 1 : les suites ", "homework": "Exercices 3 à 5"}
+    monkeypatch.setattr(teaching, "timezone", SimpleNamespace(now=lambda: start - timedelta(minutes=1)))
+    assert te.call("put", url, body, 409)["code"] == "future" and te.get(url) == {"open": False, "log": None, "previous": None}
+    monkeypatch.setattr(teaching, "timezone", SimpleNamespace(now=lambda: start + timedelta(hours=1)))
+    te.call("put", url, {"content": "  "}, 400)
+    r = te.call("put", url, body, 200)
+    assert r["open"] and (r["log"]["content"], r["log"]["homework"]) == ("Chapitre 1 : les suites", "Exercices 3 à 5")
+    # réécrit, jamais doublé ; la séance suivante du même cours le rappelle
+    assert te.call("put", url, {"content": "Chapitre 1 et 2"}, 200)["log"]["homework"] == ""
+    assert te.get(f"sessions/{b['session_id']}/log")["previous"]["content"] == "Chapitre 1 et 2"
+    q = {"from": a["starts_at"][:10], "to": a["starts_at"][:10]}
+    for who in (te, plan["resp"], ad):
+        assert next(o for o in who.get("lesson-logs", **q) if o["session_id"] == a["session_id"])["log"]["content"] == "Chapitre 1 et 2"
+    # ni un apprenant, ni un rôle sans gestion des séances n'écrit
+    for who in (world["st"], plan["resp"]):
+        who.call("put", url, body, 403)
+    assert ad.call("put", url, {"content": "Corrigé"}, 200)["log"]["content"] == "Corrigé"
+
+
+def test_messagerie(world, plan):
+    te, pl, resp, st = world["te"], plan["pl"], plan["resp"], world["st"]
+    st.get("contacts", ok=403)
+    st.get("conversations", ok=403)
+    ids = {k: w.get("me")["id"] for k, w in (("te", te), ("pl", pl), ("resp", resp), ("st", st), ("dir", plan["dir"]), ("autre", world["other"]))}
+    book = te.get("contacts")
+    names = {p["id"]: p for p in book["people"]}
+    assert not book["broadcast"] and ids["pl"] in names and names[ids["pl"]]["role"] == "Planificateur"
+    assert not {ids["te"], ids["st"], ids["autre"]} & set(names)
+    assert "Ndongo" in next(p for p in pl.get("contacts")["people"] if p["id"] == ids["te"])["name"]
+    for bad in ({"members": [], "body": "x"}, {"members": [ids["te"]], "body": "x"}, {"members": [ids["st"]], "body": "x"}, {"members": [ids["autre"]], "body": "x"}, {"members": [ids["pl"]], "body": "  "}, {"members": [ids["pl"]], "body": "x" * 4001}):
+        te.post("conversations", bad, ok=422)
+    c = te.post("conversations", {"members": [ids["pl"]], "body": "Bonjour, la salle A201 est en travaux."})
+    assert c["kind"] == "direct" and c["unread"] == 0 and c["seen_at"] is None and c["title"] == names[ids["pl"]]["name"]
+    # la même paire retrouve le même fil, dans les deux sens
+    assert pl.post("conversations", {"members": [ids["te"]], "body": "Merci, je regarde."})["id"] == c["id"]
+    assert te.get("me/inbox")["messages"] == 1 and pl.get("me/inbox")["messages"] == 0  # répondre vaut lecture
+    url = f"conversations/{c['id']}"
+    t = te.get(url)
+    assert [(m["mine"], m["body"][:5]) for m in t["messages"]] == [(True, "Bonjo"), (False, "Merci")] and t["seen_at"] and not t["more"] and "Ndongo" not in t["title"]
+    late = pl.post(url, {"body": "Salle B104 à la place ?"})
+    te.post(f"{url}/read", {"message": t["messages"][-1]["id"]}, ok=204)
+    assert te.get("me/inbox")["messages"] == 1  # arrivé après la lecture : toujours non lu
+    te.post(f"{url}/read", {"message": late["id"]}, ok=204)
+    te.post(f"{url}/read", {"message": t["messages"][0]["id"]}, ok=204)
+    assert te.get("me/inbox")["messages"] == 0  # la lecture ne recule pas
+    assert late["id"] in [m["id"] for m in te.get(url, after=t["messages"][-1]["id"])["messages"]]
+    assert [m["id"] for m in te.get(url, before=late["id"])["messages"]] == [m["id"] for m in t["messages"]]
+    # personne d'autre n'y entre, pas même l'administrateur
+    for who in (resp, world["admin"]):
+        who.get(url, ok=404)
+        who.post(url, {"body": "x"}, ok=404)
+        who.post(f"{url}/read", {"message": late["id"]}, ok=404)
+    # groupe : réservé à qui en a le droit, avec un objet
+    team = {"members": [ids["te"], ids["dir"]], "body": "Réunion lundi à 9 h."}
+    te.post("conversations", {"members": [ids["pl"], ids["dir"]], "subject": "Projet", "body": "x"}, ok=403)
+    assert pl.post("conversations", team, ok=422)["code"] == "subject"
+    g = pl.post("conversations", {**team, "subject": "Conseil"})
+    assert te.get("conversations")[0]["title"] == "Conseil" and te.get("conversations")[0]["unread"] == 1
+    te.post(f"conversations/{g['id']}", {"body": "Présent"})
+    assert [m["by"] for m in plan["dir"].get(f"conversations/{g['id']}")["messages"]][1].count("Ndongo") == 1
+    # longue conversation : par pages, sans trou ni doublon
+    for i in range(65):
+        pl.post(url, {"body": f"n{i}"})
+    last = te.get(url)
+    old = te.get(url, before=last["messages"][0]["id"])
+    assert last["more"] and not old["more"] and len(last["messages"]) == 60 and len(old["messages"]) == 8
+    assert len({m["id"] for m in (*old["messages"], *last["messages"])}) == 68
 
 
 def test_accueil_de_la_direction(world, plan, monkeypatch):

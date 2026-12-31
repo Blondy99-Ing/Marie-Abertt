@@ -10,6 +10,7 @@ import {
   Images,
   Inbox,
   Library,
+  MessagesSquare,
   Network,
   Settings,
   SlidersHorizontal,
@@ -37,6 +38,8 @@ export interface NavGroup {
 }
 
 export const NAV_TOP: NavItem[] = [{ label: "Accueil", href: "/", icon: House, match: "/" }];
+
+export const NAV_MESSAGES: NavItem = { label: "Messagerie", href: "/messagerie/", icon: MessagesSquare, match: "/messagerie", perm: "messages.use" };
 
 export const NAV_GROUPS: NavGroup[] = [
   {

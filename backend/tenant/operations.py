@@ -10,10 +10,12 @@ from rest_framework.response import Response
 
 from control.errors import Problem
 
+from . import notify
 from .base import TenantView, audit, get, locked
-from .models import AttendanceRecord, CalendarPolicy, CalendarTimeSlot, CourseOccurrence, OccurrenceGroup, OccurrenceResource, ResourceBlock, SessionIdentity, StudentEnrollment, Teacher, TeacherAvailability, TeacherPreference, TeachingGroupMember
+from .models import AttendanceRecord, CalendarPolicy, CalendarTimeSlot, CourseOccurrence, OccurrenceGroup, OccurrenceResource, ResourceBlock, SessionIdentity, StudentEnrollment, TimetableVersion, Teacher, TeacherAvailability, TeacherPreference, TeachingGroupMember
 from .planning import moment, resource
 from .timetable import occurrences
+from .users import call_window
 
 
 def impacted(b: ResourceBlock) -> list[dict]:
@@ -28,6 +30,26 @@ def str_range(b):
 
 def view(b: ResourceBlock) -> dict:
     return {"id": b.id, "resource": b.resource_id, "kind": b.block_kind, "from": b.occupied_range.lower, "to": b.occupied_range.upper, "reason": b.reason, "state": b.state}
+
+
+def span(b: ResourceBlock) -> str:
+    """Journées entières (de minuit à minuit) sans heure ; sinon « du … à … au … à … »."""
+    a, z = b.occupied_range.lower, b.occupied_range.upper
+    if notify.midnight(a) and notify.midnight(z):
+        first, last = notify.day(a), notify.day(z - timedelta(hours=1))
+        text = f"Le {first}" if first == last else f"Du {first} au {last}"
+        return text.removesuffix(".") + "."  # « déc. » porte déjà son point
+    return f"Du {notify.when(a)} au {notify.when(z)}."
+
+
+def tell(request, b: ResourceBlock, hit: list[dict], title: str, yours: str, more: str = "") -> None:
+    """Prévient l'enseignant concerné et ceux qui gèrent les séances touchées, à défaut l'établissement. Le motif reste sur la fiche."""
+    t, body = b.resource.teacher, f"{span(b)} {more}".strip()
+    nodes = {v.campaign.owner_node_id for v in TimetableVersion.objects.select_related("campaign").filter(id__in={o["version_id"] for o in hit})} or {None}
+    staff = {u for n in nodes for u in notify.holders(n, "operations.manage")} - {t.global_user_id}
+    kind, at = f"absence.{b.state}", b.occupied_range.lower.isoformat()
+    notify.send(staff, kind, b.id, f"{title} : " + " ".join(x for x in (t.title, t.last_name, t.first_name) if x), body, "absences", request.user.id, date=at)
+    notify.send([t.global_user_id], kind, b.id, yours, body, "absences", request.user.id, date=at)
 
 
 def own_teacher(user_id):
@@ -61,7 +83,12 @@ class Blocks(TenantView):
         kind = d.get("kind", "absence" if kinds[0] == "teacher" else "maintenance")
         x = ResourceBlock.objects.create(resource=r, block_kind=kind, occupied_range=DateTimeTZRange(a, b, "[)"), reason=reason[:500], created_by=request.user.id)
         audit(request, "declare", "resource-blocks", x.id)
-        return Response({**view(x), "impacted": impacted(x)}, status=201)
+        hit = impacted(x)
+        if r.teacher_id:
+            n = len(hit)
+            todo = f"{n} séance{'s' if n > 1 else ''} à traiter." if n else "Aucune séance publiée touchée."
+            tell(request, x, hit, "Absence déclarée", "Une absence est déclarée pour vous", todo)
+        return Response({**view(x), "impacted": hit}, status=201)
 
 
 class BlockAction(TenantView):
@@ -94,6 +121,10 @@ class BlockAction(TenantView):
         else:
             raise Problem(404, "not_found", "Action inconnue.")
         b.save()
+        if b.resource.teacher_id and action == "activate":
+            notify.send([b.resource.teacher.global_user_id], "absence.active", b.id, "Absence prise en compte", f"{span(b)} Vos séances ont été traitées.", "absences", request.user.id)
+        elif b.resource.teacher_id:
+            tell(request, b, impacted(b), "Absence annulée", "Votre absence est annulée")
         audit(request, action, "resource-blocks", b.id)
         return Response(view(b))
 
@@ -114,6 +145,7 @@ class AvailabilityIn(serializers.Serializer):
     valid_from = serializers.DateField()
     available = WindowIn(many=True, max_length=100)
     preferences = WindowIn(many=True, max_length=100, default=list)
+    note = serializers.CharField(max_length=500, required=False, allow_blank=True, allow_null=True)
 
     def validate_available(self, ws):
         for a, b in pairwise(sorted(ws, key=lambda w: (w["weekday"], w["start"]))):
@@ -136,7 +168,7 @@ class MyAvailability(TenantView):
         t = self.teacher(request)
         policies = CalendarPolicy.objects.values_list("id", flat=True)
         slots = CalendarTimeSlot.objects.filter(policy_id__in=policies, slot_kind="teaching").order_by("weekday", "start_time")
-        return Response({"available": [{"weekday": a.weekday, "start": a.time_start, "end": a.time_end, "valid_from": a.valid_from, "valid_to": a.valid_to} for a in TeacherAvailability.objects.filter(teacher=t, effect="available").order_by("weekday", "time_start")],
+        return Response({"note": t.availability_note or "", "available": [{"weekday": a.weekday, "start": a.time_start, "end": a.time_end, "valid_from": a.valid_from, "valid_to": a.valid_to} for a in TeacherAvailability.objects.filter(teacher=t, effect="available").order_by("weekday", "time_start")],
                          "preferences": [{"weekday": p.weekday, "start": p.time_start, "end": p.time_end, "weight": p.weight} for p in TeacherPreference.objects.filter(teacher=t).order_by("weekday", "time_start")],
                          "slots": [{"id": s.id, "weekday": s.weekday, "start": s.start_time, "end": s.end_time, "label": s.label} for s in slots]})
 
@@ -149,6 +181,9 @@ class MyAvailability(TenantView):
         TeacherPreference.objects.filter(teacher=t).delete()
         TeacherAvailability.objects.bulk_create([TeacherAvailability(teacher=t, weekday=w["weekday"], time_start=w["start"], time_end=w["end"], effect="available", valid_from=d["valid_from"]) for w in d["available"]])
         TeacherPreference.objects.bulk_create([TeacherPreference(teacher=t, weekday=w["weekday"], time_start=w["start"], time_end=w["end"], weight=w["weight"]) for w in d["preferences"]])
+        if "note" in d:
+            t.availability_note = (d["note"] or "").strip() or None
+            t.save()
         audit(request, "availability", "teachers", t.id)
         return self.get(request)
 
@@ -163,6 +198,15 @@ class MyProfile(TenantView):
             raise Problem(403, "no_teacher", "Aucune fiche d'enseignant n'est liée à ce compte.")
         return Response({"id": t.id, "employee_code": t.employee_code, "title": t.title, "first_name": t.first_name,
                          "last_name": t.last_name, "grade": t.grade, "email": t.email, "phone": t.phone, "status": t.status})
+
+
+def duration(minutes: int) -> str:
+    """« 15 minutes », « 2 heures », « 7 jours »."""
+    for size, label in ((1440, "jour"), (60, "heure")):
+        if minutes and minutes % size == 0:
+            n = minutes // size
+            return f"{n} {label}{'s' if n > 1 else ''}"
+    return f"{minutes} minute{'s' if minutes > 1 else ''}"
 
 
 class AttendanceIn(serializers.Serializer):
@@ -188,11 +232,11 @@ class Attendance(TenantView):
 
     def reason_if_late(self, o, reason) -> str | None:
         """Refuse un appel hors délai, sauf correction motivée d'un coordonnateur une fois le cours passé."""
-        now = timezone.now()
-        if o.starts_at - timedelta(minutes=15) <= now <= o.ends_at + timedelta(hours=2):
+        now, (opens, closes) = timezone.now(), call_window()
+        if o.starts_at - timedelta(minutes=opens) <= now <= o.ends_at + timedelta(minutes=closes):
             return None
         if now < o.starts_at or not self.access.has("operations.manage", o.version.campaign.owner_node_id):
-            raise Problem(409, "attendance_window", "L'appel est ouvert 15 minutes avant le cours et jusqu'à 2 heures après sa fin. Ensuite, demandez une correction à la scolarité.")
+            raise Problem(409, "attendance_window", f"L'appel est ouvert {duration(opens)} avant le cours et jusqu'à {duration(closes)} après sa fin. Ensuite, demandez une correction à la scolarité.")
         reason = reason.strip() if isinstance(reason, str) else ""
         if not 3 <= len(reason) <= 250:
             raise Problem(422, "reason", "Indiquez le motif de la correction (3 à 250 caractères).")

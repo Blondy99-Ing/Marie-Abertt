@@ -14,6 +14,8 @@ export class ApiError extends Error {
 interface Tokens {
   access: string;
   refresh: string;
+  /** Heure de réception, en ms. */
+  at?: number;
 }
 
 const KEY = "eduplan-session";
@@ -49,9 +51,9 @@ export function loadTokens(): boolean {
 }
 
 export function setTokens(t: Tokens | null) {
-  tokens = t;
+  tokens = t && { access: t.access, refresh: t.refresh, at: Date.now() };
   try {
-    if (t) window.sessionStorage.setItem(KEY, JSON.stringify({ access: t.access, refresh: t.refresh }));
+    if (tokens) window.sessionStorage.setItem(KEY, JSON.stringify(tokens));
     else window.sessionStorage.removeItem(KEY);
   } catch {
     /* stockage indisponible : la session reste en mémoire */
@@ -76,16 +78,33 @@ async function send(path: string, method: string, body: unknown, auth: boolean):
   }
 }
 
+/** Dernier geste de la personne : les relevés automatiques ne prolongent pas une session laissée ouverte. */
+let active = Date.now();
+if (typeof window !== "undefined")
+  for (const e of ["pointerdown", "keydown"]) window.addEventListener(e, () => (active = Date.now()), { passive: true, capture: true });
+
+/** La session du serveur s'éteint en même temps que le jeton : on renouvelle à mi-vie, sans attendre le refus. */
+function aging(): boolean {
+  if (!tokens || external) return false;
+  try {
+    const c = JSON.parse(atob(tokens.access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { exp: number; iat: number };
+    const half = (c.exp - c.iat) * 500;
+    return Date.now() - (tokens.at ?? 0) > half && Date.now() - active < half;
+  } catch {
+    return false;
+  }
+}
+
+/** Vrai si renouvelée, faux si refusée ; erreur si le serveur est injoignable. */
 async function refresh(): Promise<boolean> {
   if (!tokens) return false;
   refreshing ??= (async () => {
     try {
       const r = await send("auth/refresh", "POST", { refresh: tokens!.refresh }, false);
+      if (r.status >= 500) throw await problem(r);
       if (!r.ok) return false;
       setTokens((await r.json()) as Tokens);
       return true;
-    } catch {
-      return false;
     } finally {
       refreshing = null;
     }
@@ -103,6 +122,7 @@ async function problem(r: Response): Promise<ApiError> {
 }
 
 async function request(path: string, method: string, body?: unknown, auth = true): Promise<Response> {
+  if (auth && aging()) await refresh().catch(() => false);
   let r = await send(path, method, body, auth);
   if (r.status === 401 && auth && (tokens || external)) {
     if (await (external ? external.renew() : refresh())) r = await send(path, method, body, auth);
